@@ -38,6 +38,7 @@ float ui_layout_end(UiLayout *L);
 void  ui_layout_gap(UiLayout *L, float h);
 void  ui_layout_divider(UiLayout *L);
 float ui_layout_note(UiLayout *L, const char *text, bool dim);
+float ui_layout_note_sized(UiLayout *L, const char *text, bool dim, float text_px);
 float ui_layout_banner(UiLayout *L, const char *text);
 
 /* 卡片容器：内容画完后自动撑开高度并回填背景 */
@@ -58,6 +59,7 @@ int   ui_flex_pills(UiContext *ui, float x, float *io_y, float w, float base_h, 
 int   ui_layout_segments(UiLayout *L, const char *const *labels, int count, int active_idx, float font_px);
 int   ui_layout_labeled_segments(UiLayout *L, const char *label, const char *const *items,
                                  int count, int active_idx);
+int   ui_layout_doll_quality(UiLayout *L, int current);
 
 /* 常用复合行：勾选、下拉、滑块、只读信息、颜色编辑 */
 bool  ui_layout_checkbox(UiLayout *L, const char *label, bool *val);
@@ -80,6 +82,11 @@ void  ui_row_fit_right(const UiRow *r, float want_w, float *out_x, float *out_w)
 int   ui_layout_crosshair(UiLayout *L, const char *label, int current);
 bool  ui_layout_slider(UiLayout *L, const char *label, float *val,
                        float vmin, float vmax, const char *fmt);
+bool  ui_layout_slider_sized(UiLayout *L, const char *label, float *val,
+                             float vmin, float vmax, const char *fmt, float label_px);
+bool  ui_layout_slider_ticks(UiLayout *L, const char *label, float *val,
+                             float vmin, float vmax, int ticks, bool snap, float limit_max,
+                             const char *const *labels, const char *fmt);
 bool  ui_layout_slider_steps(UiLayout *L, const char *label, float *val,
                              float vmin, float vmax, int steps, float limit_max,
                              const char *const *step_labels, const char *fmt);

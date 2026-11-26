@@ -43,8 +43,10 @@ typedef struct RegionStream {
     int active[QLCG_STREAM_CAP], count;
     uint64_t next_serial, revision;
     uint32_t delta_revision, surface_revision, territory_revision;
-    uint32_t farm_revision;
+    uint32_t farm_revision,caravan_revision,ore_revision;
     unsigned loaded_total, unloaded_total;
+    float collider_overhang;
+    bool collider_dirty;
     double update_ms;
 } RegionStream;
 
@@ -65,6 +67,7 @@ void qlcg_chunk_resample(RegionData *reg, const MacroWorld *w,
                           int season, const GameSettings *s);
 uint64_t qlcg_chunk_territory_appearance(RegionData *reg, const MacroWorld *w);
 int qlcg_stream_slot(int cx, int cz);
+float qlcg_stream_collider_overhang(RegionStream *st);
 RegionData *qlcg_region_chunk_at(const RegionData *reg, float lx, float lz,
                                 float *chunk_lx, float *chunk_lz);
 void qlcg_region_stream_update(RegionData *reg, float lx, float lz,

@@ -10,6 +10,8 @@
 #include "chunk_types.h"
 #include "ice_model.h"
 #include "world_surface_dirty.h"
+#include "culture_data.h"
+#include "../dolls/doll_roles.h"
 
 typedef enum { WORLD_MAP_PLANET, WORLD_MAP_INFINITE } WorldMapMode;
 
@@ -27,6 +29,39 @@ struct IceWorldState;
 struct IceChunkData;
 
 /* 世界创建器完整参数（对齐 WorldCr */
+typedef enum {
+    QLCG_CIV_NONE,
+    QLCG_CIV_PRIMITIVE,
+    QLCG_CIV_EARLY,
+    QLCG_CIV_ANCIENT,
+    QLCG_CIV_PREMODERN,
+    QLCG_CIV_MODERN,
+    QLCG_CIV_FUTURE,
+    QLCG_CIV_ERA_UNLOCKED = QLCG_CIV_FUTURE
+} QlcgCivEra;
+
+enum { QLCG_CIV_DEGREE_MAX = 9, QLCG_POLITY_DEPTH_MAX = 9, QLCG_CIV_MIN_ROOTS = 3,
+       QLCG_CIV_INITIAL_MAX = MAX_FACTIONS - 16, QLCG_CIV_USE_DENSITY = -1,
+       QLCG_CIV_LEGACY_HABITAT = -2, QLCG_CIV_USE_HABITABILITY = -3, QLCG_CIV_USE_DEGREE_DENSITY = -4, QLCG_CIV_USE_SITE_AREA = -5, QLCG_CIV_LEGACY_CONTINUOUS = -6, QLCG_CIV_CONTINUOUS = -7 };
+
+enum { CIV_WATER_NONE, CIV_WATER_RIVER, CIV_WATER_SOURCE, CIV_WATER_LAKE };
+
+typedef struct {
+    float score, water_metres;
+    uint16_t group;
+    uint8_t tier, water_kind;
+} QlcgCivSite;
+
+typedef struct {
+    uint64_t land_chunks, raw_target;
+    int budget, placed, required_roots, baseline_flags;
+    int region_counts[3], groups;
+    int polity_target,polity_roots,largest_polity,top_three_flags;
+    double effective_cells;
+    int rejected_spacing, rejected_water, rejected_slope, rejected_claims;
+} QlcgCivGeneration;
+enum { QLCG_HISTORY_NONE, QLCG_HISTORY_MYTH, QLCG_HISTORY_WRITTEN };
+
 typedef struct {
     char               world_name[240];
     char               ren_ming[256];
@@ -62,6 +97,8 @@ typedef struct {
     /* 人间折叠组（人造区块与阵营） */
     bool               artificial_enabled;
     bool               spawn_as_flag;
+    bool               initial_doll;
+    uint8_t            cave_generation;
     char               faction_name[40];
     uint32_t           faction_main_color;
     uint32_t           faction_trim_color;
@@ -69,6 +106,8 @@ typedef struct {
     float              natural_expansion;
     float              natural_evolution;
     bool               flag_independence;
+    uint8_t            doll_quality;
+    uint16_t           civ_fraction;
     int                monsoon_direction;   /* 旧角度或 MacroMonsoonMode */
     char               culture[32];
     float              axial_tilt_deg;      /* 黄赤交角 0..60 */
@@ -77,6 +116,8 @@ typedef struct {
     WorldMapMode       map_mode;
     uint32_t           world_seed;
     int32_t            plane_x, plane_z;
+    uint8_t            civ_era, polity_depth_max, civ_degree;
+    bool               calendar_linked;
 } WorldCreatorOptions;
 
 /* 构造板块结构 */
@@ -105,25 +146,42 @@ typedef struct {
     uint8_t min_level;     /* 4 主河 ~ 8 支流 */
 } RiverSegment;
 
+enum { QLCG_CORE_RESIDENTS=32, QLCG_TOWN_RESIDENTS=240 };
+typedef struct { uint32_t id; int8_t dx,dz; uint8_t job; } QlcgTownResident;
+
 /* 文明阵营与领地实体（对齐 Artific */
 typedef struct {
     bool     active;
     int      id;
     bool     is_player;
     char     uid[17];      /* 稳定阵营 ID，独立于数组索引 */
-    char     name[40];
+    char     name[161];
     uint32_t main_color;
     uint32_t trim_color;
     int      flag_cell;
     int      cx, cz;
     float    wx, wz;
     int      level;
-    int      claim_radius;
-    int      born_year;
+    double   doll_birth_day;
+    double   claim_progress,upgrade_progress;
     int      origin_type_id;
     char     culture[32];
     char     auto_name[96];
-    char     leader_name[96];
+    char     leader_name[161];
+    uint8_t  occupations[DOLL_SETTLEMENT_JOBS];
+    int32_t temple_check_jdn;
+    uint32_t leader_id, generations;
+    bool rebuilding_host;
+    uint16_t culture_id;
+    uint8_t  era, history_kind, depth;
+    uint16_t polity_root, subtree_size;
+    uint8_t direct_children;
+    char     parent_uid[17], polity_uid[17];
+    int16_t  polity_parent;
+    uint64_t placeholder_population;
+    int32_t town_cx,town_cz;
+    uint8_t additional_residents;
+    QlcgTownResident residents[QLCG_TOWN_RESIDENTS-QLCG_CORE_RESIDENTS];
 } TerritoryFaction;
 
 /* 活跃自然灾害事件实体 */
@@ -177,6 +235,7 @@ typedef struct {
 typedef struct {
     AtlasLayerSetting layers[LAYER_ID_COUNT];
     int contour_density;
+    uint8_t border_depth;
 } AtlasDisplayState;
 
 /* 湖泊记录（对齐水文 lakes） */
@@ -220,9 +279,31 @@ typedef struct {
 } HydrologyBalance;
 
 /* 宏观星球与人工世界全量状态 */
+typedef struct {
+    uint32_t id;
+    int32_t plane_x,plane_z;
+    char camp_uid[17];
+    uint16_t faction_hint;
+} QlcgDollRef;
+
 typedef struct MacroWorld {
     WorldCreatorOptions opt;
     Inventory           inventory;
+    InventoryRules      inventory_rules;
+    QlcgDollRef saved_host;
+    QlcgDollRef active_host;
+    Inventory *active_host_inventory;
+    struct QlcgDollLifeResident *independent;
+    struct QlcgDollFamily *doll_family;
+    uint32_t independent_serial;
+    uint64_t clan_serial;
+    bool life_clock_ready;
+    int64_t life_minute;
+    double life_days;
+    int placed_count;
+    QlcgDollRef *placed_refs;
+    size_t placed_used,placed_capacity;
+    double next_lot_expiry;
     struct InfiniteWorld *planes;
     int                 columns;
     int                 rows;
@@ -275,11 +356,15 @@ typedef struct MacroWorld {
     float              *river_level;
     struct RiverSurfaceCache *river_surface;
     struct RiverArchive *river_archive;
-    bool river_archive_preloaded;
+    bool river_archive_preloaded, legacy_mountains;
     struct SourceRiverCache *source_rivers;
     struct OxbowCatalog *oxbow_catalog;
     bool decor_ready;
     struct TerrainDetailCache *terrain_detail;
+    struct CaveLatticeCache *cave_cache;
+    struct CaveWaterWorld *cave_water;
+    struct CaveWorks *cave_works;
+    struct CaveGeology *cave_geology;
     int32_t            *receiver;
     uint32_t           *rank;
 
@@ -304,19 +389,26 @@ typedef struct MacroWorld {
 
     /* 人工世界：领地声明与探索迷雾 */
     int16_t            *claim_faction;
+    int16_t            *jurisdiction;
     uint8_t            *claim_type;
     struct WorldClaims *chunk_claims;
+    struct CaveDiscoveries *cave_discoveries;
+    struct CaveDeposits *cave_deposits;
+    uint32_t cave_deposit_revision;
     uint64_t           *explored_chunks;
     size_t              explored_count, explored_capacity;
-    TerritoryFaction    factions[MAX_FACTIONS];
     int                 faction_count;
     int                 last_civ_day;
     bool                last_civ_enabled;
-    uint32_t            territory_revision;
+    uint32_t            territory_revision,construction_revision,jurisdiction_revision;
     struct CivGrowthCache *civ_growth;
     struct CivEconomy *civ_economy;
     struct QlcgLotEntry *lots;
+    struct QlcgLotEntry **lot_index;
+    size_t lot_capacity,lot_count,spanning_lots;
     struct QlcgDollLife *doll_life;
+    struct QlcgLotEntry *caravan_sites;
+    uint32_t caravan_revision;
 
     RiverSegment       *rivers;
     int                 river_count;
@@ -328,6 +420,7 @@ typedef struct MacroWorld {
 
     int                 spawn_cell;
     int                 spawn_cx, spawn_cz;
+    int                 civ_spawn_cx, civ_spawn_cz;
     float               spawn_wx, spawn_wz;
 
     ActiveNaturalEvent  events[MAX_ACTIVE_EVENTS];
@@ -340,10 +433,14 @@ typedef struct MacroWorld {
 
     SparseDeltaRecord   deltas[MAX_MACRO_DELTAS];
     uint8_t             delta_origin[MAX_MACRO_DELTAS];
+    uint32_t            delta_expires[MAX_MACRO_DELTAS], next_delta_expiry, delta_reclaim_revision;
+    bool                delta_dates_pending;
+    struct LocalEditChunks *local_edit_chunks;
     int                 delta_count;
     uint32_t            delta_version;
     struct SurfaceDeltaIndex *delta_index;
     struct ChunkDeltaTable *chunk_deltas;
+    uint32_t terrain_edit_day, chunk_expiry_revision;
     uint32_t            surface_revision;
     QlcgSurfaceJournal  surface_changes;
 
@@ -354,6 +451,7 @@ typedef struct MacroWorld {
     struct IceWorldState *ice_state;
     struct AstraEventState *astra_events;
     uint32_t astronomy_broadcast;
+    bool                spirit_walk;
     IceTime             ice_time;
     bool                ice_time_valid;
     int                 ice_forced_season;   /* -1 正常，0..3 调试强制 */
@@ -364,6 +462,14 @@ typedef struct MacroWorld {
     double              gen_ms;
     double              prep_ms;
     int                 generated_land_cells;
+    QlcgCivGeneration   civ_generation;
+    struct QlcgCivRegions *creator_regions;
+    void               *creator_links;
+    struct QlcgDistricts *districts;
+    bool seeding_lots;
+    TerritoryFaction    factions[MAX_FACTIONS];
+    QlcgCultureSet      cultures;
+    QlcgCivSite         civ_sites[MAX_FACTIONS];
 } MacroWorld;
 
 static inline bool qlcg_world_flat(const MacroWorld *w) {
@@ -384,20 +490,25 @@ static inline bool qlcg_world_border(const MacroWorld *w,int cell) {
 /* 3D 植物、岩石与领地旗帜实例 */
 typedef struct {
     float    x, y, z;
-    float    edit_x, edit_z;
+    union {
+        struct { float edit_x,edit_z; };
+        struct { float ore_anchor_x,ore_anchor_z; };
+    };
     float    scale_x, scale_y, scale_z;
     float    rot_y;
     float    r, g, b;
     uint8_t  category;
-    uint8_t  archetype;
     uint8_t  model_state;
     uint8_t  species;      /* 植物物种表索引，0xFF 未定 */
     uint32_t trim_color;
     int16_t  faction_id;
     uint8_t  visual_season;
     uint8_t  shape_variant;
-    uint8_t  hanging;      /* 以宿主挂点作为模型原点 */
-    uint8_t  wind_level;   /* 天气风速等级，运行时 */
+    union { uint8_t hanging, cave_gravel; };
+    union { uint8_t wind_level,cave_sky; };
+    uint16_t archetype;
+    uint32_t ore_cave;
+    uint8_t  ore_segment,ore_element;
     char     label[40];
     DecorationShape collider;
 } PropInstance;
@@ -411,6 +522,8 @@ typedef struct {
     float *forest;
     int    delta_count_snap;
     int    delta_count_end;
+    unsigned cave_route_end;
+    uint32_t delta_reclaim_revision;
     struct ChdLakeStroke *lake_stroke;
 } TerrainSnapshot;
 
@@ -435,6 +548,10 @@ typedef struct {
     uint8_t landscape;
 } SpringEmitter;
 
+typedef struct { int cell, source; float arc; } RiverStation;
+enum { QLCG_RIVER_STATION_MACRO = -2, QLCG_RIVER_STATION_STILL = -1 };
+typedef struct { RiverStation station; float depth,supply; } RiverVertexFlow;
+
 /* 点级自然水状态，对齐 WaterSample */
 typedef struct {
     float            level;        /* 水面高度；-1e9 表示无水 */
@@ -449,7 +566,9 @@ typedef struct {
     float            direction_x, direction_z;
     float            discharge;
     float            width_m;      /* 河宽（全宽） */
-    bool             decorative;
+    bool             decorative, near_source_drop;
+    RiverStation     station;
+    float            channel_depth;
     float            temperature;  /* 年均温 */
     float            ice_top, ice_bottom, ice_coverage, ice_thickness;
     float            ice_quality, ice_strength;   /* 无交互编辑的自然基线 */
@@ -472,8 +591,10 @@ typedef struct {
 /* 山川流式世界与单块采样 */
 typedef struct RegionData {
 
+    const struct MacroWorld *water_world;
     struct RegionStream *stream;
     uint32_t        mesh_revision;
+    uint64_t        foundation_key;
     int             width;
     int             height;
     float           step;
@@ -490,6 +611,8 @@ typedef struct RegionData {
 
     float          *heights;
     float          *water_levels;
+    RiverVertexFlow *river_stations;
+    bool            has_source_drop;
     float          *shore_depth;
     uint8_t        *coast_material;
     float          *ice_bottom;
@@ -515,6 +638,7 @@ typedef struct RegionData {
     PropInstance   *rocks;
     int             rock_count;
     int             rock_cap;
+    float           collider_overhang;
     GrassTuft      *grass;
     int             grass_count, grass_cap;
     SpringEmitter   springs[4];
@@ -528,6 +652,7 @@ typedef struct RegionData {
 
     struct IceChunkData *ice;      /* 冰缓存，无水块为 NULL */
     uint32_t         ice_revision; /* 冰专属版本，不提升 mesh_revision */
+    struct QlcgChunkCaves *caves;
 
     TerrainSnapshot undo_stack[MAX_UNDO_STEPS];
     int             undo_top;
@@ -574,6 +699,7 @@ typedef struct {    bool                valid;
     float               player_x, player_y, player_z;
     float               player_yaw, player_pitch;
     bool                flying;
+    bool                spirit_walk;
     WorldCreatorOptions opt;
     uint64_t            reserved_planes;
     AtlasDisplayState   atlas_display;
@@ -653,13 +779,8 @@ typedef struct {
     SaveSlotMeta slots[QLCG_SAVE_SLOT_COUNT];
 } SaveFileInfo;
 
-#define QLCG_SAVE_VERSION 23u
-static inline bool qlcg_save_version_supported(uint32_t v) {
-#ifdef _WIN32
-    if(v==11u || v==12u) return true;
-#endif
-    return v>=13u && v<=QLCG_SAVE_VERSION;
-}
+#define QLCG_SAVE_VERSION 38u
+static inline bool qlcg_save_version_supported(uint32_t v) { return v>=24u && v<=QLCG_SAVE_VERSION; }
 
 bool qlcg_saves_migrate_file(const char *path);
 bool qlcg_saves_verify_file(const char *path);
@@ -669,6 +790,19 @@ bool qlcg_saves_import_file(const char *source, char *out_path, size_t capacity)
 WorldCreatorOptions qlcg_default_creator_options(PlayMode mode, const GameSettings *settings);
 void                qlcg_apply_world_preset(WorldCreatorOptions *opt, WorldPresetId preset);
 void                qlcg_sync_creator_dimensions(WorldCreatorOptions *opt);
+double              qlcg_civ_progress(const WorldCreatorOptions *opt);
+double              qlcg_civ_coverage(const WorldCreatorOptions *opt);
+void                qlcg_creator_set_progress(WorldCreatorOptions *opt,double degree,int depth);
+bool                qlcg_world_preview_progress(MacroWorld *world,double degree,int depth);
+int                 qlcg_civ_start_year(CalendarMode mode,double degree,int modern);
+double              qlcg_civ_from_year(CalendarMode mode,int year,int modern,int prior);
+int                 qlcg_civ_degree_era(int degree);
+int                 qlcg_civ_depth_limit(int degree);
+void                qlcg_creator_set_degree(WorldCreatorOptions *opt,int degree,int depth);
+void                qlcg_creator_set_civilization(WorldCreatorOptions *opt, int era, int depth);
+void                qlcg_creator_sync_civilization(WorldCreatorOptions *opt);
+const char         *qlcg_civ_era_name(int era);
+bool                qlcg_civ_era_playable(int era);
 const char         *qlcg_world_preset_name(WorldPresetId p);
 const char         *qlcg_terrain_recipe_name(MacroTerrainRecipe r);
 const char         *qlcg_climate_rule_name(MacroClimateRule c);
@@ -677,6 +811,11 @@ const char         *qlcg_macro_size_label(int idx);
 int                 qlcg_macro_scale_chunks(int idx);
 
 MacroWorld         *qlcg_world_generate(const WorldCreatorOptions *opt);
+MacroWorld         *qlcg_world_generate_preview(const WorldCreatorOptions *opt);
+bool qlcg_world_preview_degree(MacroWorld *w,int degree,int depth);
+bool qlcg_world_preview_civilization(MacroWorld *w,int era,int depth);
+void qlcg_world_finish_preview(MacroWorld *w);
+bool                qlcg_world_set_doll_quality(MacroWorld *world, DollQuality quality);
 void                qlcg_world_rebuild_atlas_fields(MacroWorld *w);
 int                 qlcg_world_atlas_changes(const MacroWorld *w, uint32_t since,
                                            MacroCellRect *out, int capacity);
@@ -690,6 +829,7 @@ enum { QLCG_SPAWN_REVEAL_RADIUS = 4 };
 bool                qlcg_world_reveal_chunk(MacroWorld *w, int cx, int cz);
 bool                qlcg_world_chunk_explored(const MacroWorld *w, int cx, int cz);
 void                qlcg_world_update_artificial(MacroWorld *w, double unix_ms, int player_cx, int player_cz);
+void                qlcg_world_update_artificial_for(MacroWorld *w,double unix_ms,int cx,int cz,QlcgDollRef host);
 void                qlcg_world_jump_artificial_date(MacroWorld *w,double unix_ms,int player_cx,int player_cz);
 
 /* 连续表面采样与 3D 山川区域生成 */
@@ -722,6 +862,8 @@ void                qlcg_region_recolor(RegionData *reg, const MacroWorld *w, in
 void                qlcg_region_scatter_props(RegionData *reg, const MacroWorld *w,
                                               int season_idx, const GameSettings *settings);
 float               qlcg_region_height_at(const RegionData *reg, float lx, float lz);
+PropInstance       *qlcg_region_append_rock(RegionData *reg);
+float               qlcg_region_temperature_at(const RegionData *reg, float lx, float lz);
 float               qlcg_region_ice_ground(const RegionData *reg, float x, float z, float half, float feet);
 float               qlcg_region_ice_ceiling(const RegionData *reg, float x, float z, float half, float head);
 float               qlcg_region_ice_resolve(const RegionData *reg, float x, float y, float z, float height, float half);
@@ -761,7 +903,7 @@ bool                qlcg_saves_load_slot(const SaveFileInfo *file, int slot, Sav
                                          long *out_offset, long *out_size);
 bool                qlcg_saves_restore_deltas(MacroWorld *w, const SaveSlotInfo *slot,
                                               long offset, long size);
-bool                qlcg_saves_write_slot(const MacroWorld *w, const CalendarClock *clk,
+bool                qlcg_saves_write_slot(MacroWorld *w, const CalendarClock *clk,
                                            const AtlasDisplayState *atlas_st,
                                            float px, float py, float pz, float yaw, float pitch,
                                            bool flying, bool menu_auto_pause,
@@ -770,7 +912,7 @@ bool                qlcg_saves_write_slot(const MacroWorld *w, const CalendarClo
                                            int *out_slot, char *out_msg, size_t msg_cap);
 bool                qlcg_saves_rename(const char *file_path, const char *new_name,
                                       char *out_msg, size_t msg_cap);
-bool                qlcg_saves_write_slot_named(const MacroWorld *w, const CalendarClock *clk,
+bool                qlcg_saves_write_slot_named(MacroWorld *w, const CalendarClock *clk,
                                                const AtlasDisplayState *atlas_st,
                                                float px, float py, float pz, float yaw, float pitch,
                                                bool flying, bool menu_auto_pause,

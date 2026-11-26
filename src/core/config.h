@@ -45,7 +45,7 @@
 
 #define MAX_PLATES             36
 #define MAX_RIVERS             24576
-#define MAX_FACTIONS           128
+#define MAX_FACTIONS           2048
 #define MAX_ACTIVE_EVENTS       8
 #define MAX_MACRO_DELTAS       2048
 #define MAX_CHUNK_DELTAS       65536
@@ -140,6 +140,15 @@ typedef enum {
     PLAY_MODE_SURVIVAL = 1
 } PlayMode;
 
+typedef enum {
+    DOLL_QUALITY_VERY_TOUGH = 0,
+    DOLL_QUALITY_STURDY = 1,
+    DOLL_QUALITY_NORMAL = 2,
+    DOLL_QUALITY_FRAGILE = 3,
+    DOLL_QUALITY_BRITTLE = 4,
+    DOLL_QUALITY_COUNT
+} DollQuality;
+
 /* 视图模式：2D舆图 / 3D山川 */
 typedef enum {
     VIEW_MODE_2D = 0,
@@ -232,7 +241,7 @@ typedef enum {
     PLANET_VIEW_MERCATOR   = 2
 } PlanetView;
 
-/* 舆图 11 层叠加图层 ID */
+/* 舆图叠加图层 ID */
 typedef enum {
     LAYER_CIVILIZATION = 0,
     LAYER_CHUNKS       = 1,
@@ -247,7 +256,9 @@ typedef enum {
     LAYER_DEPTH        = 10,
     LAYER_SOURCE_RIVERS = 11,
     LAYER_VEGETATION   = 12,
-    LAYER_ID_COUNT     = 13
+    LAYER_CAVES        = 13,
+    LAYER_MINES        = 14,
+    LAYER_ID_COUNT     = 15
 } AtlasLayerId;
 
 /* 舆图特定区块筛选器 */
@@ -278,7 +289,8 @@ typedef enum {
     ENG_TOOL_FOREST  = 2,
     ENG_TOOL_RIVER   = 3,
     ENG_TOOL_RECLAIM = 4,
-    ENG_TOOL_COUNT   = 8
+    ENG_TOOL_TUNNEL  = 8,
+    ENG_TOOL_COUNT   = 9
 } EngToolType;
 
 /* 水体四形态（对齐 base） */

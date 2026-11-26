@@ -3,6 +3,8 @@
 #include "surface_internal.h"
 #include "surface_stream.h"
 #include "ice_runtime.h"
+#include "world_caves.h"
+#include "cave_water.h"
 #include "../../core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +14,14 @@
 
 static float water_vertex(const RegionData *reg, int i, float ground) {
     float level=reg->water_levels[i];
-    if (level>ground+.02f) return level;
+    if (level>ground+.02f) {
+        if(reg->river_stations){
+            RiverVertexFlow v=reg->river_stations[i];
+            float f=qlcg_cave_reach_water_in_chunk(reg,v.station,v.supply).stage;
+            level-=v.depth*(1-sqrtf(f));
+        }
+        return level;
+    }
     float depth=reg->shore_depth ? reg->shore_depth[i] : -.25f;
     return ground+fminf(0.0f,depth);
 }
@@ -62,6 +71,15 @@ float qlcg_region_slope_at(const RegionData *reg, float lx, float lz) {
     return slope;
 }
 
+float qlcg_region_temperature_at(const RegionData *reg, float lx, float lz) {
+    float x,z;
+    const RegionData *c=qlcg_region_chunk_at(reg,lx,lz,&x,&z);
+    if (!c || !c->temperatures || c->width<=0 || c->height<=0 || c->step<=0) return NAN;
+    int gx=qlcg_clampi((int)lroundf(x/c->step+(c->width-1)*.5f),0,c->width-1);
+    int gz=qlcg_clampi((int)lroundf(z/c->step+(c->height-1)*.5f),0,c->height-1);
+    return c->temperatures[gz*c->width+gx];
+}
+
 float qlcg_region_water_at(const RegionData *reg, float lx, float lz) {
     float x,z;
     const RegionData *c = qlcg_region_chunk_at(reg,lx,lz,&x,&z);
@@ -85,12 +103,15 @@ void qlcg_region_free(RegionData *reg) {
     }
     free(reg->heights);
     free(reg->water_levels);
+    free(reg->river_stations);
     free(reg->shore_depth);
     free(reg->coast_material);
     free(reg->ice_bottom);
     free(reg->ice_coverage);
     qlcg_ice_chunk_free(reg->ice);
     reg->ice = NULL;
+    qlcg_chunk_caves_free(reg->caves);
+    reg->caves = NULL;
     free(reg->flow_x);
     free(reg->flow_z);
     free(reg->water_kind);

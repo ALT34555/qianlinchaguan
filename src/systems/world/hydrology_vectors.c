@@ -27,12 +27,17 @@ int qlcg_river_index_build(RiverVectorIndex *c,const RiverVectorPoint *points,in
     }
     return 1;
 }
+int qlcg_river_index_bin(const RiverVectorIndex *index,double x,double z,int *bx,int *bz) {
+    if(index->bin_size<=0)return -1;
+    *bx=(int)floor(x/index->bin_size);
+    *bz=(int)floor(z/index->bin_size);
+    return index->bins[hash(*bx,*bz)];
+}
 int qlcg_river_index_nearest(const RiverVectorIndex *c,const RiverVectorPoint *points,
                               double x,double z,double *distance,double *t) {
-    if (c->bin_size<=0) { *distance=INFINITY; *t=0; return -1; }
-    int bx=(int)floor(x/c->bin_size),bz=(int)floor(z/c->bin_size),near=-1;
+    int bx,bz,near=-1;
     *distance=INFINITY; *t=0;
-    for(int id=c->bins[hash(bx,bz)];id>=0;id=c->entries[id].next) {
+    for(int id=qlcg_river_index_bin(c,x,z,&bx,&bz);id>=0;id=c->entries[id].next) {
         const RiverBinEntry *e=c->entries+id; if(e->x!=bx||e->z!=bz) continue;
         const RiverVectorPoint *a=points+e->segment,*b=a+1;
         double vx=b->x-a->x,vz=b->z-a->z,len2=vx*vx+vz*vz;

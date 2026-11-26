@@ -1,6 +1,9 @@
 /* 连续世界：圆形视距与区块生命周期 */
 #include "surface_stream.h"
+#include "cave_deposits.h"
+#include "model/rock_material.h"
 #include "surface_internal.h"
+#include "surface_foundation.h"
 #include "surface_worker.h"
 #include "world_civ_economy.h"
 #include "../../core/math_util.h"
@@ -46,9 +49,20 @@ static void prioritize_offsets(RegionStream *st) {
     st->priority_dirty=false;
 }
 
+float qlcg_stream_collider_overhang(RegionStream *st) {
+    if (st->collider_dirty) {
+        st->collider_overhang=0;
+        for (int i=0;i<st->count;i++)
+            st->collider_overhang=fmaxf(st->collider_overhang,st->slots[st->active[i]].data->collider_overhang);
+        st->collider_dirty=false;
+    }
+    return st->collider_overhang;
+}
+
 static void release_slot(RegionStream *st, int slot) {
     RegionChunkSlot *c = &st->slots[slot];
     if (!c->data) return;
+    if (c->data->collider_overhang>0 && c->data->collider_overhang>=st->collider_overhang) st->collider_dirty=true;
     qlcg_region_free(c->data);
     c->data = NULL;
     c->refresh_surface=c->refresh_appearance=false;
@@ -62,6 +76,8 @@ static void release_slot(RegionStream *st, int slot) {
 static void install_chunk(RegionStream *st,int slot,RegionData *data) {
     RegionChunkSlot *c=&st->slots[slot];
     if(c->data&&c->data->center_cx==data->center_cx&&c->data->center_cz==data->center_cz) {
+        if (c->data->collider_overhang>data->collider_overhang && c->data->collider_overhang>=st->collider_overhang)
+            st->collider_dirty=true;
         qlcg_region_free(c->data);
     } else {
         release_slot(st,slot);
@@ -70,6 +86,7 @@ static void install_chunk(RegionStream *st,int slot,RegionData *data) {
         st->loaded_total++;
     }
     c->data=data;
+    st->collider_overhang=fmaxf(st->collider_overhang,data->collider_overhang);
     c->serial=++st->next_serial;
     c->appearance=qlcg_chunk_territory_appearance(data,st->world);
     c->refresh_surface=c->refresh_appearance=false;
@@ -78,11 +95,14 @@ static void install_chunk(RegionStream *st,int slot,RegionData *data) {
 
 static void refresh_chunk(RegionStream *st,RegionChunkSlot *slot) {
     RegionData *chunk=slot->data;
+    float prior=chunk->collider_overhang;
     if(slot->refresh_surface) qlcg_chunk_resample(chunk,st->world,st->season,&st->settings);
     else {
         qlcg_region_recolor(chunk,st->world,st->season);
         qlcg_region_scatter_props(chunk,st->world,st->season,&st->settings);
     }
+    if (prior>chunk->collider_overhang && prior>=st->collider_overhang) st->collider_dirty=true;
+    st->collider_overhang=fmaxf(st->collider_overhang,chunk->collider_overhang);
     chunk->climate_season=st->season;
     slot->appearance=qlcg_chunk_territory_appearance(chunk,st->world);
     slot->refresh_surface=slot->refresh_appearance=false;
@@ -139,29 +159,52 @@ RegionData *qlcg_region_chunk_at(const RegionData *reg, float lx, float lz,
 }
 
 static bool affects_chunk(const MacroWorld *w,const QlcgSurfaceBounds *bounds,const RegionData *c) {
-    double half_x=(c->width-1)*c->step*.5,half_z=(c->height-1)*c->step*.5;
+    /* 相邻地块的标高也依赖四角样本 */
+    double margin=c->foundation_key?CHUNK_SIZE+QLCG_FOUNDATION_MAX_BLEND:0;
+    double half_x=(c->width-1)*c->step*.5+margin,half_z=(c->height-1)*c->step*.5+margin;
     return qlcg_surface_bounds_overlap(w,bounds,c->center_x-half_x,c->center_z-half_z,
         c->center_x+half_x,c->center_z+half_z);
 }
 
+static void remove_mined_rocks(RegionStream *st,RegionData *chunk) {
+    /* 矿石在散布末尾追加，普通岩石保持原序。 */
+    int first=chunk->rock_count;
+    while(first>0 && qlcg_ore_rock_index(chunk->rocks[first-1].archetype)>=0) first--;
+    int kept=first;
+    for(int i=first;i<chunk->rock_count;i++) {
+        PropInstance *p=chunk->rocks+i;
+        uint8_t mask=qlcg_cave_deposit_mask(st->world,p->ore_cave,p->ore_segment,p->ore_anchor_x,p->ore_anchor_z);
+        if(mask & (1u<<p->ore_element))continue;
+        if(kept!=i)chunk->rocks[kept]=*p;
+        kept++;
+    }
+    if(kept!=chunk->rock_count) {chunk->rock_count=kept;st->revision++;}
+}
 static void collect_changes(RegionStream *st,int season,const GameSettings *s) {
     const MacroWorld *w=st->world;
     if(st->delta_revision!=w->delta_version) qlcg_surface_deltas_prepare((MacroWorld *)w);
     QlcgSurfaceBounds changes[QLCG_SURFACE_DIRTY_CAP];
     int count=qlcg_world_surface_changes(w,st->delta_revision,st->surface_revision,changes);
     uint32_t farms=qlcg_civ_farms_revision(w);
-    bool territory=st->territory_revision!=w->territory_revision||st->farm_revision!=farms||
+    bool plots=st->territory_revision!=w->territory_revision||st->caravan_revision!=w->caravan_revision||
         st->artificial_enabled!=w->opt.artificial_enabled;
+    bool territory=plots||st->farm_revision!=farms;
     for(int i=0;i<count;i++) territory|=changes[i].appearance_only;
     bool appearance=season!=st->season||s->dense_vegetation!=st->settings.dense_vegetation||
         s->vegetation_form!=st->settings.vegetation_form;
-    if(count||territory||appearance) st->cursor=0;
-    for(int i=0;(count||territory||appearance)&&i<st->count;i++) {
+    bool ore=st->ore_revision!=w->cave_deposit_revision;
+    if(count||territory||appearance||ore) st->cursor=0;
+    for(int i=0;(count||territory||appearance||ore)&&i<st->count;i++) {
         RegionChunkSlot *slot=&st->slots[st->active[i]];
         slot->refresh_surface|=count<0;
         for(int j=0;j<count&&!slot->refresh_surface;j++)
             slot->refresh_surface=affects_chunk(w,&changes[j],slot->data);
+        if (plots && !slot->refresh_surface) {
+            const RegionData *chunk=slot->data;
+            slot->refresh_surface=chunk->foundation_key!=qlcg_foundations_collect(w,chunk->center_x,chunk->center_z,true,NULL);
+        }
         slot->refresh_appearance|=appearance;
+        if(ore) remove_mined_rocks(st,slot->data);
         if(territory&&!slot->refresh_surface&&!slot->refresh_appearance)
             slot->refresh_appearance=slot->appearance!=qlcg_chunk_territory_appearance(slot->data,w);
     }
@@ -169,6 +212,8 @@ static void collect_changes(RegionStream *st,int season,const GameSettings *s) {
     st->artificial_enabled=w->opt.artificial_enabled;
     st->delta_revision=w->delta_version;st->surface_revision=w->surface_revision;
     st->territory_revision=w->territory_revision;st->farm_revision=farms;
+    st->caravan_revision=w->caravan_revision;
+    st->ore_revision=w->cave_deposit_revision;
 }
 
 static bool slot_needs_update(const RegionChunkSlot *slot,int x,int z) {
@@ -274,6 +319,7 @@ void qlcg_region_stream_sync_changed(RegionData *reg,int season,const GameSettin
     if(!reg||!reg->stream) return;
     RegionStream *st=reg->stream;
     collect_changes(st,season,s);
+    reg->climate_season=st->season;
     for(int i=0,refreshed=0;i<st->offset_count&&refreshed<9;i++) {
         RegionStreamOffset p=st->offsets[i];
         int x=st->center_cx+p.x,z=st->center_cz+p.z;
@@ -316,6 +362,7 @@ void qlcg_region_stream_update(RegionData *reg, float lx, float lz,
         st->revision++;
     }
     collect_changes(st,season,s);
+    reg->climate_season=st->season;
     ensure_chunk(st,cx,cz);
     for(int i=0;i<QLCG_FRAME_LANES;i++) {
         RegionStreamTask *task=&st->tasks[i];
@@ -353,6 +400,7 @@ RegionData *qlcg_region_sample(const MacroWorld *w, int cx, int cz,
     RegionStream *st = calloc(1, sizeof(*st));
     if (!reg || !st) { free(reg); free(st); return NULL; }
     reg->stream = st;
+    reg->water_world=w;
     reg->center_cx = cx; reg->center_cz = cz;
     reg->center_x = (cx + 0.5f) * CHUNK_SIZE;
     reg->center_z = (cz + 0.5f) * CHUNK_SIZE;
@@ -362,6 +410,7 @@ RegionData *qlcg_region_sample(const MacroWorld *w, int cx, int cz,
     st->delta_revision = w->delta_version;
     st->surface_revision = w->surface_revision;
     st->territory_revision = w->territory_revision;
+    st->caravan_revision = w->caravan_revision;
     st->farm_revision = qlcg_civ_farms_revision(w);
     st->artificial_enabled=w->opt.artificial_enabled;
     qlcg_surface_deltas_prepare((MacroWorld *)w);

@@ -29,7 +29,7 @@ typedef struct {
 } IntVec;
 
 typedef struct {
-    int cols, rows, width, size;
+    int cols, rows, size, width;
     IntVec *buckets;
 } MrSpatial;
 
@@ -114,10 +114,9 @@ static void ridge_push(MrRidge *r, int cell) {
 static void spatial_init(MrSpatial *sp, const MacroWorld *g, int size) {
     memset(sp, 0, sizeof(*sp));
     sp->size = size > 0 ? size : 1;
-    sp->cols = g->columns / sp->size;
-    if (sp->cols < 1) sp->cols = 1;
-    sp->width = g->columns / sp->cols;
-    if (sp->width < 1) sp->width = 1;
+    sp->cols = g->legacy_mountains?g->columns/sp->size:(g->columns+sp->size-1)/sp->size;
+    if (sp->cols<1) sp->cols=1;
+    sp->width=g->legacy_mountains?g->columns/sp->cols:sp->size;
     sp->rows = (g->rows - 1) / sp->size + 1;
     sp->buckets = (IntVec *)calloc((size_t)(sp->cols * sp->rows), sizeof(IntVec));
 }
@@ -127,14 +126,6 @@ static void spatial_free(MrSpatial *sp) {
     for (int i = 0; i < sp->cols * sp->rows; i++) iv_free(&sp->buckets[i]);
     free(sp->buckets);
     sp->buckets = NULL;
-}
-
-static void spatial_add_point(MrSpatial *sp, int cell_index, int value) {
-    int col = (cell_index % (sp->width * sp->cols)) / sp->width;
-    int row = cell_index / (sp->width * sp->cols);
-    if (row < 0 || row >= sp->rows) return;
-    if (col < 0 || col >= sp->cols) col = 0;
-    iv_push(&sp->buckets[row * sp->cols + col], value);
 }
 
 /* 平滑与软顶 */
@@ -161,9 +152,52 @@ static void soft_cap(float *heights, int n, float start, float span) {
 
 /* 节点与链 */
 
+typedef struct {int cell;float uplift;} MrNode;
+
+static int compare_nodes(const void *left,const void *right) {
+    const MrNode *a=left,*b=right;
+    if (a->uplift>b->uplift) return -1;
+    if (a->uplift<b->uplift) return 1;
+    return a->cell-b->cell;
+}
+
+static bool bucket_clash(const MacroWorld *g,const MrSpatial *sp,int row,int col,int cell,int gap) {
+    const IntVec *b=&sp->buckets[row*sp->cols+col];
+    for (int i=0;i<b->count;i++) if (mr_distance(g,cell,b->items[i])<gap) return true;
+    return false;
+}
+
+/* 旧存档的河网依赖初始山脊形状。 */
+static bool legacy_node_clash(const MacroWorld *g,const MrSpatial *sp,int cell,int gap) {
+    int x=cell%g->columns,y=cell/g->columns;
+    int rx=(int)((float)gap/mr_latitude(g,y))+2;
+    int first=(x-rx)/sp->width,last=(x+rx)/sp->width;
+    int count=qlcg_clampi(last-first+1,1,sp->cols);
+    for (int i=0;i<count;i++) if (bucket_clash(g,sp,y/sp->size,mr_wrap(first+i,sp->cols),cell,gap)) return true;
+    return false;
+}
+
+static bool node_clash(const MacroWorld *g,const MrSpatial *sp,int cell,int gap) {
+    if (g->legacy_mountains) return legacy_node_clash(g,sp,cell,gap);
+    int x=cell%g->columns,y=cell/g->columns;
+    int min_y=qlcg_clampi(y-gap,0,g->rows-1),max_y=qlcg_clampi(y+gap,0,g->rows-1);
+    float latitude=fminf(mr_latitude(g,min_y),mr_latitude(g,max_y));
+    int rx=(int)ceilf(gap/latitude);
+    int first=2*rx+1>=g->columns?0:mr_wrap(x-rx,g->columns);
+    int end=first+qlcg_clampi(2*rx+1,1,g->columns)-1;
+    for (int row=min_y/sp->size;row<=max_y/sp->size;row++) {
+        for (int left=first,right=end;left<=right;left=0,right-=g->columns) {
+            int last=qlcg_clampi(right,0,g->columns-1)/sp->width;
+            for (int col=left/sp->width;col<=last;col++)
+                if (bucket_clash(g,sp,row,col,cell,gap)) return true;
+        }
+    }
+    return false;
+}
+
 static int belt_nodes(const MacroWorld *g, const float *heights, const float *uplift,
                       const uint8_t *boundary, int gap, int *nodes, int cap) {
-    int w = g->columns, h = g->rows;
+    int w = g->columns;
     IntVec cand = {0};
     for (int i = 0; i < g->cell_count; i++) {
         if (heights[i] <= 0.0f || uplift[i] < 0.16f) continue;
@@ -180,44 +214,24 @@ static int belt_nodes(const MacroWorld *g, const float *heights, const float *up
             iv_push(&cand, i);
         }
     }
-    /* 按 uplift 降序，稳定 */
-    for (int a = 1; a < cand.count; a++) {
-        int v = cand.items[a], j = a - 1;
-        while (j >= 0 && (uplift[cand.items[j]] < uplift[v])) {
-            cand.items[j + 1] = cand.items[j];
-            j--;
-        }
-        cand.items[j + 1] = v;
-    }
+    if (!cand.count) return 0;
+    MrNode *ordered=malloc((size_t)cand.count*sizeof(*ordered));
+    if (!ordered) {iv_free(&cand);return 0;}
+    for (int i=0;i<cand.count;i++) ordered[i]=(MrNode){cand.items[i],uplift[cand.items[i]]};
+    qsort(ordered,(size_t)cand.count,sizeof(*ordered),compare_nodes);
     MrSpatial sp;
-    spatial_init(&sp, g, gap);
+    spatial_init(&sp,g,gap);
+    if (!sp.buckets) {free(ordered);iv_free(&cand);return 0;}
     int count = 0;
     int limit = (int)lroundf((float)w * 1.4f);
     for (int k = 0; k < cand.count && count < cap && count < limit; k++) {
-        int i = cand.items[k];
-        int x = i % w, y = i / w;
-        int rx = (int)((float)gap / mr_latitude(g, y)) + 2;
-        int minX = (x - rx) / sp.width, maxX = (x + rx) / sp.width;
-        int minY = y / sp.size, maxY = y / sp.size;
-        int clash = 0;
-        for (int gy = minY; gy <= maxY && !clash; gy++) {
-            if (gy < 0 || gy >= sp.rows) continue;
-            int span = maxX - minX + 1;
-            if (span > sp.cols) span = sp.cols;
-            for (int dx = 0; dx < span && !clash; dx++) {
-                int key = gy * sp.cols + mr_wrap(minX + dx, sp.cols);
-                IntVec *b = &sp.buckets[key];
-                for (int q = 0; q < b->count; q++) {
-                    if (mr_distance(g, i, b->items[q]) < (float)gap) { clash = 1; break; }
-                }
-            }
-        }
-        if (clash) continue;
-        nodes[count++] = i;
-        int col = (x / sp.width) % sp.cols;
-        int row = y / sp.size;
-        if (row >= 0 && row < sp.rows) iv_push(&sp.buckets[row * sp.cols + col], i);
+        int i=ordered[k].cell;
+        if (node_clash(g,&sp,i,gap)) continue;
+        int x=i%w,y=i/w,col=(x/sp.width)%sp.cols;
+        nodes[count++]=i;
+        iv_push(&sp.buckets[(y/sp.size)*sp.cols+col],i);
     }
+    free(ordered);
     spatial_free(&sp);
     iv_free(&cand);
     return count;
@@ -253,6 +267,7 @@ static int belt_chains(const MacroWorld *g, const int *nodes, int node_count,
     if (node_count < 2) return 0;
     int w = g->columns;
     MrEdge *edges = (MrEdge *)calloc((size_t)node_count * 4, sizeof(MrEdge));
+    if (!edges) return 0;
     int ec = 0;
     for (int a = 0; a < node_count; a++) {
         int i = nodes[a], x = i % w, y = i / w;
@@ -263,7 +278,8 @@ static int belt_chains(const MacroWorld *g, const int *nodes, int node_count,
             int j = nodes[b];
             float len = mr_distance(g, i, j);
             if (len > (float)gap * 3.8f) continue;
-            int dx = j % w - x, dy = j / w - y;
+            int dx=j%w-x,dy=j/w-y;
+            if (!g->legacy_mountains) dx=(int)mr_delta(dx,w);
             int steps = (int)ceilf(fmaxf((float)abs(dx), (float)abs(dy)));
             if (steps < 1) steps = 1;
             int valid = 1;
@@ -327,15 +343,14 @@ static int belt_chains(const MacroWorld *g, const int *nodes, int node_count,
     }
 
     /* 抽链 */
-    int *used = (int *)calloc((size_t)node_count * node_count, sizeof(int));
+    uint8_t *used=calloc((size_t)node_count,1);
     int chain_count = 0;
     if (used) {
         for (int start = 0; start < node_count && chain_count < chain_cap; start++) {
             if (adj_count[start] == 2) continue;
             for (int f = 0; f < adj_count[start] && chain_count < chain_cap; f++) {
                 int first = adj[start * 3 + f];
-                int key = (start < first ? start : first) * node_count + (start > first ? start : first);
-                if (used[key]) continue;
+                if (used[start]&(1u<<f)) continue;
                 MrChain *ch = &chains[chain_count];
                 memset(ch, 0, sizeof(*ch));
                 ch->cells = (int *)malloc((size_t)node_count * sizeof(int));
@@ -343,8 +358,8 @@ static int belt_chains(const MacroWorld *g, const int *nodes, int node_count,
                 int prev = start, cur = first;
                 ch->cells[ch->len++] = nodes[start];
                 for (;;) {
-                    int k2 = (prev < cur ? prev : cur) * node_count + (prev > cur ? prev : cur);
-                    used[k2] = 1;
+                    for (int k=0;k<adj_count[prev];k++) if (adj[prev*3+k]==cur) used[prev]|=(uint8_t)(1u<<k);
+                    for (int k=0;k<adj_count[cur];k++) if (adj[cur*3+k]==prev) used[cur]|=(uint8_t)(1u<<k);
                     ch->cells[ch->len++] = nodes[cur];
                     if (adj_count[cur] != 2) break;
                     int next = adj[cur * 3 + 0] != prev ? adj[cur * 3 + 0] : adj[cur * 3 + 1];
@@ -387,7 +402,8 @@ static int densify(const MacroWorld *g, const int *nodes, int node_count, int *o
     for (int k = 1; k < node_count; k++) {
         int a = nodes[k - 1], b = nodes[k];
         int x = a % w, y = a / w;
-        int dx = b % w - x, dy = b / w - y;
+        int dx=b%w-x,dy=b/w-y;
+        if (!g->legacy_mountains) dx=(int)mr_delta(dx,w);
         int steps = (int)ceilf(fmaxf((float)abs(dx), (float)abs(dy)));
         if (steps < 1) steps = 1;
         for (int s = 1; s <= steps && len < cap; s++) {
@@ -460,7 +476,7 @@ static int branch(const MacroWorld *g, const float *heights, int root,
 }
 
 /* 横截面核：按宽度与纬度取缓存 */
-typedef struct { float radius, width, c; int *offs; float *vals; int n; } MrKernel;
+typedef struct { float radius,width,c; int *offs; float *vals; int n; uint32_t used; } MrKernel;
 
 static int build_kernel(MrKernel *k, float width, float c) {
     k->width = width;
@@ -497,8 +513,8 @@ static void free_kernel(MrKernel *k) {
 
 static void raster_ridges(const MacroWorld *g, MrRidge *ridges, int ridge_count,
                           float *field, const float *heights) {
-    MrKernel cache[16];
-    int cache_n = 0;
+    MrKernel cache[16]={0};
+    uint32_t stamp=0;
     for (int r = 0; r < ridge_count; r++) {
         MrRidge *rd = &ridges[r];
         int total = rd->len > 1 ? rd->len - 1 : 1;
@@ -509,17 +525,19 @@ static void raster_ridges(const MacroWorld *g, MrRidge *ridges, int ridge_count,
             float along = (float)s / (float)total;
             float c = roundf(mr_latitude(g, y) * 16.0f) / 16.0f;
             MrKernel *k = NULL;
-            for (int q = 0; q < cache_n; q++) {
-                if (fabsf(cache[q].width - width) < 1e-3f && fabsf(cache[q].c - c) < 1e-3f) {
+            for (int q = 0; q < 16; q++) {
+                if (cache[q].n && fabsf(cache[q].width - width) < 1e-3f && fabsf(cache[q].c - c) < 1e-3f) {
                     k = &cache[q];
                     break;
                 }
             }
             if (!k) {
-                if (cache_n >= 16) { k = &cache[0]; free_kernel(k); }
-                else k = &cache[cache_n++];
-                if (!build_kernel(k, width, c)) continue;
+                k=cache;
+                for (int q=1;q<16;q++) if (cache[q].used<k->used) k=cache+q;
+                free_kernel(k);
+                if (!build_kernel(k,width,c)) {free_kernel(k);k->used=0;continue;}
             }
+            k->used=++stamp;
             int start_joined = rd->start_joined, end_joined = rd->end_joined;
             float taper = fminf(start_joined ? 1.0f : mr_smooth(along / 0.12f),
                                 end_joined ? 1.0f : mr_smooth((1.0f - along) / 0.18f));
@@ -544,7 +562,7 @@ static void raster_ridges(const MacroWorld *g, MrRidge *ridges, int ridge_count,
             }
         }
     }
-    for (int q = 0; q < cache_n; q++) free_kernel(&cache[q]);
+    for (int q = 0; q < 16; q++) free_kernel(&cache[q]);
 }
 
 /* 高原/盆地地貌 */
@@ -615,6 +633,7 @@ float qlcg_build_mountain_ridges(MacroWorld *w) {
         if ((float)path_len > 24.0f * scale) {
             pass = (int)floorf((float)path_len * (0.36f + 0.28f * mr_random(path[0], w->opt.seed)));
         }
+        int trunk=ridge_count;
         MrRidge *rd = &ridges[ridge_count++];
         rd->cells = path;
         rd->len = path_len;
@@ -657,15 +676,16 @@ float qlcg_build_mountain_ridges(MacroWorld *w) {
             if (alen < 4) { free(acells); continue; }
             budget -= alen;
             arms++;
-            arm_first[k] = acells[0];
-            arm_last[k] = acells[alen - 1];
+            int arm=w->legacy_mountains?k:arms-1;
+            arm_first[arm] = acells[0];
+            arm_last[arm] = acells[alen - 1];
             if (ridge_count < MR_MAX_RIDGES) {
                 MrRidge *br = &ridges[ridge_count++];
                 br->cells = acells;
                 br->len = alen;
                 br->cap = MR_MAX_NODES * 4;
                 br->kind = 1;
-                br->parent = ridge_count - 2;
+                br->parent = trunk;
                 br->start_joined = 1;
                 br->end_joined = 0;
                 br->pass = -1;

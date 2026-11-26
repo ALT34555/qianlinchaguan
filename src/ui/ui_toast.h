@@ -9,6 +9,7 @@ typedef enum {
     UI_TOAST_SUCCESS,
     UI_TOAST_WARNING,
     UI_TOAST_ERROR,
+    UI_TOAST_TUTORIAL,
     UI_TOAST_KIND_COUNT
 } UiToastKind;
 
@@ -35,6 +36,7 @@ typedef struct {
 
 /* 推入一条；同 kind 同文案则重置计时，不新增 */
 void ui_toast_push(UiToastQueue *q, int kind, const char *title, const char *msg, float sec);
+void ui_toast_clear_kind(UiToastQueue *q, int kind);
 /* 推进计时；悬停与拖动中的条目不推进，到期移除 */
 void ui_toast_update(UiToastQueue *q, float dt);
 bool ui_toast_over_ui(UiContext *ui, UiToastQueue *q);

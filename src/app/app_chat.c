@@ -19,6 +19,10 @@ static void world_param_command(const char *cmd) {
                  o->tectonic_activity, qlcg_monsoon_name(o->monsoon_direction), o->axial_tilt_deg,
                  o->prograde ? tr("creator.rotation.prograde") : tr("creator.rotation.retrograde"));
         app_push_chat(reply);
+        const WorldCreatorOptions *civilization = g_app.world ? &g_app.world->opt : o;
+        snprintf(reply, sizeof(reply), tr("chat.world.civInfo"),
+                 qlcg_civ_progress(civilization), qlcg_civ_era_name(civilization->civ_era), (unsigned)civilization->polity_depth_max);
+        app_push_chat(reply);
         return;
     }
 
@@ -66,8 +70,10 @@ static void world_param_command(const char *cmd) {
         if (sp) { o->axial_tilt_deg = qlcg_clampf(v, 0.0f, 60.0f); changed = true; }
     } else if (strncmp(key, "prograde", 8) == 0) {
         if (sp) { o->prograde = ((int)v != 0); changed = true; }
-    } else if (strncmp(key, "flag", 4) == 0) {
-        if (sp) { o->initial_civ_limit = qlcg_clampi((int)v, 0, 32); changed = true; }
+    } else if (strncmp(key, "flag", 4) == 0 || strncmp(key, "civ", 3) == 0 ||
+               strncmp(key, "polity", 6) == 0) {
+        app_push_chat(tr("chat.world.civCreatorOnly"));
+        return;
     } else {
         app_push_chat(tr("chat.usage.world"));
         return;
@@ -255,7 +261,7 @@ void app_exec_chat_command(const char *cmd) {
         app_push_chat(tr("chat.usage.all"));
         app_push_chat("/world.astra");
         app_push_chat("/world.river craft | /world.river");
-        app_push_chat("/world.info | seed|size|scale|recipe|land|rain|tectonic|pole|equator|monsoon|flag");
+        app_push_chat("/world.info | seed|size|scale|recipe|land|rain|tectonic|pole|equator|monsoon");
         app_push_chat("/calendar.mode real|yuan | /calendar.date YYYY-M-D | /calendar.speed N | /calendar.info");
         app_push_chat("/system.gaming_info on|off | /visual.status on|off | /time.speed N | /event N");
         app_push_chat("/visual.statu 001|002|003|101|102|103|501|reset");

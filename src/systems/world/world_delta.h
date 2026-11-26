@@ -1,11 +1,22 @@
 #ifndef QLCG_WORLD_DELTA_H
 #define QLCG_WORLD_DELTA_H
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 typedef struct MacroWorld MacroWorld;
+enum { QLCG_TERRAIN_KEEP_DAYS=500 };
+uint32_t qlcg_terrain_edit_day(double unix_ms);
+void qlcg_terrain_edit_clock(MacroWorld *w,double unix_ms);
+void qlcg_terrain_edit_clock_all(MacroWorld *w,double unix_ms);
+bool qlcg_terrain_claimed(const MacroWorld *w,int cx,int cz);
+void qlcg_terrain_edit_claim(MacroWorld *w,int cx,int cz,bool claimed,uint32_t day);
 bool qlcg_chd_edit(MacroWorld *w,float x,float z,float radius,int height_cm,int substrate,int forest_pct);
 bool qlcg_chd_set_prop(MacroWorld *w,float x,float z,int kind,int state);
+bool qlcg_chd_harvest_prop(MacroWorld *w,float x,float z,int kind,int state);
 int qlcg_chd_prop_state(const MacroWorld *w,float x,float z,int kind);
+typedef struct { float width,height,yaw;unsigned char variant,state; } ChdPlantShape;
+bool qlcg_chd_place_plant(MacroWorld *w,float x,float z,int kind,const ChdPlantShape *shape);
+const ChdPlantShape *qlcg_chd_plant_shape(const MacroWorld *w,float x,float z,int kind);
 bool qlcg_chd_plant(MacroWorld *w,float x,float z,int kind);
 int qlcg_chd_planted_state(const MacroWorld *w,float x,float z,int kind);
 typedef void (*ChdPropVisit)(float x,float z,int kind,int state,void *context);
@@ -26,14 +37,18 @@ typedef struct ChdLotSnapshot ChdLotSnapshot;
 ChdLotSnapshot *qlcg_chd_lot_snapshot(const MacroWorld *w,int cx,int cz);
 bool qlcg_chd_lot_swap(MacroWorld *w,int cx,int cz,ChdLotSnapshot *snapshot);
 void qlcg_chd_lot_reset(MacroWorld *w,int cx,int cz);
+void qlcg_chd_lot_clear_workbenches(MacroWorld *w,int cx,int cz);
 void qlcg_chd_lot_dispose(ChdLotSnapshot *snapshot);
 enum { LOT_RAISE,LOT_LOWER,LOT_SMOOTH,LOT_FLAT,LOT_RECT,LOT_POND,LOT_FILL,LOT_GRASS,LOT_PATH,LOT_PAINT };
 typedef struct {
     int tool,material;
     float x,z,end_x,end_z,radius,strength;
-    bool square;
+    bool square,fixed_target;
+    float target;
+    unsigned joined_edges; /* west, east, north, south */
 } ChdLotBrush;
 struct RegionData;
+bool qlcg_chd_lot_apply(MacroWorld *w,const struct RegionData *chunk,const ChdLotBrush *brush,bool *changed);
 bool qlcg_chd_lot_brush(MacroWorld *w,const struct RegionData *chunk,const ChdLotBrush *brush);
 void qlcg_chd_clear(MacroWorld *w);
 void qlcg_chd_free(MacroWorld *w);

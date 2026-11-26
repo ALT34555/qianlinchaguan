@@ -60,6 +60,7 @@ static const char *ts_title_key(int kind) {
         case UI_TOAST_SUCCESS: return "toast.success.title";
         case UI_TOAST_WARNING: return "toast.warning.title";
         case UI_TOAST_ERROR:   return "toast.error.title";
+        case UI_TOAST_TUTORIAL: return "settings.gameplayHints";
         default:               return "toast.info.title";
     }
 }
@@ -90,6 +91,17 @@ void ui_toast_push(UiToastQueue *q, int kind, const char *title, const char *msg
     t->life  = (sec > 0.5f) ? sec : 3.2f;
     snprintf(t->msg, sizeof(t->msg), "%s", msg);
     snprintf(t->title, sizeof(t->title), "%s", (title && title[0]) ? title : tr(ts_title_key(kind)));
+}
+
+void ui_toast_clear_kind(UiToastQueue *q, int kind) {
+    if (!q) return;
+    int kept = 0;
+    for (int i = 0; i < UI_TOAST_SLOTS; i++) {
+        if (q->item[i].used && q->item[i].kind != kind)
+            q->item[kept++] = q->item[i];
+    }
+    memset(q->item + kept, 0, (UI_TOAST_SLOTS - kept) * sizeof(q->item[0]));
+    q->layout_frame = 0;
 }
 
 void ui_toast_update(UiToastQueue *q, float dt) {
@@ -206,7 +218,8 @@ void ui_toast_render(UiContext *ui, UiToastQueue *q) {
 
     float px = 0.0f, py = 0.0f;
     bool pdown = false;
-    ts_pointer(ui, &px, &py, &pdown);
+    if (!ui->input_blocked) ts_pointer(ui, &px, &py, &pdown);
+    else px = py = -1.0f;
 
     for (int i = 0; i < UI_TOAST_SLOTS; i++) {
         UiToast *t = &q->item[i];

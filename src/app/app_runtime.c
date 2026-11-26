@@ -1,3 +1,4 @@
+#include "systems/world/cave_water.h"
 #include "app/app_state.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
@@ -19,6 +20,7 @@ void app_shutdown(void) {
     qlcg_terrain_shutdown(&g_app.terrain);
     qlcg_atlas_shutdown(&g_app.atlas);
     qlcg_civ_content_free();
+    inventory_items_reset();
     ui_shutdown(&g_app.ui);
     ui_font_mod_unload();
     qlcg_platform_window_close();
@@ -29,6 +31,8 @@ bool app_initialize(void) {
     char content_error[256];
     if(!qlcg_civ_content_load("content/data/civilization","userdata/mods/civilization",content_error,sizeof(content_error)))
         fprintf(stderr,"[civilization] %s\n",content_error);
+    inventory_items_reset();
+    inventory_items_load_dir("userdata/mods/items");
     qlcg_doll_types_init();
     memset(&g_app, 0, sizeof(g_app));
     g_app.win_w = 1440;
@@ -77,16 +81,42 @@ void app_update(float dt) {
 
     /* 按玄虚暂停设置推进世界 */
     bool menu_stops_world = g_app.esc_paused && g_app.world_menu_auto_pause;
-    if (g_app.screen == SCREEN_IN_GAME && g_app.world && !menu_stops_world) {
+    if (g_app.screen == SCREEN_IN_GAME && g_app.world && !menu_stops_world && !game_build_editing()) {
         double before = g_app.clock.unix_ms;
         qlcg_calendar_advance(&g_app.clock, dt);
+        qlcg_cave_water_tick(g_app.world,g_app.clock.unix_ms);
         app_astra_advance(before);
         int utc_off = qlcg_world_flat(g_app.world)?0:qlcg_timezone_offset_min((float)g_app.player_cx * (float)CHUNK_SIZE, g_app.world->circumference);
         qlcg_calendar_snapshot(&g_app.clock, utc_off, &g_app.snap);
-        qlcg_world_update_artificial(g_app.world, g_app.clock.unix_ms, g_app.player_cx, g_app.player_cz);
+        QlcgDollRef host={0};
+        app_doll_controlled(&host);
+        qlcg_world_update_artificial_for(g_app.world,g_app.clock.unix_ms,g_app.player_cx,g_app.player_cz,host);
 
-        if (!g_app.clock.paused && dt>0)
-            qlcg_doll_life_update(g_app.world,g_app.clock.unix_ms,dt,g_app.player_cx,g_app.player_cz);
+        if (!g_app.clock.paused && dt>0) {
+            QlcgDollViewScope scope={0};
+            if (g_app.view_mode==VIEW_MODE_TERRAIN && g_app.region) {
+                float sr=g_app.region->stream && g_app.region->stream->radius>0
+                    ? (float)g_app.region->stream->radius*CHUNK_SIZE
+                    : (float)g_app.settings.render_distance*CHUNK_SIZE;
+                float fr=g_app.terrain.last_view_valid?g_app.terrain.last_fog_far:sr;
+                scope.active=true;
+                scope.view_radius_m=fmaxf(64.f,fminf(sr,fr));
+                scope.standby_radius_m=scope.view_radius_m+160.f;
+                scope.mid_radius_m=scope.standby_radius_m+512.f;
+                scope.cam_x=(float)g_app.region->center_x+g_app.terrain.x;
+                scope.cam_z=(float)g_app.region->center_z+g_app.terrain.z;
+                scope.cam_yaw=g_app.terrain.yaw;
+                scope.region=g_app.region;
+                if (g_app.terrain.last_view_valid) {
+                    memcpy(scope.frustum,g_app.terrain.last_frustum,sizeof(scope.frustum));
+                    scope.frustum_ox=g_app.terrain.last_frustum_ox;
+                    scope.frustum_oz=g_app.terrain.last_frustum_oz;
+                    scope.has_frustum=true;
+                }
+            }
+            qlcg_doll_life_update_view(g_app.world,qlcg_doll_settled_time(g_app.world,g_app.clock.unix_ms),
+                                       dt,g_app.player_cx,g_app.player_cz,&scope);
+        }
 
         /* 每次更新同步冰时刻 */
         app_ice_sync(-1);
@@ -110,7 +140,7 @@ void app_update(float dt) {
             g_app.terrain.wind_strength=.2f;
         }
 
-        if (!g_app.inventory_ui.open && g_app.view_mode == VIEW_MODE_ATLAS &&
+        if (!game_inventory_modal() && g_app.view_mode == VIEW_MODE_ATLAS &&
             g_app.world->opt.play_mode == PLAY_MODE_LEISURE) {
             int step_x = 0, step_z = 0;
             if (app_key_down(QL_KEY_LEFT)  || app_key_down('A')) step_x -= 1;
@@ -124,7 +154,7 @@ void app_update(float dt) {
         } else if (g_app.view_mode == VIEW_MODE_TERRAIN && !g_app.chat_open && !game_build_open()) {
             int old_cx = g_app.player_cx, old_cz = g_app.player_cz;
             PlayerInput pin = {0};
-            if (!g_app.inventory_ui.open && !game_doll_panel_open()) app_build_player_input(&pin);
+            if (!game_inventory_modal() && !game_doll_panel_open()) app_build_player_input(&pin);
             qlcg_terrain_update_player(&g_app.terrain, g_app.region, g_app.world, &g_app.settings, &g_app.clock, &pin, dt);
             g_app.player_cx = g_app.region->center_cx;
             g_app.player_cz = g_app.region->center_cz;
@@ -133,8 +163,9 @@ void app_update(float dt) {
         }
     }
 
-    app_doll_sync_pose();
+    if (g_app.screen==SCREEN_IN_GAME && g_app.world) app_doll_check_host();
     if(g_app.screen==SCREEN_IN_GAME && g_app.world && !g_app.esc_paused && !game_build_open()) app_infinite_step();
+    app_doll_sync_pose();
     /* 自动存档计时按现实时间走，含菜单暂停 */
     if (g_app.screen == SCREEN_IN_GAME && g_app.world) app_save_tick(dt);
     if (g_app.auto_save_flash > 0.0f) {

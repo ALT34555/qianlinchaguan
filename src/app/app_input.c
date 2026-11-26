@@ -1,5 +1,7 @@
+#include "app/app_doll_control.h"
 #include "app/app_state.h"
 #include "core/dev_tools.h"
+#include "ui/pages/game/terrain_tunnel.h"
 #include "systems/world/climate_season.h"
 
 UiEditField *app_text_target(void) {
@@ -78,14 +80,55 @@ static bool app_text_key_edit(unsigned int vk) {
 bool app_want_mouse_lock(void) {
     return g_app.screen == SCREEN_IN_GAME
         && g_app.view_mode == VIEW_MODE_TERRAIN
-        && !g_app.inventory_ui.open && !game_doll_panel_open() && !game_build_open()
+        && !g_app.inventory_ui.open && !game_doll_panel_open() && !game_build_open() && !game_civ_deficit_open()
         && !g_app.esc_paused
         && !g_app.settings_in_drawer
         && !g_app.touch.enabled;
 }
 
+static void capture_binding(int act, unsigned key, uint8_t mods) {
+    QlBind *binds = g_app.settings.binds;
+    int conflict = qlcg_bind_conflict(binds, act, (uint16_t)key, mods);
+    if (conflict >= 0) {
+        unsigned previous = binds[act].key;
+        if (conflict != ACT_MAIN_HAND && conflict != ACT_OFF_HAND &&
+            (previous == QL_KEY_MOUSE_LEFT || previous == QL_KEY_MOUSE_RIGHT)) {
+            app_push_toast_k(UI_TOAST_WARNING, NULL, tr("bind.occupied"));
+            return;
+        }
+        qlcg_bind_swap_key(binds, act, conflict);
+        app_push_toast_k(UI_TOAST_WARNING, NULL, tr("bind.conflict"));
+    } else {
+        binds[act].key = (uint16_t)key;
+        binds[act].mods = mods;
+    }
+    g_app.ui.capture_action = -1;
+    qlcg_save_settings_disk(&g_app.settings);
+}
+
+static bool binding_capture_active(void) {
+    return (g_app.screen == SCREEN_SETTINGS || g_app.settings_in_drawer) &&
+           g_app.set_tab == SET_TAB_CONTROLS && !g_app.touch_layout_edit &&
+           g_app.ui.capture_action >= 0 && g_app.ui.capture_action < ACT_COUNT;
+}
+
+bool app_capture_hand_mouse(unsigned key) {
+    if (!binding_capture_active() || settings_confirm_active()) return false;
+    int act = g_app.ui.capture_action;
+    if (act != ACT_MAIN_HAND && act != ACT_OFF_HAND) return false;
+    capture_binding(act, key, 0);
+    return true;
+}
+
+static bool quick_inventory_key(unsigned key) {
+    return key == 'B' && !qlcg_platform_key_down(QL_KEY_CONTROL) &&
+           !qlcg_platform_key_down(QL_KEY_SHIFT) && !qlcg_platform_key_down(QL_KEY_MENU) &&
+           qlcg_bind_conflict(g_app.settings.binds, ACT_INVENTORY, (uint16_t)key, 0) < 0;
+}
+
 void app_input_key_down(unsigned key, bool repeat) {
             if(game_build_open()) {game_build_key(key,repeat);return;}
+            if(game_civ_deficit_open() && game_civ_deficit_key(key,repeat)) return;
             if (settings_confirm_active()) {
                 if (key == QL_KEY_ESCAPE && !repeat) settings_confirm_cancel();
                 return;
@@ -93,19 +136,49 @@ void app_input_key_down(unsigned key, bool repeat) {
             QLCG_DEV_INPUT_LOG("[in] kd vk %u screen %d input %u chat %d\n",
                        (unsigned)key, (int)g_app.screen,
                        g_app.ui.input_id, (int)g_app.chat_open);
-            if (g_app.screen == SCREEN_IN_GAME && g_app.inventory_ui.open) {
-                if (!repeat && (key == 'I' || key == QL_KEY_ESCAPE)) game_inventory_toggle();
+            if (binding_capture_active()) {
+                unsigned normalized = qlcg_norm_key((uint16_t)key);
+                if (repeat || key == QL_KEY_PROCESSKEY || key == QL_KEY_PACKET ||
+                    normalized == QL_KEY_SHIFT || normalized == QL_KEY_CONTROL || normalized == QL_KEY_MENU)
+                    return;
+                if (key == QL_KEY_ESCAPE) {
+                    g_app.ui.capture_action = -1;
+                    return;
+                }
+                if (key == QL_KEY_OEM_2) {
+                    app_push_toast_k(UI_TOAST_WARNING, NULL, tr("bind.occupied"));
+                    return;
+                }
+                uint8_t mods = 0;
+                if (qlcg_platform_key_down(QL_KEY_CONTROL)) mods |= QL_MOD_CTRL;
+                if (qlcg_platform_key_down(QL_KEY_SHIFT)) mods |= QL_MOD_SHIFT;
+                if (qlcg_platform_key_down(QL_KEY_MENU)) mods |= QL_MOD_ALT;
+                capture_binding(g_app.ui.capture_action, key, mods);
                 return;
+            }
+            bool quick_inventory = quick_inventory_key(key);
+            if (g_app.screen == SCREEN_IN_GAME && g_app.inventory_ui.open) {
+                if (key == QL_KEY_ESCAPE || quick_inventory || app_action_match(ACT_INVENTORY, key)) {
+                    if (!repeat) game_inventory_toggle();
+                    return;
+                }
+                if (key == 'R' && (game_inventory_modal() || g_app.inventory_ui.selected)) {
+                    if (!repeat) game_inventory_rotate();
+                    return;
+                }
+                if (game_inventory_modal()) return;
             }
             /* 1) 回车：字段提交 / 聊天发送，绝不被吞 */
             if (key == QL_KEY_RETURN) {
                 if (g_app.ui.input_id != 0) {
                     g_app.ui.input_commit = true;
+                    return;
                 } else if (g_app.screen == SCREEN_IN_GAME && g_app.chat_open) {
                     app_chat_send();
+                    return;
                 }
-                return;
             }
+            if (game_tunnel_key(key,repeat)) return;
             /* 2) Esc：先放掉文本键盘占用，再关当前叠层 */
             if (key == QL_KEY_ESCAPE) {
                 if (repeat) return;
@@ -137,44 +210,25 @@ void app_input_key_down(unsigned key, bool repeat) {
             if (app_text_key_edit(key)) return;
             /* 4)文本占用键盘：其余键不入玩法表 */
             if (app_text_input_active()) return;
-            /* 5)键位捕获：吃掉本次，Esc取消，修饰键略 */
-            if (g_app.ui.capture_action >= 0) {
-                if (key == QL_KEY_PROCESSKEY || key == QL_KEY_PACKET) return;
-                int act = g_app.ui.capture_action;
-                bool  modifier_only = (key == QL_KEY_SHIFT || key == QL_KEY_CONTROL || key == QL_KEY_MENU ||
-                                       key == QL_KEY_LSHIFT || key == QL_KEY_RSHIFT ||
-                                       key == QL_KEY_LCONTROL || key == QL_KEY_RCONTROL ||
-                                       key == QL_KEY_LMENU || key == QL_KEY_RMENU);
-                if (key != QL_KEY_ESCAPE && !modifier_only) {
-                    uint8_t mods = 0;
-                    if (qlcg_platform_key_down(QL_KEY_CONTROL)) mods |= QL_MOD_CTRL;
-                    if (qlcg_platform_key_down(QL_KEY_SHIFT)) mods |= QL_MOD_SHIFT;
-                    if (qlcg_platform_key_down(QL_KEY_MENU)) mods |= QL_MOD_ALT;
-                    int conflict = qlcg_bind_conflict(g_app.settings.binds, act, (uint16_t)key, mods);
-                    if (conflict >= 0) {
-                        qlcg_bind_swap_key(g_app.settings.binds, act, conflict);
-                        app_push_toast_k(UI_TOAST_WARNING, NULL, tr("bind.conflict"));
-                    } else {
-                        g_app.settings.binds[act].key  = (uint16_t)key;
-                        g_app.settings.binds[act].mods = mods;
-                    }
-                    qlcg_save_settings_disk(&g_app.settings);
-                }
-                g_app.ui.capture_action = -1;
+            if (g_app.settings_in_drawer) return;
+            if (game_doll_panel_open()) return;
+            if (!repeat && !g_app.settings.touch_controls && app_action_match(ACT_INTERACT, key) &&
+                ((g_app.terrain.seat.pose && game_terrain_seat_interact()) ||
+                 game_build_interact() || game_doll_panel_interact() || game_terrain_seat_interact())) return;
+            if (!repeat && g_app.screen == SCREEN_IN_GAME && !g_app.esc_paused &&
+                !g_app.touch_layout_edit && (quick_inventory || app_action_match(ACT_INVENTORY, key))) {
+                g_app.ui.select_id = 0;
+                if (quick_inventory) game_inventory_quick_toggle();
+                else game_inventory_toggle();
                 return;
             }
-            /* 6)玩法：仅未被文本消费的键进按键表 */
-            if (game_doll_panel_open()) return;
-            if (key=='E' && !repeat && !g_app.settings.touch_controls &&
-                !qlcg_platform_key_down(QL_KEY_CONTROL) && !qlcg_platform_key_down(QL_KEY_MENU) &&
-                (game_build_interact() || game_doll_panel_interact())) return;
-            if (key == 'I' && !repeat && g_app.screen == SCREEN_IN_GAME &&
-                !g_app.esc_paused && !g_app.settings_in_drawer && !g_app.touch_layout_edit &&
-                !qlcg_platform_key_down(QL_KEY_SHIFT) && !qlcg_platform_key_down(QL_KEY_CONTROL) &&
-                !qlcg_platform_key_down(QL_KEY_MENU)) {
-                g_app.ui.select_id = 0;
-                game_inventory_toggle();
-                return;
+            if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN && !g_app.esc_paused) {
+                bool main = app_action_match(ACT_MAIN_HAND, key);
+                bool off = app_action_match(ACT_OFF_HAND, key);
+                if (main || off) {
+                    if (!repeat) game_terrain_press_hand(off);
+                    return;
+                }
             }
             app_key_track((unsigned int)key, true);
             if (app_action_match(ACT_DEBUG, key)) {
@@ -183,6 +237,7 @@ void app_input_key_down(unsigned key, bool repeat) {
             }
             /* 斜杠键展开菜单并预填 '/'，对齐 base */
             if (key == QL_KEY_OEM_2 && g_app.screen == SCREEN_IN_GAME) {
+                if (g_app.inventory_ui.quick) game_inventory_quick_toggle();
                 g_app.ui.input_id = 0;   /* 打字目标切到聊天条 */
                 g_app.esc_paused  = true;   /* 输入条只在展开态出现 */
                 g_app.chat_open   = true;
@@ -206,7 +261,7 @@ void app_input_key_down(unsigned key, bool repeat) {
                 return;
             }
             /* 双击跳跃由玩家模块处理 */
-            if (app_action_match(ACT_UNDO, key) && g_app.screen == SCREEN_IN_GAME) {
+            if (app_action_match(ACT_UNDO, key) && app_doll_controlled(NULL) && g_app.screen == SCREEN_IN_GAME) {
                 int season = g_app.world->plant_season_forced ? g_app.snap.season_index
                            : qlcg_climate_season_index(g_app.world, g_app.region->site_cell, &g_app.snap);
                 if (qlcg_eng_undo(g_app.region, g_app.world, season, &g_app.settings)) {
@@ -221,7 +276,11 @@ void app_input_key_down(unsigned key, bool repeat) {
                 app_quick_save();
                 return;
             }
-            if (key >= '1' && key <= '8' && g_app.screen == SCREEN_IN_GAME) {
+            if (key=='9' && !repeat && !g_app.esc_paused && !g_app.settings_in_drawer) {
+                game_tunnel_begin();
+                return;
+            }
+            if (key >= '1' && key <= '8' && app_doll_controlled(NULL) && g_app.screen == SCREEN_IN_GAME) {
                 EngToolType t = (EngToolType)(key - '1');
                 g_app.atlas.eng_tool   = t;
                 g_app.terrain.eng_tool = t;

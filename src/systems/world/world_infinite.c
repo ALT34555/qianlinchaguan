@@ -119,10 +119,30 @@ bool qlcg_infinite_attach(MacroWorld *w,MacroWorld *v) {
     size_t at=tile_at(p,v->opt.plane_x,v->opt.plane_z);
     memmove(p->items+at+1,p->items+at,(p->count-at)*sizeof(*p->items));
     p->items[at]=v; p->count++; v->planes=p;
+    v->active_host=w->active_host;
+    v->inventory_rules=w->inventory_rules;
+    v->opt.doll_quality=w->opt.doll_quality;
     if(v->opt.plane_x<p->min_x)p->min_x=v->opt.plane_x;
     if(v->opt.plane_x>p->max_x)p->max_x=v->opt.plane_x;
     if(v->opt.plane_z<p->min_z)p->min_z=v->opt.plane_z;
     if(v->opt.plane_z>p->max_z)p->max_z=v->opt.plane_z;
+    return true;
+}
+
+void qlcg_world_set_inventory_rules(MacroWorld *world, InventoryRules rules) {
+    world->inventory_rules=rules;
+    if (world->planes) for (size_t i=0;i<world->planes->count;i++)
+        world->planes->items[i]->inventory_rules=rules;
+}
+
+bool qlcg_world_set_doll_quality(MacroWorld *world, DollQuality quality) {
+    if (!world || world->opt.play_mode != PLAY_MODE_LEISURE || (unsigned)quality >= DOLL_QUALITY_COUNT)
+        return false;
+    world->opt.doll_quality = (uint8_t)quality;
+    if (world->planes) {
+        for (size_t i = 0; i < world->planes->count; ++i)
+            world->planes->items[i]->opt.doll_quality = (uint8_t)quality;
+    }
     return true;
 }
 
@@ -135,6 +155,7 @@ static MacroWorld *ensure_neighbor(MacroWorld *w,int dx,int dz) {
         o.seed=qlcg_infinite_seed(o.world_seed,o.plane_x,o.plane_z);
         struct RiverArchive *archive=qlcg_river_archive_create(qlcg_river_archive_terrain(w));
         if(!archive) return NULL;
+        if (o.initial_civ_limit>QLCG_CIV_USE_HABITABILITY) o.initial_civ_limit=QLCG_CIV_LEGACY_HABITAT;
         next=qlcg_world_generate_with_rivers(&o,archive);
         if(!next) return NULL;
         if(!qlcg_infinite_attach(w,next)) { qlcg_world_free(next); return NULL; }
@@ -162,6 +183,7 @@ MacroWorld *qlcg_infinite_explore(MacroWorld *w,float *wx,float *wz) {
     next->ice_time=w->ice_time; next->ice_time_valid=w->ice_time_valid;
     next->ice_forced_season=w->ice_forced_season;
     next->astronomy_broadcast=w->astronomy_broadcast;
+    next->spirit_walk=w->spirit_walk;
     return next;
 }
 

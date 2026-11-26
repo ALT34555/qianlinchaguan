@@ -17,6 +17,7 @@ typedef RiverVectorPoint CurvePoint;
 typedef struct { double left,right,top,bottom; } ReachBounds;
 typedef struct {
     int cell,receiver,count,sea_mouth,profile_ready,profile_building,edit_mode,fixed_water;
+    unsigned pin_count;
     unsigned long long used;
     Frame frame;
     CurvePoint points[RIVER_CURVE_POINTS];

@@ -231,13 +231,16 @@ void ui_row_label(const UiLayout *L, const UiRow *r, const char *text, bool dim)
 }
 
 float ui_layout_note(UiLayout *L, const char *text, bool dim) {
+    return ui_layout_note_sized(L, text, dim, 10.5f * L->ui->met.scale);
+}
+
+float ui_layout_note_sized(UiLayout *L, const char *text, bool dim, float text_px) {
     if (!text || !text[0]) return 0.0f;
     UiContext *ui = L->ui;
-    float px = 10.5f * ui->met.scale;
-    float lh = ui_line_height(UI_FACE_BODY, px);
+    float lh = ui_line_height(UI_FACE_BODY, text_px);
     float x  = L->x + L->indent;
     float w  = L->w - L->indent;
-    int n = ui_draw_text_wrapped(ui, UI_FACE_BODY, px, false, x, L->cursor, w, lh,
+    int n = ui_draw_text_wrapped(ui, UI_FACE_BODY, text_px, false, x, L->cursor, w, lh,
                                  text, dim ? tk_of(ui, QL_INK_3) : tk_of(ui, QL_INK_2));
     float used = (float)n * lh;
     if (used <= 0.0f) return 0.0f;
@@ -380,11 +383,22 @@ int ui_layout_labeled_segments(UiLayout *L, const char *label, const char *const
     return picked;
 }
 
+int ui_layout_doll_quality(UiLayout *L, int current) {
+    const char *const choices[DOLL_QUALITY_COUNT] = {
+        tr("doll.quality.veryTough"),
+        tr("doll.quality.sturdy"),
+        tr("doll.quality.normal"),
+        tr("doll.quality.fragile"),
+        tr("doll.quality.brittle")
+    };
+    return ui_layout_labeled_segments(L, tr("doll.quality"), choices, DOLL_QUALITY_COUNT, current);
+}
+
 bool ui_layout_checkbox(UiLayout *L, const char *label, bool *val) {
     UiContext *ui = L->ui;
     float h = ui_checkbox_height(ui);
     bool changed = ui_checkbox_row(ui, L->x + L->indent, L->cursor, L->w - L->indent,
-                                   h, label, 13.0f * ui->met.scale, val);
+                                   h, label, UI_CHECKBOX_LABEL_SIZE * ui->met.scale, val);
     L->cursor += h + L->row_gap;
     return changed;
 }
@@ -394,7 +408,8 @@ bool ui_layout_row_checkbox(UiLayout *L, const char *row_label, const char *box_
     float z = ui->met.size;
     const char *label = box_label ? box_label : "";
     float box_h = ui_checkbox_height(ui);
-    float min_w = 32.0f * z + (float)ui_text_width_px(ui, UI_FACE_BODY, 13.0f * ui->met.scale, false, label);
+    float label_px = UI_CHECKBOX_LABEL_SIZE * ui->met.scale;
+    float min_w = 32.0f * z + (float)ui_text_width_px(ui, UI_FACE_BODY, label_px, false, label);
     UiRow r = ui_row_auto(L, row_label, false, min_w, box_h);
     float bx = qlcg_maxf(r.ctl_x, r.ctl_x + r.ctl_w - min_w);
     return ui_checkbox(ui, bx, r.y + (r.h - box_h) * 0.5f, label, val);
@@ -502,11 +517,17 @@ int ui_layout_crosshair(UiLayout *L, const char *label, int current) {
 
 bool ui_layout_slider(UiLayout *L, const char *label, float *val,
                       float vmin, float vmax, const char *fmt) {
+    return ui_layout_slider_sized(L, label, val, vmin, vmax, fmt, UI_SLIDER_LABEL_SIZE * L->ui->met.scale);
+}
+
+bool ui_layout_slider_sized(UiLayout *L, const char *label, float *val,
+                            float vmin, float vmax, const char *fmt, float label_px) {
     UiContext *ui = L->ui;
     float x = L->x + L->indent;
     float w = L->w - L->indent;
-    bool chg = ui_slider_float(ui, x, L->cursor, w, label, val, vmin, vmax, fmt);
-    L->cursor += ui_slider_height(ui) + L->row_gap;
+    bool chg = ui_slider_float_ex(ui, x, L->cursor, w, label, val, vmin, vmax,
+                                  0, false, vmin, NULL, fmt, label_px);
+    L->cursor += ui_slider_height(ui, label_px) + L->row_gap;
     return chg;
 }
 
@@ -514,12 +535,19 @@ bool ui_layout_slider(UiLayout *L, const char *label, float *val,
 bool ui_layout_slider_steps(UiLayout *L, const char *label, float *val,
                             float vmin, float vmax, int steps, float limit_max,
                             const char *const *step_labels, const char *fmt) {
+    return ui_layout_slider_ticks(L, label, val, vmin, vmax, steps, true, limit_max, step_labels, fmt);
+}
+
+bool ui_layout_slider_ticks(UiLayout *L, const char *label, float *val,
+                            float vmin, float vmax, int ticks, bool snap, float limit_max,
+                            const char *const *labels, const char *fmt) {
     UiContext *ui = L->ui;
     float x = L->x + L->indent;
     float w = L->w - L->indent;
+    float label_px = UI_SLIDER_LABEL_SIZE * ui->met.scale;
     bool chg = ui_slider_float_ex(ui, x, L->cursor, w, label, val, vmin, vmax,
-                                  steps, limit_max, step_labels, fmt);
-    L->cursor += ui_slider_height(ui) + L->row_gap;
+                                  ticks, snap, limit_max, labels, fmt, label_px);
+    L->cursor += ui_slider_height(ui, label_px) + L->row_gap;
     return chg;
 }
 
@@ -588,7 +616,7 @@ bool ui_layout_color(UiLayout *L, const char *title, uint32_t *color) {
     }
 
     const char *names[3] = {"R", "G", "B"};
-    float sh = ui_slider_height(ui);
+    float sh = ui_slider_height(ui, UI_SLIDER_LABEL_SIZE * ui->met.scale);
     for (int i = 0; i < 3; i++) {
         float v = (float)((*color >> (16 - 8 * i)) & 0xFF);
         char fmt[8];

@@ -11,8 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static float max_reach;
-
 const MovementRules *qlcg_movement_rules(void) {
     static MovementRules r = {60, .65f, 1, 2.4f, .15f, .2f, .8f, 0xF4F3F2u};
     static bool loaded;
@@ -87,7 +85,7 @@ float qlcg_rock_instance_scale(float width, double model_radius) {
     return qlcg_clampf(width/(float)(2*(model_radius>.05 ? model_radius : 1)),.35f,2.4f);
 }
 
-static void place_shape(PropInstance *p, const DecorationShape *src, float scale) {
+static void place_shape(RegionData *reg,PropInstance *p, const DecorationShape *src, float scale) {
     p->collider.kind=COLLISION_NONE;
     if (!src || src->kind==COLLISION_NONE) return;
     float c=cosf(p->rot_y), s=sinf(p->rot_y);
@@ -98,17 +96,19 @@ static void place_shape(PropInstance *p, const DecorationShape *src, float scale
     v->bottom=p->y+src->bottom*scale; v->top=p->y+src->top*scale;
     v->rx=(src->kind==HARD_ROCK ? fabsf(c)*src->rx+fabsf(s)*src->rz : fmaxf(src->rx,src->rz))*scale;
     v->rz=(src->kind==HARD_ROCK ? fabsf(s)*src->rx+fabsf(c)*src->rz : fmaxf(src->rx,src->rz))*scale;
-    max_reach=fmaxf(max_reach,fmaxf(fabsf(v->x)+v->rx,fabsf(v->z)+v->rz));
+    float edge=fmaxf(fabsf(v->x)+v->rx,fabsf(v->z)+v->rz)-CHUNK_SIZE*.5f;
+    reg->collider_overhang=fmaxf(reg->collider_overhang,edge);
 }
 
 void qlcg_region_build_colliders(RegionData *reg, int season, int form) {
     qlcg_plant_material_init(); qlcg_rock_material_init();
+    reg->collider_overhang=0;
     for (int i=0;i<reg->tree_count;i++) {
         PropInstance *p=&reg->trees[i];
         int visual=qlcg_clampi(p->visual_season,0,3);
         int model_form=qlcg_plant_placed_form(qlcg_plant_model_form(form,p->shape_variant),p->hanging);
         const LpGeometry *g=qlcg_plant_geometry(p->species,model_form,visual);
-        place_shape(p,qlcg_plant_collision_shape(p->species,model_form,visual),
+        place_shape(reg,p,qlcg_plant_collision_shape(p->species,model_form,visual),
                     qlcg_plant_instance_scale(p->scale_y,g?g->height:1));
     }
     for (int i=0;i<reg->rock_count;i++) {
@@ -118,14 +118,63 @@ void qlcg_region_build_colliders(RegionData *reg, int season, int form) {
             continue;
         }
         const RockGeometry *g=qlcg_rock_geometry(p->archetype,0,season,1);
-        place_shape(p,qlcg_rock_collision_shape(p->archetype,0,season,1),
-                    qlcg_rock_instance_scale(p->scale_x,g?g->radius:1));
+        place_shape(reg,p,qlcg_rock_collision_shape(p->archetype,0,season,1),
+                    qlcg_outcrop_instance_scale(p->archetype,p->scale_x,g?g->radius:1));
     }
 }
 
 static bool overlaps(const DecorationShape *s, float x, float z, float half) {
     float dx=fmaxf(0,fabsf(x-s->x)-half), dz=fmaxf(0,fabsf(z-s->z)-half);
     return s->kind==HARD_ROCK ? dx<s->rx && dz<s->rz : dx*dx+dz*dz<s->rx*s->rx;
+}
+
+typedef struct { float x,y,z; } FootprintVertex;
+
+static int clip_footprint(const FootprintVertex *in,int count,FootprintVertex *out,
+                          bool along_x,float sign,float half) {
+    int used=0;
+    FootprintVertex prev=in[count-1];
+    float d0=half+sign*(along_x?prev.x:prev.z);
+    for(int i=0;i<count;i++) {
+        FootprintVertex cur=in[i];
+        float d1=half+sign*(along_x?cur.x:cur.z);
+        if((d0<0)!=(d1<0)) {
+            float t=d0/(d0-d1);
+            out[used++]=(FootprintVertex){qlcg_lerpf(prev.x,cur.x,t),qlcg_lerpf(prev.y,cur.y,t),
+                                          qlcg_lerpf(prev.z,cur.z,t)};
+        }
+        if(d1>=0)out[used++]=cur;
+        prev=cur;d0=d1;
+    }
+    return used;
+}
+
+/* 使用网格给出足迹内的高度范围 */
+static float rock_surface(const PropInstance *piece,float x,float z,float half,float *bottom) {
+    const RockGeometry *g=qlcg_rock_geometry(piece->archetype,ROCK_FORM_OUTCROP,0,1);
+    if(!g || piece->scale_x<=0)return -INFINITY;
+    float cs=cosf(piece->rot_y),sn=sinf(piece->rot_y);
+    float dx=(piece->x-x)/piece->scale_x,dz=(piece->z-z)/piece->scale_x;
+    half=fmaxf(half/piece->scale_x,1e-6f);
+    float low=INFINITY,top=-INFINITY;
+    for(int i=0;i<g->index_count;i+=3) {
+        if(!bottom && g->normals[g->indices[i]*3+1]<=1e-5f)continue;
+        FootprintVertex a[8],b[8];
+        for(int j=0;j<3;j++) {
+            const float *v=g->positions+g->indices[i+j]*3;
+            a[j]=(FootprintVertex){dx+cs*v[0]-sn*v[2],v[1],dz+sn*v[0]+cs*v[2]};
+        }
+        int n=clip_footprint(a,3,b,true,1,half);
+        if(n)n=clip_footprint(b,n,a,true,-1,half);
+        if(n)n=clip_footprint(a,n,b,false,1,half);
+        if(n)n=clip_footprint(b,n,a,false,-1,half);
+        for(int j=0;j<n;j++) {
+            top=fmaxf(top,a[j].y);
+            if(bottom) low=fminf(low,a[j].y);
+        }
+    }
+    if(bottom) *bottom=piece->y+low*piece->scale_x;
+    return piece->y+top*piece->scale_x;
 }
 
 /* 复用流式槽索引查邻块 */
@@ -135,10 +184,11 @@ static float query(const RegionData *reg, float x, float y, float z, float heigh
     if (!reg) return result;
     int cx0=reg->center_cx, cx1=cx0, cz0=reg->center_cz, cz1=cz0;
     if (reg->stream) {
-        cx0+=(int)floorf((x-half-max_reach)/CHUNK_SIZE);
-        cx1+=(int)ceilf((x+half+max_reach)/CHUNK_SIZE);
-        cz0+=(int)floorf((z-half-max_reach)/CHUNK_SIZE);
-        cz1+=(int)ceilf((z+half+max_reach)/CHUNK_SIZE);
+        float max_reach=qlcg_stream_collider_overhang(reg->stream);
+        cx0+=(int)floorf((x-half-max_reach+CHUNK_SIZE*.5f)/CHUNK_SIZE);
+        cx1+=(int)floorf((x+half+max_reach+CHUNK_SIZE*.5f)/CHUNK_SIZE);
+        cz0+=(int)floorf((z-half-max_reach+CHUNK_SIZE*.5f)/CHUNK_SIZE);
+        cz1+=(int)floorf((z+half+max_reach+CHUNK_SIZE*.5f)/CHUNK_SIZE);
     }
     for (int cz=cz0;cz<=cz1;cz++) for (int cx=cx0;cx<=cx1;cx++) {
         const RegionData *c=reg->stream ? reg->stream->slots[qlcg_stream_slot(cx,cz)].data : reg;
@@ -149,14 +199,24 @@ static float query(const RegionData *reg, float x, float y, float z, float heigh
             int n=kind ? c->rock_count : c->tree_count;
             for (int i=0;i<n;i++) {
                 const DecorationShape *s=&props[i].collider;
+                if (s->kind==COLLISION_NONE) continue;
                 bool hard=s->kind==HARD_TRUNK || s->kind==HARD_ROCK;
                 if (!overlaps(s,lx,lz,half)) continue;
+                float top=s->top,bottom=s->bottom;
+                int archetype=props[i].archetype;
+                bool boulder=archetype>=ROCK_ORE_BOULDER_BASE && qlcg_ore_rock_index(archetype)>=0;
+                int speleothem=qlcg_speleothem_index(archetype);
+                if(kind && (boulder || speleothem>=0)) {
+                    if(mode>1 || (mode==1?top<=height:y>=top || y+height<=s->bottom)) continue;
+                    if(mode==1 && speleothem>=0 && speleothem/ROCK_SPELEOTHEM_VARIANTS!=SPELEOTHEM_STALAGMITE) continue;
+                    top=rock_surface(props+i,lx,lz,half,speleothem>=0?&bottom:NULL);
+                }
                 if (mode==1) {
-                    if (!hard || s->top>y+1e-5f || s->top<=height) continue;
-                    if (kind && s->top>rock_top+1e-5f &&
+                    if (!hard || top>y+1e-5f || top<=height) continue;
+                    if (kind && top>rock_top+1e-5f &&
                         qlcg_rock_size_class(props[i].archetype)!=ROCK_SIZE_LEGACY) continue;
-                    result=fmaxf(result,s->top);
-                } else if (y<s->top-1e-5f && y+height>s->bottom+1e-5f) {
+                    result=fmaxf(result,top);
+                } else if (y<top-1e-5f && y+height>bottom+1e-5f) {
                     if ((mode==0 && hard) || (mode==2 && s->kind==SOFT_SHRUB)) return 1;
                     if (mode==3 && s->kind==PLANT_TRIGGER) result++;
                 }

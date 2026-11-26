@@ -126,6 +126,16 @@ long qlcg_file_size(FILE *file) {
     if (fseek(file,at,SEEK_SET) || size<0 || size>QLCG_FILE_LIMIT) return -1;
     return size;
 }
+bool qlcg_file_copy_range(FILE *in, long offset, long size, FILE *out) {
+    if (offset < 0 || size < 0 || fseek(in,offset,SEEK_SET)) return false;
+    uint8_t buffer[65536];
+    while (size > 0) {
+        size_t count=(size_t)size < sizeof(buffer)?(size_t)size:sizeof(buffer);
+        if (fread(buffer,1,count,in)!=count || fwrite(buffer,1,count,out)!=count) return false;
+        size-=(long)count;
+    }
+    return true;
+}
 static bool file_crc(FILE *file, long start, long end, uint32_t *crc) {
     unsigned char bytes[16384]; *crc=0;
     if (start<0 || end<start || end>QLCG_FILE_LIMIT || fseek(file,start,SEEK_SET)) return false;
@@ -136,11 +146,14 @@ static bool file_crc(FILE *file, long start, long end, uint32_t *crc) {
     }
     return true;
 }
-long qlcg_section_begin(FILE *file, const char tag[4]) {
+long qlcg_section_begin_ver(FILE *file, const char tag[4], uint32_t version) {
     long at=ftell(file); QlCodec io=qlcg_codec(file,false,QLCG_SECTION_HEADER);
-    qlcg_io_bytes(&io,(void *)tag,4); qlcg_io_uint(&io,1,4);
+    qlcg_io_bytes(&io,(void *)tag,4); qlcg_io_uint(&io,version,4);
     qlcg_io_uint(&io,0,8); qlcg_io_uint(&io,0,4); qlcg_io_uint(&io,0,4);
     return io.ok?at:-1;
+}
+long qlcg_section_begin(FILE *file, const char tag[4]) {
+    return qlcg_section_begin_ver(file,tag,1);
 }
 bool qlcg_section_finish(FILE *file, long start) {
     long end=ftell(file); uint32_t crc;

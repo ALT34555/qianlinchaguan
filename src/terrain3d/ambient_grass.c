@@ -213,7 +213,7 @@ void qlcg_grass_tip_color(float temp, float arid, float ampl,
 typedef struct TerrainGrass {
     QlcgGrassMesh mesh;
     QlcgGrassInstance *instances;
-    uint64_t revision, mesh_version;
+    uint64_t nearby_revision;
     const RegionStream *stream;
     double anchor_x, anchor_z;
     float x, z, distance;
@@ -317,24 +317,54 @@ static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const Reg
     out->norm[3] = p->rank;
 }
 
+static void grass_chunk_bounds(const TerrainRenderer *tr,float x,float z,float range,int b[4]) {
+    b[0]=(int)floor((tr->anchor_x+x-range)/CHUNK_SIZE);
+    b[1]=(int)floor((tr->anchor_z+z-range)/CHUNK_SIZE);
+    b[2]=(int)floor((tr->anchor_x+x+range)/CHUNK_SIZE);
+    b[3]=(int)floor((tr->anchor_z+z+range)/CHUNK_SIZE);
+}
+
+static const RegionData *grass_chunk(const TerrainRenderer *tr,const RegionStream *st,int x,int z) {
+    int slot=qlcg_stream_slot(x,z);
+    const RegionChunkSlot *r=&st->slots[slot];
+    const TerrainChunkGPU *g=&tr->chunks[slot];
+    if (!r->data || r->data->center_cx!=x || r->data->center_cz!=z || !r->data->grass_count ||
+        !g->terrain_ready || g->serial!=r->serial || g->revision!=r->data->mesh_revision) return NULL;
+    return r->data;
+}
+
+static uint64_t grass_revision(const TerrainRenderer *tr,const RegionStream *st,int b[4]) {
+    uint64_t hash=14695981039346656037ull;
+    for (int z=b[1];z<=b[3];z++) for (int x=b[0];x<=b[2];x++) {
+        int slot=qlcg_stream_slot(x,z);
+        const RegionData *c=grass_chunk(tr,st,x,z);
+        uint64_t version=c?st->slots[slot].serial:0;
+        hash=(hash^version)*1099511628211ull;
+        hash=(hash^(c?c->mesh_revision:0))*1099511628211ull;
+    }
+    return hash;
+}
+
 static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const RegionStream *st,
                            const MacroWorld *w, const float cam[3], float distance) {
     const CalendarSnapshot *date = w->plant_calendar;
     int day = date ? date->jdn : 0;
     int forced = w->plant_season_forced ? qlcg_clampi(tr->plant_season, 0, 3) : -1;
     float dx = cam[0] - grass->x, dz = cam[2] - grass->z;
-    if (grass->stream == st && grass->revision == st->revision && grass->mesh_version == tr->mesh_version &&
-        grass->anchor_x == tr->anchor_x && grass->anchor_z == tr->anchor_z &&
-        grass->day == day && grass->forced == forced && grass->distance == distance &&
-        dx*dx + dz*dz < GRASS_CACHE_STEP*GRASS_CACHE_STEP) return;
-
-    const float range = distance + GRASS_CACHE_STEP;
-    grass->count = 0;
-    for (int i = 0; i < st->count && grass->count < GRASS_DRAW_CAP; i++) {
-        int slot = st->active[i];
-        const RegionData *c = st->slots[slot].data;
-        if (!c->grass_count || !tr->chunks[slot].terrain_ready ||
-            tr->chunks[slot].revision != c->mesh_revision) continue;
+    const float range=distance+GRASS_CACHE_STEP;
+    int bounds[4];
+    if (grass->stream==st && grass->anchor_x==tr->anchor_x && grass->anchor_z==tr->anchor_z &&
+        grass->day==day && grass->forced==forced && grass->distance==distance &&
+        dx*dx+dz*dz<GRASS_CACHE_STEP*GRASS_CACHE_STEP) {
+        grass_chunk_bounds(tr,grass->x,grass->z,range,bounds);
+        if (grass->nearby_revision==grass_revision(tr,st,bounds)) return;
+    }
+    grass_chunk_bounds(tr,cam[0],cam[2],range,bounds);
+    grass->count=0;
+    for (int z=bounds[1];z<=bounds[3] && grass->count<GRASS_DRAW_CAP;z++)
+    for (int x=bounds[0];x<=bounds[2] && grass->count<GRASS_DRAW_CAP;x++) {
+        const RegionData *c=grass_chunk(tr,st,x,z);
+        if (!c) continue;
         float ox = (float)((double)c->center_x - tr->anchor_x);
         float oz = (float)((double)c->center_z - tr->anchor_z);
         float bx = fmaxf(0, fabsf(ox - cam[0]) - CHUNK_SIZE * 0.5f);
@@ -375,8 +405,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
     grass->stream = st;
-    grass->revision = st->revision;
-    grass->mesh_version = tr->mesh_version;
+    grass->nearby_revision=grass_revision(tr,st,bounds);
     grass->anchor_x = tr->anchor_x;
     grass->anchor_z = tr->anchor_z;
     grass->x = cam[0];
@@ -431,12 +460,9 @@ void qlcg_terrain_grass_draw(TerrainRenderer *tr, const RegionData *reg, const M
         (float)fmod(tr->anchor_x, QLCG_GROUND_TEX_SPAN), (float)fmod(tr->anchor_z, QLCG_GROUND_TEX_SPAN));
     glUniform1f(qlcg_gl_uniform(program, "uGroundSpan"), QLCG_GROUND_TEX_SPAN);
 
-    bool cull = glIsEnabled(GL_CULL_FACE);
-    glDisable(GL_CULL_FACE);
     glBindVertexArray(grass->mesh.vao);
     glDrawElementsInstanced(GL_TRIANGLES, grass->mesh.index_count, GL_UNSIGNED_SHORT, 0, grass->count);
     glBindVertexArray(0);
-    if (cull) glEnable(GL_CULL_FACE);
 }
 
 void qlcg_terrain_grass_free(TerrainRenderer *tr) {

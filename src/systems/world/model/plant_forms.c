@@ -2,6 +2,7 @@
 #include "plant_forms.h"
 #include "plant_arch_internal.h"
 #include "shore_models.h"
+#include "plants/shu/shu_model.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -77,9 +78,11 @@ static int build_simple(const PdDef *def, int season, LpBuilder *b) {
 
     switch (def->category) {
     case PLANT_CAT_SHU: {
+        double radius = h * .04;
+        double depth = qlcg_pa_shu_trunk_depth(radius);
         LpOpts canopy_opts = qlcg_lp_opts();
         canopy_opts.cap = 1;
-        qlcg_lp_prism(b, origin, h * .04, h * .04, 0, h * .5, 6, bark, NULL);
+        qlcg_lp_prism(b, (double[3]){0, -depth, 0}, radius, radius, 0, h * .5 + depth, 6, bark, NULL);
         qlcg_lp_cone(b, (double[3]){0, h * .28, 0}, r, r, h * .72, 6, leaf, &canopy_opts);
         if (season == PD_SEASON_WINTER && pd_num(p, "snow", 0) > 0) {
             LpOpts snow_opts = qlcg_lp_opts();
@@ -154,7 +157,7 @@ static int build_simple(const PdDef *def, int season, LpBuilder *b) {
     return 1;
 }
 
-int qlcg_plant_build_source(const char *id, int season, int form, LpGeometry *out) {
+static int build_source(const char *id, int season, int form, double stake, LpGeometry *out) {
     memset(out, 0, sizeof(*out));
     PdDef def;
     int force_normal = form == VEG_FORM_SIMPLE &&
@@ -186,12 +189,19 @@ int qlcg_plant_build_source(const char *id, int season, int form, LpGeometry *ou
     }
     if (def.category == PLANT_CAT_SHU || def.category == PLANT_CAT_GUAN)
         b.cling_height = pd_num(&def.params, "height", 1.0);
+    if (stake > 0)
+        qlcg_lp_prism(&b, (double[3]){0,0,0}, .023, .023, 0, stake, 4,
+                      qlcg_lp_wind_color(qlcg_lp_rgb(141,113,71), LP_WIND_SOLID), NULL);
     qlcg_lp_build(&b, out);
     if (def.state == PD_STATE_HANGING) out->height -= out->min_y;
     qlcg_lp_free(&b);
     qlcg_lp_geometry_scale(out, def.scale);
     qlcg_pd_free_def(&def);
     return out->vertex_count > 0;
+}
+
+int qlcg_plant_build_source(const char *id, int season, int form, LpGeometry *out) {
+    return build_source(id,season,form,0,out);
 }
 
 static int published_or_source(const char *id, int season, int form, LpGeometry *out) {
@@ -209,13 +219,29 @@ int qlcg_plant_build(const char *id, int season, int form, LpGeometry *out) {
     return published_or_source(id, season, form, out);
 }
 
-int qlcg_plant_build_growth(const char *id, int stage, int form, LpGeometry *out) {
-    if (id && stage == PD_STATE_NORMAL) return published_or_source(id, PD_SEASON_NONE, form, out);
+static int build_stage(const char *id, int stage, int season, int form, double stake, LpGeometry *out) {
     char key[200];
-    if (!id || stage < PD_STATE_SEEDLING || stage >= PD_STATE_HANGING ||
-        snprintf(key, sizeof(key), "%s@%s", id, qlcg_pd_state_name(stage)) >= (int)sizeof(key)) {
+    if (!id || stage < PD_STATE_NORMAL || stage >= PD_STATE_HANGING) {
         memset(out, 0, sizeof(*out));
         return 0;
     }
-    return published_or_source(key, PD_SEASON_NONE, form, out);
+    if (stage != PD_STATE_NORMAL) {
+        if (snprintf(key,sizeof(key),"%s@%s",id,qlcg_pd_state_name(stage)) >= (int)sizeof(key)) {
+            memset(out,0,sizeof(*out));
+            return 0;
+        }
+        id=key;
+        season=PD_SEASON_NONE;
+    }
+    return stake>0 ? build_source(id,season,form,stake,out) : published_or_source(id,season,form,out);
+}
+
+int qlcg_plant_build_growth(const char *id, int stage, int form, LpGeometry *out) {
+    return build_stage(id,stage,PD_SEASON_NONE,form,0,out);
+}
+
+int qlcg_plant_build_farm(const char *id, int stage, int season, int form, LpGeometry *out) {
+    const PdSpecies *sp=qlcg_pd_species_by_id(id);
+    double stake=sp ? pd_num(&sp->base.params,"stakeHeight",0) : 0;
+    return build_stage(id,stage,season,form,stake,out);
 }

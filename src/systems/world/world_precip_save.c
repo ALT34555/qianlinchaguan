@@ -1,10 +1,12 @@
-/* RAIN1/RAIN2：量化降水尾段 */
+/* RAIN1–3 量化降水尾段 */
 #include "world_precip_save.h"
 #include "precip.h"
 #include "core/binary.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+enum { MAX_PRECIP_COLUMNS=4096 };
 
 static void put_u32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)(v & 0xFFu);
@@ -51,7 +53,7 @@ static long precip_limit_end(FILE *file, long limit) {
 }
 
 static bool precip_dims_valid(int cols, int rows, uint64_t *out_cells) {
-    if (cols <= 0 || rows <= 0 || cols > 4096 || rows > 4096) return false;
+    if (cols <= 0 || rows <= 0 || cols > MAX_PRECIP_COLUMNS || rows > 4096) return false;
     uint64_t cells = (uint64_t)(uint32_t)cols * (uint64_t)(uint32_t)rows;
     if (cells == 0 || cells > 4u * 1024u * 1024u) return false;
     *out_cells = cells;
@@ -77,7 +79,7 @@ static int parse_header(const uint8_t raw[PRECIP_SAVE_HEADER_BYTES], size_t tota
     if (!precip_dims_valid(*cols, *rows, &cells)) return -1;
     if (*ver == PRECIP_SAVE_VERSION) {
         if (*raw_size != 0u || cells * 5u != (uint64_t)*payload) return -1;
-    } else if (*ver == PRECIP_SAVE_VERSION2) {
+    } else if (*ver == PRECIP_SAVE_VERSION2 || *ver == PRECIP_SAVE_VERSION3) {
         uint64_t expected_raw = cells * 4u + (cells + 7u) / 8u;
         if ((uint64_t)*raw_size != expected_raw || *payload == 0u) return -1;
     } else {
@@ -139,28 +141,61 @@ bool qlcg_precip_write(FILE *file, const MacroWorld *world) {
     return ok;
 }
 
+static uint16_t predict(uint16_t left, uint16_t above, uint16_t diagonal) {
+    uint16_t low=left<above?left:above, high=left>above?left:above;
+    if (diagonal>=high) return low;
+    if (diagonal<=low) return high;
+    return (uint16_t)(left+above-diagonal);
+}
+
+static void pack_lane(uint8_t *low,uint8_t *high,const float *values,int cols,int rows) {
+    uint16_t prior[MAX_PRECIP_COLUMNS]={0};
+    size_t i=0;
+    for (int y=0;y<rows;y++) {
+        uint16_t left=0,diagonal=0;
+        for (int x=0;x<cols;x++,i++) {
+            uint16_t value=quant(values[i]), above=prior[x];
+            uint16_t delta=(uint16_t)(value-predict(left,above,diagonal));
+            uint16_t code=(uint16_t)(((uint32_t)delta<<1) ^ (0u-(delta>>15)));
+            low[i]=(uint8_t)code; high[i]=(uint8_t)(code>>8);
+            prior[x]=left=value; diagonal=above;
+        }
+    }
+}
+
+static void unpack_lane(float *values,const uint8_t *low,const uint8_t *high,int cols,int rows) {
+    uint16_t prior[MAX_PRECIP_COLUMNS]={0};
+    size_t i=0;
+    for (int y=0;y<rows;y++) {
+        uint16_t left=0,diagonal=0;
+        for (int x=0;x<cols;x++,i++) {
+            uint16_t code=(uint16_t)((uint16_t)low[i] | (uint16_t)high[i]<<8);
+            uint16_t delta=(uint16_t)((code>>1) ^ (0u-(code&1u))), above=prior[x];
+            uint16_t value=(uint16_t)(predict(left,above,diagonal)+delta);
+            values[i]=(float)value/PRECIP_SAVE_SCALE;
+            prior[x]=left=value; diagonal=above;
+        }
+    }
+}
+
 bool qlcg_precip_encode_compact(const MacroWorld *world, uint8_t **out_buf, size_t *out_size) {
     if (!out_buf || !out_size) return false;
     *out_buf = NULL; *out_size = 0;
     if (!world || !world->precip || !world->precip->ready) return true;
     qlcg_precip_flush_partial((MacroWorld *)world);
     const PrecipField *f = world->precip;
-    size_t cells = (size_t)f->cell_count;
+    uint64_t cell_count;
+    if (!precip_dims_valid(f->columns,f->rows,&cell_count) || cell_count!=(uint64_t)f->cell_count) return false;
+    size_t cells=(size_t)cell_count;
     size_t packed_bytes = cells * 4u + (cells + 7u) / 8u;
     uint8_t *packed = (uint8_t *)calloc(packed_bytes ? packed_bytes : 1u, 1u);
     if (!packed) return false;
     uint8_t *w_lo = packed, *w_hi = packed + cells;
     uint8_t *r_lo = packed + cells * 2u, *r_hi = packed + cells * 3u;
     uint8_t *p_bits = packed + cells * 4u;
-    uint16_t prev_w = 0, prev_r = 0;
-    for (size_t i = 0; i < cells; i++) {
-        uint16_t cw = quant(f->water[i]), cr = quant(f->rain[i]);
-        uint16_t dw = (uint16_t)(cw - prev_w), dr = (uint16_t)(cr - prev_r);
-        prev_w = cw; prev_r = cr;
-        w_lo[i] = (uint8_t)(dw & 0xFFu); w_hi[i] = (uint8_t)(dw >> 8);
-        r_lo[i] = (uint8_t)(dr & 0xFFu); r_hi[i] = (uint8_t)(dr >> 8);
-        if (f->phase[i]) p_bits[i >> 3] |= (uint8_t)(1u << (i & 7u));
-    }
+    pack_lane(w_lo,w_hi,f->water,f->columns,f->rows);
+    pack_lane(r_lo,r_hi,f->rain,f->columns,f->rows);
+    for (size_t i=0;i<cells;i++) if (f->phase[i]) p_bits[i>>3]|=(uint8_t)(1u<<(i&7u));
     uint32_t checksum = qlcg_crc32(0, packed, packed_bytes);
     size_t max_comp = qlcg_lz4_bound(packed_bytes);
     uint8_t *out = (uint8_t *)malloc(PRECIP_SAVE_HEADER_BYTES + max_comp);
@@ -168,7 +203,7 @@ bool qlcg_precip_encode_compact(const MacroWorld *world, uint8_t **out_buf, size
     size_t comp_size = qlcg_lz4_compress(packed, packed_bytes, out + PRECIP_SAVE_HEADER_BYTES, max_comp);
     free(packed);
     if (!comp_size || comp_size > UINT32_MAX) { free(out); return false; }
-    fill_header(out, PRECIP_SAVE_VERSION2, (uint32_t)comp_size, f, checksum, (uint32_t)packed_bytes);
+    fill_header(out, PRECIP_SAVE_VERSION3, (uint32_t)comp_size, f, checksum, (uint32_t)packed_bytes);
     *out_buf = out; *out_size = PRECIP_SAVE_HEADER_BYTES + comp_size;
     return true;
 }
@@ -222,14 +257,19 @@ static bool adopt_precip_data(uint32_t ver, int day, int cols, int rows, uint32_
         const uint8_t *w_lo = src, *w_hi = src + cells;
         const uint8_t *r_lo = src + cells * 2u, *r_hi = src + cells * 3u;
         const uint8_t *p_bits = src + cells * 4u;
-        uint16_t prev_w = 0, prev_r = 0;
-        for (size_t i = 0; i < cells; i++) {
-            prev_w = (uint16_t)(prev_w + ((uint16_t)w_lo[i] | ((uint16_t)w_hi[i] << 8)));
-            prev_r = (uint16_t)(prev_r + ((uint16_t)r_lo[i] | ((uint16_t)r_hi[i] << 8)));
-            water[i] = (float)prev_w / PRECIP_SAVE_SCALE;
-            rain[i] = (float)prev_r / PRECIP_SAVE_SCALE;
-            phase[i] = (p_bits[i >> 3] >> (i & 7u)) & 1u;
+        if (ver==PRECIP_SAVE_VERSION3) {
+            unpack_lane(water,w_lo,w_hi,cols,rows);
+            unpack_lane(rain,r_lo,r_hi,cols,rows);
+        } else {
+            uint16_t prev_w=0,prev_r=0;
+            for (size_t i=0;i<cells;i++) {
+                prev_w=(uint16_t)(prev_w+((uint16_t)w_lo[i] | (uint16_t)w_hi[i]<<8));
+                prev_r=(uint16_t)(prev_r+((uint16_t)r_lo[i] | (uint16_t)r_hi[i]<<8));
+                water[i]=(float)prev_w/PRECIP_SAVE_SCALE;
+                rain[i]=(float)prev_r/PRECIP_SAVE_SCALE;
+            }
         }
+        for (size_t i=0;i<cells;i++) phase[i]=(p_bits[i>>3]>>(i&7u))&1u;
     }
     bool ok = qlcg_precip_adopt(world->precip, day, water, rain, phase);
     free(water); free(rain); free(phase); free(unpacked);

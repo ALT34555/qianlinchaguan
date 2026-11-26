@@ -186,6 +186,7 @@ void qlcg_gen_tectonics(MacroWorld *w) {
     qlcg_spread_tectonic(w, rift_src, w->radius * P.belt_width * 0.6f, rift);
     qlcg_spread_tectonic(w, shear_src, w->radius * P.belt_width / 3.0f, shear);
 
+    if (w->plate_id) memcpy(w->plate_id,ids,(size_t)n*sizeof(*ids));
     /* 高度合成 */
     uint32_t s71 = w->opt.seed ^ 71u;
     for (int i = 0; i < n; i++) {
@@ -229,16 +230,18 @@ void qlcg_gen_tectonics(MacroWorld *w) {
     if (half_km > 0.0f) {
         float *corridor_src = (float *)calloc((size_t)n, sizeof(float));
         float *corridors = (float *)calloc((size_t)n, sizeof(float));
-        if (corridor_src && corridors) {
+        uint8_t *cores = malloc((size_t)n);
+        if (corridor_src && corridors && cores) {
             for (int i = 0; i < n; i++) {
-                int core_i = 0;
-                qlcg_crust_score(&cf, w->points[i * 3], w->points[i * 3 + 1], w->points[i * 3 + 2], NULL, &core_i);
+                int core;
+                qlcg_crust_score(&cf,w->points[i*3],w->points[i*3+1],w->points[i*3+2],NULL,&core);
+                cores[i]=(uint8_t)core;
+            }
+            for (int i = 0; i < n; i++) {
                 for (int k = 0; k < 2; k++) {
                     int dir = (k == 0) ? 0 : 2;
                     int j = w->neighbors[i * 8 + dir];
-                    int core_j = 0;
-                    qlcg_crust_score(&cf, w->points[j * 3], w->points[j * 3 + 1], w->points[j * 3 + 2], NULL, &core_j);
-                    if (core_i == core_j) continue;
+                    if (cores[i] == cores[j]) continue;
                     float mn = fminf(uplift[i], uplift[j]);
                     float mx = fmaxf(rift[i], rift[j]);
                     float collision = smooth01((mn - 0.7f) / 0.55f) * (1.0f - qlcg_clampf(mx, 0.0f, 1.0f));
@@ -254,6 +257,7 @@ void qlcg_gen_tectonics(MacroWorld *w) {
         }
         free(corridor_src);
         free(corridors);
+        free(cores);
     }
 
     free(warped); free(ids);

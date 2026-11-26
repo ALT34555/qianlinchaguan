@@ -35,6 +35,7 @@ static JsVal *load_domain(const wchar_t *directory, const wchar_t *file) {
 }
 
 void qlcg_locale_pack_free(QlLocalePack *pack) {
+    qlcg_js_free(pack->manifest);
     qlcg_js_free(pack->ui);
     qlcg_js_free(pack->flags);
     qlcg_js_free(pack->people);
@@ -59,18 +60,17 @@ bool qlcg_locale_pack_load(const wchar_t *root, const wchar_t *folder, QlLocaleP
     snprintf(pack->name_fallback, sizeof(pack->name_fallback), "%s",
              qlcg_js_str(qlcg_js_get(manifest, "nameFallback"), "en"));
     pack->meta.is_mod = true;
-    qlcg_js_free(manifest);
+    pack->manifest=manifest;
     pack->ui = load_domain(directory, L"ui.json");
     pack->flags = load_domain(directory, L"names/flags.json");
     pack->people = load_domain(directory, L"names/people.json");
-    if (!pack->ui && !pack->flags) { qlcg_locale_pack_free(pack); return false; }
+    if (!pack->ui && !pack->flags && !pack->people) { qlcg_locale_pack_free(pack); return false; }
     return true;
 }
 
 const char *qlcg_locale_pack_text(const QlLocalePack *pack, const char *domain, const char *key) {
     const JsVal *map = strcmp(domain, "ui") == 0 ? pack->ui :
-                       strcmp(domain, "flags") == 0 ? pack->flags :
-                       strcmp(domain, "people") == 0 ? pack->people : NULL;
+                       strcmp(domain, "flags") == 0 ? pack->flags : NULL;
     const char *value = qlcg_js_str(qlcg_js_get(map, key), NULL);
     return value && *value ? value : NULL;
 }

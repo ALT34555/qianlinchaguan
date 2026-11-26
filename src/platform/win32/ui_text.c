@@ -33,7 +33,6 @@ void qlcg_platform_font_rebuild(UiContext *ui) {
         if (ui->text_backend->dyn[i].font) DeleteObject(ui->text_backend->dyn[i].font);
     }
     ui->text_backend->dyn_count = 0;
-    for (int i = 0; i < UI_CACHE_SLOTS; i++) ui->slots[i].used = false;
 }
 static HFONT ui_font_get(UiContext *ui, int face, int px, bool bold) {
     if (px < 6) px = 6;
@@ -63,7 +62,7 @@ bool qlcg_platform_font_init(UiContext *ui) {
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof(bmi));
     bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth       = 1024;
+    bmi.bmiHeader.biWidth       = UI_ATLAS_W;
     bmi.bmiHeader.biHeight      = -224;   /* 大字号烘焙需要更高的画布 */
     bmi.bmiHeader.biPlanes      = 1;
     bmi.bmiHeader.biBitCount    = 32;
@@ -94,24 +93,35 @@ void qlcg_platform_font_shutdown(UiContext *ui) {
     ui->text_backend = NULL;
 }
 
-bool qlcg_platform_text_raster(UiContext *ui, int face, int px, bool bold, const char *text, uint8_t **pixels, int *width, int *height) {
-    if (!ui->text_backend) return false;
-    wchar_t wbuf[256];
-    /* 先按字节截断4000再转宽字符，防返0 */
-    int nbytes = (int)strlen(text);
-    if (nbytes > 4000) nbytes = 4000;
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, text, nbytes, wbuf, 255);
-    if (wlen <= 0) return false;
-    wbuf[wlen] = L'\0';
+static int text_extent(UiContext *ui,int face,int px,bool bold,const char *text,wchar_t *wide,SIZE *size) {
+    if (!ui->text_backend || !ui->text_backend->mem_dc) return 0;
+    size_t n=strlen(text);
+    if (n>UI_TEXT_BYTES) {
+        n=UI_TEXT_BYTES;
+        while (n && ((unsigned char)text[n]&0xc0)==0x80) n--;
+    }
+    int count=MultiByteToWideChar(CP_UTF8,0,text,(int)n,wide,UI_TEXT_BYTES);
+    if (count<=0) return 0;
+    SelectObject(ui->text_backend->mem_dc,ui_font_get(ui,face,px,bold));
+    return GetTextExtentPoint32W(ui->text_backend->mem_dc,wide,count,size)?count:0;
+}
 
-    SelectObject(ui->text_backend->mem_dc, ui_font_get(ui, face, px, bold));
-    SIZE sz = {0, 0};
-    GetTextExtentPoint32W(ui->text_backend->mem_dc, wbuf, wlen, &sz);
-    int tw = qlcg_clampi(sz.cx + 4, 4, 1020);
-    int th = qlcg_clampi(sz.cy + 2, 4, 216);   /* 上限对齐 DIB 高度 */
+int qlcg_platform_text_width(UiContext *ui,int face,int px,bool bold,const char *text) {
+    wchar_t wide[UI_TEXT_BYTES];
+    SIZE size;
+    return text_extent(ui,face,px,bold,text,wide,&size)?size.cx+4:0;
+}
+
+bool qlcg_platform_text_raster(UiContext *ui, int face, int px, bool bold, const char *text, uint8_t **pixels, int *width, int *height) {
+    wchar_t wbuf[UI_TEXT_BYTES];
+    SIZE size;
+    int wlen=text_extent(ui,face,px,bold,text,wbuf,&size);
+    if (!wlen) return false;
+    int tw=qlcg_clampi(size.cx+4,4,UI_ATLAS_W-8);
+    int th=qlcg_clampi(size.cy+2,4,216);
 
     for (int y = 0; y < th; y++) {
-        memset(ui->text_backend->dib_bits + y * 1024, 0, (size_t)tw * 4);
+        memset(ui->text_backend->dib_bits + y * UI_ATLAS_W, 0, (size_t)tw * 4);
     }
     SetBkMode(ui->text_backend->mem_dc, TRANSPARENT);
     SetTextColor(ui->text_backend->mem_dc, RGB(255, 255, 255));
@@ -121,7 +131,7 @@ bool qlcg_platform_text_raster(UiContext *ui, int face, int px, bool bold, const
     uint8_t *upload = (uint8_t *)malloc((size_t)tw * (size_t)th * 4);
     if (!upload) return false;
     for (int y = 0; y < th; y++) {
-        uint32_t *src = ui->text_backend->dib_bits + y * 1024;
+        uint32_t *src = ui->text_backend->dib_bits + y * UI_ATLAS_W;
         uint8_t  *dst = upload + y * tw * 4;
         for (int x = 0; x < tw; x++) {
             uint32_t pix = src[x];

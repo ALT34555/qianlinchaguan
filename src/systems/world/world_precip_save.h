@@ -7,6 +7,7 @@
 
 #define PRECIP_SAVE_VERSION      1u
 #define PRECIP_SAVE_VERSION2     2u
+#define PRECIP_SAVE_VERSION3     3u
 #define PRECIP_SAVE_HEADER_BYTES 40u
 #define PRECIP_SAVE_SCALE        64.0f
 

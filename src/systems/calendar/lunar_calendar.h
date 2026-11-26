@@ -60,6 +60,7 @@ bool qlcg_lunar_from_jdn(int jdn, QlcgChineseDate *out);
 bool qlcg_lunar_from_unix_ms(double ms, QlcgChineseDate *out);
 
 /* 农历年正月初一的公历日序 */
+const QlcgLunarMonth *qlcg_lunar_month(int year,int month,bool leap);
 int qlcg_spring_festival_jdn(int lunar_year);
 
 #endif

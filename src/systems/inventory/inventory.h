@@ -1,57 +1,62 @@
 #ifndef QLCG_INVENTORY_H
 #define QLCG_INVENTORY_H
 
-#include <stdbool.h>
-#include <stdint.h>
+#include "item_registry.h"
 
 enum {
     INV_GRID_PACK = -2, INV_GRID_POCKET = -1,
-    INV_POCKET_W = 5, INV_POCKET_H = 8, INV_MAX_W = 18, INV_MAX_H = 28
+    INV_POCKET_W = 5, INV_POCKET_H = 8, INV_DEFAULT_CAPACITY_G = 30000,
+    INV_POCKET_CELLS = INV_POCKET_W*INV_POCKET_H,
+    INV_GRID_CELLS = INV_POCKET_CELLS + INV_MAX_W*INV_MAX_H,
+    INV_CELL_COUNT = INV_SLOT_COUNT + INV_GRID_CELLS,
+    INV_WEAR_POINT = 256
 };
 
-typedef enum {
-    INV_ITEM_NONE,
-    INV_ITEM_SMALL_PACK, INV_ITEM_MEDIUM_PACK, INV_ITEM_LARGE_PACK,
-    INV_ITEM_HEADLAMP, INV_ITEM_LIFE_VEST, INV_ITEM_WITHERING_GLOVES,
-    INV_ITEM_SPEED_PANTS, INV_ITEM_TOOL_BELT, INV_ITEM_SPRING_SHOES,
-    INV_ITEM_WINGS, INV_ITEM_STARGAZING_GLASSES, INV_ITEM_NIGHT_VISION_GLASSES,
-    INV_ITEM_AQUATIC_RING,
-    INV_ITEM_HOE, INV_ITEM_SHOVEL, INV_ITEM_AXE, INV_ITEM_PICKAXE,
-    INV_ITEM_SICKLE, INV_ITEM_LONGSWORD, INV_ITEM_SHORTSWORD, INV_ITEM_KNIFE,
-    INV_ITEM_SOIL, INV_ITEM_WOOD, INV_ITEM_STONE, INV_ITEM_FIBER, INV_ITEM_SAPLING,
-    INV_ITEM_COUNT
-} InventoryItem;
-
-typedef enum {
-    INV_SLOT_PACK, INV_SLOT_HEAD, INV_SLOT_BODY, INV_SLOT_HANDS,
-    INV_SLOT_LEGS, INV_SLOT_FEET, INV_SLOT_ACCESSORY_1, INV_SLOT_ACCESSORY_2,
-    INV_SLOT_ACCESSORY_3, INV_SLOT_MAIN_HAND, INV_SLOT_OFF_HAND,
-    INV_SLOT_TOOL_1, INV_SLOT_BODY_HOOK_1, INV_SLOT_BODY_HOOK_2, INV_SLOT_BODY_HOOK_3,
-    INV_SLOT_LEG_HOOK_2, INV_SLOT_LEG_HOOK_3, INV_SLOT_COUNT
-} InventorySlot;
-
-typedef enum {
-    INV_CATEGORY_PACKS, INV_CATEGORY_CLOTHING, INV_CATEGORY_ACCESSORIES,
-    INV_CATEGORY_TOOLS, INV_CATEGORY_MATERIALS, INV_CATEGORY_COUNT
-} InventoryCategory;
+typedef enum { INV_SCOPE_NONE, INV_SCOPE_SELF, INV_SCOPE_FACTION, INV_SCOPE_ALL, INV_SCOPE_COUNT } InventoryScope;
 
 typedef struct {
-    const char *name_key, *help_key;
-    uint8_t width, height;
-    InventoryCategory category;
-    uint32_t slots;
-} InventoryItemInfo;
+    InventoryScope unlimited_weight, no_wear;
+} InventoryRules;
 
 typedef struct {
     uint8_t equipped[INV_SLOT_COUNT];
     uint8_t pocket[INV_POCKET_H][INV_POCKET_W];
     uint8_t pack[INV_MAX_H][INV_MAX_W];
+    uint8_t pocket_extra[INV_POCKET_H][INV_POCKET_W];
+    uint8_t pack_extra[INV_MAX_H][INV_MAX_W];
+    uint32_t capacity_g;
+    uint8_t rotated[(INV_GRID_CELLS+7)/8];
+    uint16_t wear[INV_CELL_COUNT];
+    uint8_t auto_eat[(INV_CELL_COUNT+7)/8];
 } Inventory;
 
 typedef struct { int x, y, slot; } InventoryPosition;
+typedef struct { int width, height; } InventorySize;
 
-const InventoryItemInfo *inventory_item_info(InventoryItem item);
+InventorySize inventory_footprint(const InventoryItemInfo *info, bool rotated);
+bool inventory_anchor_rotated(const Inventory *inv, InventoryPosition anchor);
+unsigned inventory_anchor_wear(const Inventory *inv, InventoryPosition anchor);
+bool inventory_anchor_auto_eat(const Inventory *inv, InventoryPosition anchor);
+bool inventory_set_auto_eat(Inventory *inv, InventoryPosition position, bool enabled);
+unsigned inventory_wear_limit(const InventoryItemInfo *info);
+bool inventory_equipment_works(const Inventory *inv, InventorySlot slot);
+InventorySlot inventory_active_slot(const Inventory *inv, InventoryItem item);
+void inventory_wear_equipped(Inventory *inv, InventorySlot slot, unsigned wear);
+
+typedef struct { int count; InventoryPosition first; } InventoryChoice;
+void inventory_choices(const Inventory *inv,InventoryChoice choices[INV_ITEM_COUNT]);
+unsigned inventory_quantity(const Inventory *inv, InventoryPosition position);
+uint64_t inventory_weight_g(const Inventory *inv);
+uint32_t inventory_capacity_g(const Inventory *inv);
+bool inventory_overloaded(const Inventory *inv);
+bool inventory_scope_applies(InventoryScope scope, bool self, bool own_faction);
+bool inventory_movement_blocked(const Inventory *inv, InventoryScope scope, bool self, bool own_faction);
+bool inventory_grid_destination(const Inventory *inv, int grid, InventoryPosition from, InventoryPosition *out);
+bool inventory_grid_destination_turned(const Inventory *inv, int grid, InventoryPosition from, bool turn,
+                                       InventoryPosition *out);
 void inventory_reset(Inventory *inv);
+bool inventory_has_items(const Inventory *inv);
+bool inventory_has_auto_eat(const Inventory *inv);
 void inventory_seed_survival(Inventory *inv);
 void inventory_grid_dimensions(const Inventory *inv, int grid, int *width, int *height);
 InventoryItem inventory_grid_item(const Inventory *inv, int grid, int x, int y);
@@ -63,8 +68,14 @@ bool inventory_validate(const Inventory *inv);
 void inventory_recover_legacy_hook(Inventory *inv);
 bool inventory_add(Inventory *inv, InventoryItem item);
 unsigned inventory_add_count(Inventory *inv, InventoryItem item, unsigned count);
+unsigned inventory_add_worn(Inventory *inv, InventoryItem item, unsigned count, uint16_t wear);
+unsigned inventory_take_stack(Inventory *inv, InventoryPosition position, unsigned max_count,
+                              InventoryItem *out_item, uint16_t *out_wear);
 bool inventory_move(Inventory *inv, InventoryPosition from, InventoryPosition to);
+bool inventory_move_turned(Inventory *inv, InventoryPosition from, InventoryPosition to, bool turn);
 bool inventory_discard(Inventory *inv, InventoryPosition position);
+bool inventory_transfer_one(Inventory *source, InventoryPosition position, Inventory *destination);
+bool inventory_craft_torch(Inventory *inv);
 bool inventory_sort_grid(Inventory *inv, int grid);
 
 #endif

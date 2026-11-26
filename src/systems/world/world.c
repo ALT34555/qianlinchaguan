@@ -1,12 +1,17 @@
+#include "world_town.h"
 #include "world_lot.h"
 #include "hydrology_oxbow.h"
 /* planet */
 #include "core/dev_tools.h"
 #include "planet_macro.h"
 #include "world_delta.h"
+#include "local_terrain_edits.h"
 #include "../dolls/doll_life.h"
 #include "world_civ_growth.h"
 #include "world_claims.h"
+#include "world_civ_habitat.h"
+#include "world_polity.h"
+#include "faction_naming.h"
 #include "world_civ_economy.h"
 #include "hydrology_lakes.h"
 #include "surface_islands.h"
@@ -16,6 +21,9 @@
 #include "hydrology_sources.h"
 #include "hydrology_archive.h"
 #include "surface_detail.h"
+#include "world_caves.h"
+#include "cave_water.h"
+#include "cave_works.h"
 #include "surface_internal.h"
 #include "ice_runtime.h"
 #include "astronomy_events.h"
@@ -35,16 +43,33 @@
 #include <stdio.h>
 #include <math.h>
 
-MacroWorld *qlcg_world_generate(const WorldCreatorOptions *opt) {
-    return qlcg_world_generate_with_rivers(opt,NULL);
+static bool reveal_spawn(MacroWorld *w) {
+    if (w->opt.play_mode == PLAY_MODE_SURVIVAL && (!qlcg_world_flat(w) || (!w->opt.plane_x && !w->opt.plane_z))) {
+        int r = QLCG_SPAWN_REVEAL_RADIUS;
+        for (int dz = -r; dz <= r; ++dz) {
+            int cz = w->spawn_cz + dz;
+            if (cz < -w->equator_chunks / (qlcg_world_flat(w)?2:4) || cz >= w->equator_chunks / (qlcg_world_flat(w)?2:4)) continue;
+            for (int dx = -r; dx <= r; ++dx) {
+                if (!qlcg_world_reveal_chunk(w, w->spawn_cx + dx, cz)) return false;
+            }
+        }
+    }
+    return true;
 }
-MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struct RiverArchive *archive) {
+
+static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArchive *archive,bool preview) {
     double t0 = qlcg_now_ms();
     MacroWorld *w = (MacroWorld *)calloc(1, sizeof(MacroWorld));
-    if(!w) { MacroWorld empty={0}; empty.river_archive=archive; qlcg_river_archive_free(&empty); return NULL; }
+    if(!w) { qlcg_river_archive_dispose(archive); return NULL; }
     w->river_archive=archive;
+    if (preview) {
+        w->creator_regions=calloc(1,sizeof(*w->creator_regions));
+        if (!w->creator_regions) {qlcg_world_free(w);return NULL;}
+    }
     w->river_archive_preloaded=archive!=NULL;
+    w->legacy_mountains=qlcg_river_archive_legacy_mountains(archive);
     w->opt = *opt;
+    qlcg_creator_sync_civilization(&w->opt);
     if (w->opt.play_mode == PLAY_MODE_SURVIVAL) inventory_seed_survival(&w->inventory);
     qlcg_infinite_options(&w->opt);
     if (!isfinite(w->opt.axial_tilt_deg)) w->opt.axial_tilt_deg = 23.5f;
@@ -178,20 +203,8 @@ MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struc
     })
     /* 水文定稿后才允许建岛岸目录：之前不介入采样 */
     w->islands_ready = true;
-    build_initial_civilizations(w);
-    if (w->opt.play_mode == PLAY_MODE_SURVIVAL && (!qlcg_world_flat(w) || (!w->opt.plane_x && !w->opt.plane_z))) {
-        int r = QLCG_SPAWN_REVEAL_RADIUS;
-        for (int dz = -r; dz <= r; ++dz) {
-            int cz = w->spawn_cz + dz;
-            if (cz < -w->equator_chunks / (qlcg_world_flat(w)?2:4) || cz >= w->equator_chunks / (qlcg_world_flat(w)?2:4)) continue;
-            for (int dx = -r; dx <= r; ++dx) {
-                if (!qlcg_world_reveal_chunk(w, w->spawn_cx + dx, cz)) {
-                    qlcg_world_free(w);
-                    return NULL;
-                }
-            }
-        }
-    }
+    if (!build_initial_civilizations(w) || !qlcg_caves_capture_geology(w)) { qlcg_world_free(w); return NULL; }
+    if (!reveal_spawn(w)) {qlcg_world_free(w);return NULL;}
 
     w->auto_events = true;
     if(w->spawn_cell<0)
@@ -205,14 +218,76 @@ MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struc
     if(w->astra_events) w->astra_events->flat=qlcg_world_flat(w);
     w->ice_forced_season = -1;
     w->precip = qlcg_precip_create(w);
+    /* 选址采样缓存随舆图重建失效 */
+    qlcg_source_rivers_free(w);
+    qlcg_river_surface_free(w);
+    qlcg_terrain_detail_free(w);
     w->gen_ms = qlcg_now_ms() - t0;
     qlcg_world_rebuild_atlas_fields(w);
     w->decor_ready=true;
     return w;
 }
 
+MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struct RiverArchive *archive) {
+    return generate_world(opt,archive,false);
+}
+
+static MacroWorld *new_world(const WorldCreatorOptions *opt,bool preview) {
+    WorldCreatorOptions fresh=*opt;
+    fresh.initial_civ_limit=QLCG_CIV_CONTINUOUS;
+    return generate_world(&fresh,NULL,preview);
+}
+
+MacroWorld *qlcg_world_generate(const WorldCreatorOptions *opt) {return new_world(opt,false);}
+MacroWorld *qlcg_world_generate_preview(const WorldCreatorOptions *opt) {return new_world(opt,true);}
+
+void qlcg_world_finish_preview(MacroWorld *w) {
+    if (w->creator_regions) qlcg_civ_regions_free(w->creator_regions);
+    free(w->creator_regions);w->creator_regions=NULL;
+    free(w->creator_links);w->creator_links=NULL;
+}
+
+bool qlcg_world_preview_civilization(MacroWorld *w,int era,int depth) {
+    if (!w) return false;
+    WorldCreatorOptions opt=w->opt;
+    qlcg_creator_set_civilization(&opt,era,depth);
+    return qlcg_world_preview_progress(w,qlcg_civ_progress(&opt),opt.polity_depth_max);
+}
+
+bool qlcg_world_preview_degree(MacroWorld *w,int degree,int depth) {
+    return qlcg_world_preview_progress(w,degree,depth);
+}
+
+bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
+    if (!w || !w->creator_regions) return false;
+    double old_degree=qlcg_civ_progress(&w->opt);
+    int old_depth=w->opt.polity_depth_max;
+    qlcg_creator_set_progress(&w->opt,degree,depth);
+    if (old_degree==qlcg_civ_progress(&w->opt) && old_depth==w->opt.polity_depth_max) return true;
+    free(w->creator_links);w->creator_links=NULL;
+    qlcg_doll_life_free(w);
+    qlcg_civ_growth_free(w);
+    qlcg_civ_economy_free(w);
+    qlcg_lot_free(w);
+    qlcg_district_free(w);
+    if (w->jurisdiction) {free(w->jurisdiction);w->jurisdiction=NULL;w->jurisdiction_revision++;}
+    qlcg_claims_clear(w);
+    memset(w->factions,0,sizeof(w->factions));
+    memset(w->civ_sites,0,sizeof(w->civ_sites));
+    w->civ_generation=(QlcgCivGeneration){0};
+    w->decor_ready=false;
+    bool ok=build_initial_civilizations(w);
+    w->decor_ready=true;
+    w->explored_count=0;
+    if (!ok || !reveal_spawn(w)) return false;
+    qlcg_faction_fill_missing_names(w);
+    qlcg_caves_refresh_reservations(w);
+    return true;
+}
+
 void qlcg_world_free(MacroWorld *w) {
     if (!w) return;
+    qlcg_world_finish_preview(w);
     qlcg_doll_life_free(w);
     qlcg_civ_growth_free(w);
     qlcg_civ_economy_free(w);
@@ -230,8 +305,15 @@ void qlcg_world_free(MacroWorld *w) {
     qlcg_river_surface_free(w);
     qlcg_river_archive_free(w);
     qlcg_terrain_detail_free(w);
+    qlcg_cave_works_free(w);
+    qlcg_cave_water_free(w);
+    qlcg_caves_world_free(w);
+    free(w->cave_geology);
+    free(w->cave_discoveries);
+    free(w->cave_deposits);
     qlcg_lot_free(w);
     qlcg_chd_free(w);
+    qlcg_local_edits_free(w);
     qlcg_surface_deltas_free(w);
     qlcg_world_atlas_rivers_free(w);
     free(w->plate_id); free(w->ridge_push_e); free(w->ridge_push_n);
@@ -246,7 +328,8 @@ void qlcg_world_free(MacroWorld *w) {
     free(w->desert_factor); free(w->forest_bonus);
     free(w->water); free(w->saline); free(w->waterfall_flag); free(w->wetland_flag);
     free(w->landform); free(w->chunk_type); free(w->base_rgb); free(w->sat_rgb);
-    free(w->shade); free(w->claim_faction); free(w->claim_type); free(w->explored_chunks);
+    qlcg_district_free(w);
+    free(w->shade); free(w->jurisdiction); free(w->claim_faction); free(w->claim_type); free(w->explored_chunks);
     qlcg_claims_free(w);
     free(w->rivers); free(w->lakes); free(w->macro_islands);
     free(w);
@@ -324,6 +407,8 @@ void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const fl
 
     const QlcgChunkClaim *claim=qlcg_claims_at(w,local_cx,local_cz);
     int fid=claim?claim->faction:(!w->chunk_claims&&w->claim_faction?w->claim_faction[cell]:-1);
+    if (w->districts) fid=qlcg_district_owner(w,local_cx,local_cz);
+    else if (!claim && w->jurisdiction && !is_wat) fid=w->jurisdiction[cell];
     if (root->opt.artificial_enabled && w->opt.artificial_enabled && fid >= 0 && fid < w->faction_count && w->factions[fid].active) {
         out->territory = &w->factions[fid];
     }

@@ -1,9 +1,11 @@
 #include "terrain_cliffs.h"
 #include "../systems/world/model/cliff_rock.h"
 #include "../systems/world/surface_internal.h"
+#include "../systems/world/surface_stream.h"
 #include "../systems/world/surface_macro.h"
 #include "../systems/world/hydrology_river.h"
 #include "../systems/world/hydrology_archive.h"
+#include "../systems/world/world_caves.h"
 #include "../core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
@@ -19,11 +21,29 @@ typedef struct {
 typedef struct { double x,z; float depth,edge,reference,r,g,b; } CliffVertex;
 static CliffAnchor anchors[4096];
 static const MacroWorld *anchor_world;
-static uint32_t anchor_revision;
+static uint32_t anchor_revision,anchor_delta;
 
 void qlcg_terrain_cliffs_reset(void) {
     memset(anchors,0,sizeof(anchors));
     anchor_world=NULL;
+}
+
+static void sync_anchors(const MacroWorld *w) {
+    if (anchor_world!=w) qlcg_terrain_cliffs_reset();
+    else if (anchor_revision!=w->surface_revision || anchor_delta!=w->delta_version) {
+        QlcgSurfaceBounds changes[QLCG_SURFACE_DIRTY_CAP];
+        int count=qlcg_world_surface_changes(w,anchor_delta,anchor_revision,changes);
+        if (count<0) qlcg_terrain_cliffs_reset();
+        else for (size_t i=0;i<sizeof(anchors)/sizeof(anchors[0]);i++) {
+            CliffAnchor *a=&anchors[i];
+            if (!a->valid) continue;
+            for (int j=0;j<count;j++) if (qlcg_surface_bounds_overlap(w,changes+j,a->x-4,a->z-4,a->x+4,a->z+4)) {
+                a->valid=0;
+                break;
+            }
+        }
+    }
+    anchor_world=w;anchor_revision=w->surface_revision;anchor_delta=w->delta_version;
 }
 
 void qlcg_terrain_cliff_site(TerrainCliffSite sites[4], int x, int z, float dx, float dz) {
@@ -105,24 +125,56 @@ static int clip_plane(const CliffVertex *in,int n,CliffVertex *out,const float p
     return count;
 }
 
-static float surface_slope(const RegionData *reg,float x,float z) {
-    float u=(x+18)/2,v=(z+18)/2;
-    int ix=qlcg_clampi((int)floorf(u),1,reg->width-3),iz=qlcg_clampi((int)floorf(v),1,reg->height-3);
-    float tx=qlcg_clampf(u-ix,0,1),tz=qlcg_clampf(v-iz,0,1),dx[4],dz[4];
-    for(int k=0;k<4;k++) {
-        int i=(iz+k/2)*reg->width+ix+k%2;
-        dx[k]=(reg->heights[i+1]-reg->heights[i-1])*.25f;
-        dz[k]=(reg->heights[i+reg->width]-reg->heights[i-reg->width])*.25f;
+typedef struct {float x,z,h,water,slope;bool ready;} CliffSample;
+typedef struct {
+    float dx[QLCG_CHUNK_GRID*QLCG_CHUNK_GRID],dz[QLCG_CHUNK_GRID*QLCG_CHUNK_GRID];
+    float wet[QLCG_CHUNK_GRID*QLCG_CHUNK_GRID];
+    bool steep[CHUNK_CELLS*CHUNK_CELLS];
+    CliffSample samples[256];
+} CliffGrid;
+
+static bool cliff_grid(CliffGrid *grid,const RegionData *reg) {
+    bool any=false;
+    for (int z=1;z<reg->height-1;z++) for (int x=1;x<reg->width-1;x++) {
+        int i=z*reg->width+x;
+        grid->dx[i]=(reg->heights[i+1]-reg->heights[i-1])*.25f;
+        grid->dz[i]=(reg->heights[i+reg->width]-reg->heights[i-reg->width])*.25f;
+        grid->wet[i]=qlcg_chunk_water_vertex(reg,x,z)-reg->heights[i]-.02f;
     }
-    return hypotf(qlcg_lerpf(qlcg_lerpf(dx[0],dx[1],tx),qlcg_lerpf(dx[2],dx[3],tx),tz),
-        qlcg_lerpf(qlcg_lerpf(dz[0],dz[1],tx),qlcg_lerpf(dz[2],dz[3],tx),tz));
+    for (int z=0;z<CHUNK_CELLS;z++) for (int x=0;x<CHUNK_CELLS;x++) {
+        int i=(z+1)*reg->width+x+1;
+        bool slope=false;
+        for (int k=0;k<4;k++) {
+            int j=i+k/2*reg->width+k%2;
+            slope|=grid->dx[j]*grid->dx[j]+grid->dz[j]*grid->dz[j]>.65f*.65f;
+        }
+        grid->steep[z*CHUNK_CELLS+x]=slope;
+        any|=slope;
+    }
+    return any;
+}
+
+static const CliffSample *sample_ground(CliffGrid *grid,const RegionData *reg,float x,float z) {
+    uint32_t a,b;
+    memcpy(&a,&x,sizeof(a));memcpy(&b,&z,sizeof(b));
+    unsigned index=qlcg_hash_u32(a^qlcg_hash_u32(b))&255;
+    CliffSample *s=&grid->samples[index];
+    if (s->ready && s->x==x && s->z==z) return s;
+    float u=(x+18)*.5f,v=(z+18)*.5f;
+    int ix=qlcg_clampi((int)floorf(u),1,reg->width-3),iz=qlcg_clampi((int)floorf(v),1,reg->height-3);
+    float tx=qlcg_clampf(u-ix,0,1),tz=qlcg_clampf(v-iz,0,1);
+    int i=iz*reg->width+ix,j=i+reg->width;
+    float dx=qlcg_lerpf(qlcg_lerpf(grid->dx[i],grid->dx[i+1],tx),qlcg_lerpf(grid->dx[j],grid->dx[j+1],tx),tz);
+    float dz=qlcg_lerpf(qlcg_lerpf(grid->dz[i],grid->dz[i+1],tx),qlcg_lerpf(grid->dz[j],grid->dz[j+1],tx),tz);
+    *s=(CliffSample){x,z,qlcg_region_height_at(reg,x,z),qlcg_region_water_at(reg,x,z),hypotf(dx,dz),true};
+    return s;
 }
 
 static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
-    CliffVertex p,float activity,double ox,double oz,float *lift,int solid) {
-    float h=qlcg_region_height_at(reg,p.x,p.z);
+    CliffGrid *grid,CliffVertex p,float activity,double ox,double oz,float *lift,int solid) {
+    const CliffSample *ground=sample_ground(grid,reg,(float)p.x,(float)p.z);
+    float h=ground->h,wet=ground->water,slope=ground->slope;
     float fit=1-qlcg_smoothf(4,14,fabsf(h-p.reference));
-    float wet=qlcg_region_water_at(reg,p.x,p.z);
     int ix=qlcg_clampi((int)lroundf((p.x+18)/2),0,reg->width-1);
     int iz=qlcg_clampi((int)lroundf((p.z+18)/2),0,reg->height-1), src=iz*reg->width+ix;
     int kind=reg->water_kind ? reg->water_kind[src] : WATER_KIND_DRY;
@@ -137,7 +189,6 @@ static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
         return (TerrainVert){(float)(ox+p.x),h-.15f,(float)(oz+p.z),0,1,0,p.r,p.g,p.b};
     }
     if(solid) {
-        float slope=surface_slope(reg,p.x,p.z);
         float depth=p.depth;
         if(depth>0) depth=3.2f*depth/(3.2f+depth);
         float offset=depth*sqrtf(1+fminf(slope*slope,36));
@@ -147,7 +198,6 @@ static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
         *lift=y-h;
         return (TerrainVert){(float)(ox+p.x),y,(float)(oz+p.z),0,0,0,p.r,p.g,p.b};
     }
-    float slope=surface_slope(reg,p.x,p.z);
     float rock=reg->coast_material ? reg->coast_material[src*3+2]/255.0f : 0;
     float threshold=2.05f-.80f*activity-.25f*rock;
     float steep=qlcg_smoothf(threshold-.3f,threshold+.25f,slope)*fit;
@@ -183,7 +233,7 @@ static void emit_triangle(TerrainCliffMesh *mesh,TerrainVert a,TerrainVert b,Ter
 }
 
 static void surface_triangle(TerrainCliffMesh *mesh,const RegionData *reg,const MacroWorld *w,
-    CliffVertex a,CliffVertex b,CliffVertex c,float activity,double ox,double oz,int solid) {
+    CliffGrid *grid,CliffVertex a,CliffVertex b,CliffVertex c,float activity,double ox,double oz,int solid) {
     if(!solid && (b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z)<=1e-7f) return;
     if (fminf(a.x,fminf(b.x,c.x))>16 || fmaxf(a.x,fmaxf(b.x,c.x))<-16 ||
         fminf(a.z,fminf(b.z,c.z))>16 || fmaxf(a.z,fmaxf(b.z,c.z))<-16) return;
@@ -192,20 +242,24 @@ static void surface_triangle(TerrainCliffMesh *mesh,const RegionData *reg,const 
     int zmin=qlcg_clampi((int)floorf((fminf(a.z,fminf(b.z,c.z))+16)/2),0,15);
     int zmax=qlcg_clampi((int)floorf((fmaxf(a.z,fmaxf(b.z,c.z))+16)/2),0,15);
     for(int z=zmin;z<=zmax;z++) for(int x=xmin;x<=xmax;x++) for(int side=0;side<2;side++) {
+        if (!grid->steep[z*CHUNK_CELLS+x]) continue;
+        if (reg->caves && reg->caves->has_cutout &&
+            (reg->caves->portal_cutout[z*CHUNK_CELLS+x]&(1u<<side))) continue;
         float left=x*2-16,top=z*2-16;
         CliffVertex polygon[2][12];polygon[0][0]=a;polygon[0][1]=b;polygon[0][2]=c;
         int n=3;
         int ix=x+1,iz=z+1,s=side?1:0;
-        float da=qlcg_chunk_water_vertex(reg,ix+s,iz+s)-reg->heights[(iz+s)*reg->width+ix+s]-.02f;
-        float db=qlcg_chunk_water_vertex(reg,ix+1,iz)-reg->heights[iz*reg->width+ix+1]-.02f;
-        float dc=qlcg_chunk_water_vertex(reg,ix,iz+1)-reg->heights[(iz+1)*reg->width+ix]-.02f;
+        float da=grid->wet[(iz+s)*reg->width+ix+s];
+        float db=grid->wet[iz*reg->width+ix+1];
+        float dc=grid->wet[(iz+1)*reg->width+ix];
+        if (da>0 && db>0 && dc>0) continue;
         float gx=side?(da-dc)*.5f:(db-da)*.5f,gz=side?(da-db)*.5f:(dc-da)*.5f;
         float planes[6][3]={{1,0,-left},{-1,0,left+2},{0,1,-top},{0,-1,top+2},
             {side?1:-1,side?1:-1,(side?-1:1)*(left+top+2)},
             {-gx,-gz,gx*(left+2*s)+gz*(top+2*s)-da}};
         for(int k=0;k<6 && n;k++) n=clip_plane(polygon[k%2],n,polygon[(k+1)%2],planes[k]);
         TerrainVert v[12];float lift[12];
-        for(int j=0;j<n;j++) v[j]=surface_vertex(reg,w,polygon[0][j],activity,ox,oz,&lift[j],solid);
+        for(int j=0;j<n;j++) v[j]=surface_vertex(reg,w,grid,polygon[0][j],activity,ox,oz,&lift[j],solid);
         for(int j=1;j<n-1;j++) if(fminf(lift[0],fminf(lift[j],lift[j+1]))>-1e5f &&
             fmaxf(lift[0],fmaxf(lift[j],lift[j+1]))>0)
             emit_triangle(mesh,v[0],v[j],v[j+1]);
@@ -213,7 +267,7 @@ static void surface_triangle(TerrainCliffMesh *mesh,const RegionData *reg,const 
 }
 
 static void build_layer(TerrainCliffMesh *mesh,const RegionData *reg,const MacroWorld *w,
-    const CliffAnchor *a,int layer,int layers,double ox,double oz) {
+    CliffGrid *grid,const CliffAnchor *a,int layer,int layers,double ox,double oz) {
     uint32_t seed=qlcg_hash_u32(a->seed^(uint32_t)(layer+1)*0x9e3779b9u);
     const int companions[8]={4,7,1,6,2,1,3,5};
     int index=(seed&3) ? a->model : companions[a->model];
@@ -247,13 +301,13 @@ static void build_layer(TerrainCliffMesh *mesh,const RegionData *reg,const Macro
             p->reference=a->height+a->slope*((p->x+reg->center_x-a->x)*a->ux+
                 (p->z+reg->center_z-a->z)*a->uz);
         }
-        surface_triangle(mesh,reg,w,polygon[0][0],polygon[0][1],polygon[0][2],a->activity,ox,oz,0);
+        surface_triangle(mesh,reg,w,grid,polygon[0][0],polygon[0][1],polygon[0][2],a->activity,ox,oz,0);
     }
     if (mesh->count>start) mesh->patches++;
 }
 
 static void build_mass(TerrainCliffMesh *mesh,const RegionData *reg,const MacroWorld *w,
-    const CliffAnchor *a,double ox,double oz) {
+    CliffGrid *grid,const CliffAnchor *a,double ox,double oz) {
     if(a->wet) return;
     uint32_t seed=qlcg_hash_u32(a->seed^0x6d617373u);
     if((seed&255)/255.0f>.12f+.22f*a->activity) return;
@@ -305,7 +359,7 @@ static void build_mass(TerrainCliffMesh *mesh,const RegionData *reg,const MacroW
                 p[j].reference=a->height+a->slope*((p[j].x+reg->center_x-a->x)*a->ux+
                     (p[j].z+reg->center_z-a->z)*a->uz);
             }
-            surface_triangle(mesh,reg,w,p[0],p[1],p[2],a->activity,ox,oz,1);
+            surface_triangle(mesh,reg,w,grid,p[0],p[1],p[2],a->activity,ox,oz,1);
         }
         y+=(float)g->height*sy;
     }
@@ -314,20 +368,21 @@ static void build_mass(TerrainCliffMesh *mesh,const RegionData *reg,const MacroW
 
 void qlcg_terrain_cliffs_build(TerrainCliffMesh *mesh,const RegionData *reg,const MacroWorld *w,
     const TerrainCliffSite sites[4],double ox,double oz) {
-    if (!w || w->columns<1 || w->rows<1 || !(w->circumference>0)) return;
+    if (!w || w->columns<1 || w->rows<1 || !(w->circumference>0) ||
+        reg->width!=QLCG_CHUNK_GRID || reg->height!=QLCG_CHUNK_GRID) return;
+    CliffGrid grid={0};
+    if (!cliff_grid(&grid,reg)) return;
     float slope=0;
     for (int i=0;i<4;i++) slope=fmaxf(slope,sites[i].score);
-    if (anchor_world!=w || anchor_revision!=w->surface_revision) {
-        qlcg_terrain_cliffs_reset();anchor_world=w;anchor_revision=w->surface_revision;
-    }
+    sync_anchors(w);
     for (int dz=-1;dz<=1;dz++) for (int dx=-1;dx<=1;dx++) {
         const CliffAnchor *a=anchor_at(w,reg->center_cx+dx,reg->center_cz+dz);
         if(a->slope<1.2f) continue;
         if (((a->seed>>12)&65535)/65535.0f>.24f+.72f*a->activity) continue;
         if(slope>=1.2f*1.2f) {
             int layers=qlcg_clampi((int)ceilf(a->slope*24/30),1,4);
-            for (int layer=0;layer<layers;layer++) build_layer(mesh,reg,w,a,layer,layers,ox,oz);
+            for (int layer=0;layer<layers;layer++) build_layer(mesh,reg,w,&grid,a,layer,layers,ox,oz);
         }
-        build_mass(mesh,reg,w,a,ox,oz);
+        build_mass(mesh,reg,w,&grid,a,ox,oz);
     }
 }

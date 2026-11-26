@@ -235,6 +235,7 @@ int qlcg_source_basin(const RiverSource *s,BasinMode mode,double dx,double dz,
         out->kind=(uint8_t)(mode==BASIN_HEAD?WATER_KIND_STATIC:
             (s->pool==3?WATER_KIND_LAKE:WATER_KIND_STATIC));
         out->decorative=1;
+        out->station=(RiverStation){0,-1-(int)(s->seed&0x3fffffffu),0};
         out->fresh=s->planned==2||s->planned>=SOURCE_REGION_CHANNEL||s->material!=3;
         out->width=(float)fmin(64.0,2*radius);
         out->discharge=(float)s->discharge;
@@ -306,7 +307,8 @@ void qlcg_source_form_surface_mode(const RiverSource *s,BasinMode mode,double dx
         h=fmin(out->height,h+(bed-h)*blend);
         if(h<level-.025) {
             out->level=(float)level; out->kind=(s->connected?f->pool:s->pool)==3?WATER_KIND_LAKE:WATER_KIND_STATIC;
-            out->decorative=1; out->fresh=s->material!=3; out->width=(float)(scale*2);
+            out->decorative=1;
+        out->station=(RiverStation){0,-1-(int)(s->seed&0x3fffffffu),0}; out->fresh=s->material!=3; out->width=(float)(scale*2);
             out->source_effects.salt=s->material==3?255:0;
             out->source_effects.material=(uint8_t)s->material;
             out->source_effects.foam=(uint8_t)(clampd((f->drops-1)*.22+f->rise*.12,0,1)*255);

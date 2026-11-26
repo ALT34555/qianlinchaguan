@@ -1,6 +1,8 @@
+#include "world_town.h"
 #include "world_lot.h"
-#include "world_civ_economy.h"
+#include "world_civ_internal.h"
 #include "world_claims.h"
+#include "world_culture.h"
 #include "world_settlement.h"
 #include "world_farm_surface.h"
 #include "../dolls/doll_life.h"
@@ -8,54 +10,60 @@
 #include "climate_season.h"
 #include "model/plant_def.h"
 #include "../calendar/calendar.h"
+#include "../calendar/jd_astronomy.h"
 #include "../civilization/civ_content.h"
 #include "core/binary.h"
+#include "core/math_util.h"
 #include "core/i18n.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    int active,cx,cz,age,last_harvest,stage,season;
-    char farm_type_id[QLCG_CIV_TYPE_ID],crop_id[QLCG_CIV_TYPE_ID];
-    uint32_t surface_revision,delta_version;
-    bool dry_sampled,dry;
-} CivFarm;
-typedef struct {
-    char uid[17];
-    int initialized,population,food,wood,fiber,last_day,starvation,growth_days,work_days,expanded,harvests,cycle_days;
-    CivFarm farms[QLCG_CIV_FARMS];
-} CivHousehold;
-struct CivEconomy { uint32_t revision,farm_revision;CivHousehold factions[MAX_FACTIONS]; };
-
-static void farm_appearance_changed(MacroWorld *w) {
-    uint32_t prior=w->surface_revision++;
-    qlcg_world_surface_appearance(w,prior);
-}
-static void farm_changed(MacroWorld *w,bool land) {
+static void farm_changed(MacroWorld *w) {
     w->civ_economy->farm_revision++;
-    if (land) farm_appearance_changed(w);
 }
 void qlcg_civ_economy_invalidate_farms(MacroWorld *w,bool land) {
-    if (!w) return;
-    if (w->civ_economy) farm_changed(w,land);
-    else if (land) farm_appearance_changed(w);
+    (void)land;
+    if (w && w->civ_economy) farm_changed(w);
 }
 
 void qlcg_civ_economy_free(MacroWorld *w) {
-    if (w) {free(w->civ_economy);w->civ_economy=NULL;}
+    if (!w || !w->civ_economy) return;
+    for (int i=0;i<MAX_FACTIONS;i++) {
+        free(w->civ_economy->factions[i].stock);
+        free(w->civ_economy->factions[i].warehouse);
+    }
+    free(w->civ_economy);w->civ_economy=NULL;
 }
 
-static bool valid_flag(const MacroWorld *w,const TerritoryFaction *f) {
-    if(w&&w->chunk_claims&&w->opt.artificial_enabled&&f&&f->active) {
+bool qlcg_civ_valid_flag(const MacroWorld *w,const TerritoryFaction *f) {
+    if (!w || !f || !f->active || !w->opt.artificial_enabled ||
+        f->flag_cell<0 || f->flag_cell>=w->cell_count) return false;
+    if (w->chunk_claims) {
         const QlcgChunkClaim *claim=qlcg_claims_at(w,f->cx,f->cz);
-        return claim&&claim->faction==f->id&&claim->type==QLCG_FLAG_CHUNK;
+        return claim && claim->faction==f->id && claim->type==QLCG_FLAG_CHUNK;
     }
-    int cell=f?f->flag_cell:-1;
-    return w && f && f->active && w->opt.artificial_enabled && cell>=0 && cell<w->cell_count &&
-        w->claim_faction && w->water && w->claim_faction[cell]==f->id && !w->water[cell] &&
+    int cell=f->flag_cell;
+    return w->claim_faction && w->water && w->claim_faction[cell]==f->id && !w->water[cell] &&
         (!w->claim_type || w->claim_type[cell]==2);
+}
+static bool valid_flag(const MacroWorld *w,const TerritoryFaction *f) {
+    return qlcg_civ_valid_flag(w,f);
+}
+static int building_demand(const MacroWorld *w,const TerritoryFaction *f) {
+    struct CivEconomy *economy=w->civ_economy;
+    if (!economy->buildings_cached || economy->building_revision!=w->territory_revision) {
+        memset(economy->building_energy,0,sizeof(economy->building_energy));
+        for (const QlcgLotEntry *e=w->lots;e;e=e->next) {
+            if ((unsigned)e->faction>=MAX_FACTIONS || e->lot.offset_x || e->lot.offset_z) continue;
+            economy->building_energy[e->faction]+=qlcg_lot_energy(w,e->cx,e->cz,&e->lot,NULL);
+        }
+        economy->building_revision=w->territory_revision;
+        economy->buildings_cached=true;
+    }
+    int implicit_camp=valid_flag(w,f) && !qlcg_lot_local(w,f->cx,f->cz);
+    return implicit_camp+economy->building_energy[f->id];
 }
 float qlcg_civ_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f) {
     if (!valid_flag(w,f)) return 0;
@@ -66,13 +74,50 @@ float qlcg_civ_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f) {
     moisture=fmaxf(0,fminf(1,moisture));forest=fmaxf(0,fminf(1,forest));
     return fminf(1.25f,.5f+.75f*moisture+.25f*forest);
 }
-static CivHousehold *household(const MacroWorld *w,const TerritoryFaction *f) {
-    if (!w || !f || !w->civ_economy || f->id<0 || f->id>=MAX_FACTIONS) return NULL;
+CivHousehold *qlcg_civ_household_mut(const MacroWorld *w,const TerritoryFaction *f) {
+    if (!w || !f || !f->active || !w->civ_economy || f->id<0 || f->id>=MAX_FACTIONS) return NULL;
     CivHousehold *h=&w->civ_economy->factions[f->id];
-    return h->initialized && !memcmp(h->uid,f->uid,17)?h:NULL;
+    if (!h->initialized || memcmp(h->uid,f->uid,17)) return NULL;
+    return h;
+}
+static CivHousehold *household(const MacroWorld *w,const TerritoryFaction *f) {
+    return qlcg_civ_household_mut(w,f);
+}
+const QlcgConstructionCrew *qlcg_civ_construction_crew(const MacroWorld *w,const TerritoryFaction *f) {
+    CivHousehold *h=household(w,f);
+    if (!h || !w->lots || (!f->occupations[DOLL_JOB_CARPENTER] && !f->occupations[DOLL_JOB_MASON])) return NULL;
+    const QlcgDollLifeCamp *camp=qlcg_doll_life_camp(w,f);
+    uint32_t carpenters=0,masons=0;
+    uint8_t remaining[DOLL_SETTLEMENT_JOBS];
+    if (!camp) memcpy(remaining,f->occupations,sizeof(remaining));
+    for (int i=0;i<QLCG_CIV_POP_MAX;i++) {
+        uint32_t bit=1u<<i;
+        int job;
+        if (camp) {
+            if (!(camp->active_slots&bit) || (camp->caravan.members&bit)) continue;
+            const QlcgDollLifeResident *r=camp->residents+i;
+            if (r->controlled || r->placed || r->combat.unconscious || !qlcg_doll_adult(r) || qlcg_doll_work_blocked(r)) continue;
+            job=qlcg_doll_job(r->role);
+        } else {
+            job=qlcg_doll_next_job(remaining,i);
+            if (job<0) break;
+            remaining[job]--;
+        }
+        if (job==DOLL_JOB_CARPENTER) carpenters|=bit;
+        if (job==DOLL_JOB_MASON) masons|=bit;
+    }
+    if (!h->crew_ready || h->crew_land!=w->territory_revision || h->crew_work!=w->construction_revision ||
+        h->carpenter_slots!=carpenters || h->mason_slots!=masons) {
+        qlcg_lot_assign_crew(w,f,carpenters,masons,&h->crew);
+        h->crew_ready=true;h->crew_land=w->territory_revision;h->crew_work=w->construction_revision;
+        h->carpenter_slots=carpenters;h->mason_slots=masons;
+    }
+    return &h->crew;
 }
 static int farms_count(const CivHousehold *h) {
-    return h->farms[0].active+h->farms[1].active;
+    int count=0;
+    for (int p=0;p<QLCG_CIV_FARMS;p++) count+=h->farms[p].active;
+    return count;
 }
 static bool owned_chunk(const MacroWorld *w,const TerritoryFaction *f,int cx,int cz);
 static bool plot_dry(const MacroWorld *w,int cx,int cz,float yaw,const QlcgFarmlandType *type) {
@@ -93,10 +138,19 @@ static bool plot_dry(const MacroWorld *w,int cx,int cz,float yaw,const QlcgFarml
     }
     return true;
 }
-static bool farm_dry(const MacroWorld *w,const TerritoryFaction *f,const CivFarm *farm) {
+static bool farm_dry(const MacroWorld *w,const TerritoryFaction *f,CivFarm *farm) {
+    float yaw=qlcg_settlement_yaw(f);
     if (w->decor_ready && farm->dry_sampled && farm->surface_revision==w->surface_revision &&
-        farm->delta_version==w->delta_version) return farm->dry;
-    return plot_dry(w,farm->cx,farm->cz,qlcg_settlement_yaw(f),qlcg_farmland_type_find(farm->farm_type_id));
+        farm->delta_version==w->delta_version && farm->dry_yaw==yaw) return farm->dry;
+    farm->dry=plot_dry(w,farm->cx,farm->cz,yaw,qlcg_farmland_type_find(farm->farm_type_id));
+    farm->dry_sampled=w->decor_ready;
+    farm->surface_revision=w->surface_revision;
+    farm->delta_version=w->delta_version;
+    farm->dry_yaw=yaw;
+    return farm->dry;
+}
+static bool farm_available(const MacroWorld *w,const TerritoryFaction *f,const CivFarm *farm) {
+    return owned_chunk(w,f,farm->cx,farm->cz) && !qlcg_lot_local(w,farm->cx,farm->cz);
 }
 static const QlcgCropType *farm_crop(const CivFarm *farm) {
     if (!farm->active || !qlcg_farmland_type_find(farm->farm_type_id)) return NULL;
@@ -126,37 +180,103 @@ static int food_cycle_for(const CivHousehold *h,bool perennial) {
     const QlcgCropType *crop=NULL;grain_farm_for(h,&crop);
     return crop && perennial?crop->continuous_days:365;
 }
-static int capacity_for(const MacroWorld *w,const TerritoryFaction *f,const CivHousehold *h,
-                        bool flag_valid,const bool *farm_owned) {
+typedef struct {
+    int food,away,foragers,gathered;
+    int adults,carpenters,masons,builders,materials,energy,helpers,blocked,blocked_farmers,farmers;
+    const QlcgConstructionCrew *crew;
+} DailyResources;
+
+static DailyResources daily_resources(const MacroWorld *w,const TerritoryFaction *f,int day) {
+    DailyResources result={0};
+    const QlcgDollLifeCamp *camp=qlcg_doll_life_camp(w,f);
+    if (!camp) {
+        result.adults=qlcg_civ_npc_count(w,f)-f->additional_residents;
+        result.food=3*result.adults;
+        result.carpenters=f->occupations[DOLL_JOB_CARPENTER];
+        result.masons=f->occupations[DOLL_JOB_MASON];
+        result.helpers=result.adults-result.carpenters-result.masons;
+        result.foragers=f->occupations[DOLL_JOB_FORAGER];
+    } else for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
+        const QlcgDollLifeResident *r=camp->residents+i;
+        bool adult=qlcg_doll_adult(r);
+        if (adult) result.adults++;
+        if (r->controlled) continue;
+        int points=r->gestation_minutes?4:adult?3:r->age_days<6*QLCG_DOLL_YEAR_DAYS?1:2;
+        if (camp->caravan.members&(1u<<i)) {result.away+=points;continue;}
+        result.food+=points;
+        bool unfit=qlcg_doll_work_blocked(r) || r->combat.unconscious;
+        if (!r->placed && !unfit && r->role!=DOLL_ROLE_CARPENTER && r->role!=DOLL_ROLE_MASON) result.helpers++;
+        if (adult && !r->placed) {
+            if (unfit) {
+                result.blocked++;
+                if (r->role==DOLL_ROLE_GATHER) result.blocked_farmers++;
+                continue;
+            }
+            if (r->role==DOLL_ROLE_GATHER) result.farmers++;
+            if (r->role==DOLL_ROLE_FORAGER) result.foragers++;
+            if (r->role==DOLL_ROLE_CARPENTER) result.carpenters++;
+            if (r->role==DOLL_ROLE_MASON) result.masons++;
+        }
+    }
+    for (int i=0;i<f->additional_residents;i++) {
+        int job=f->residents[i].job;
+        result.adults++;result.food+=3;
+        result.farmers+=job==qlcg_doll_job(DOLL_ROLE_GATHER);
+        result.foragers+=job==DOLL_JOB_FORAGER;result.carpenters+=job==DOLL_JOB_CARPENTER;
+        result.masons+=job==DOLL_JOB_MASON;result.helpers+=job!=DOLL_JOB_CARPENTER && job!=DOLL_JOB_MASON;
+    }
+    result.crew=qlcg_civ_construction_crew(w,f);
+    if (result.crew) {
+        result.carpenters-=result.crew->carpenters;result.masons-=result.crew->masons;
+        result.builders=result.crew->carpenters+result.crew->masons;
+    }
+    if (result.foragers || result.carpenters || result.masons) {
+        uint32_t seed=qlcg_hash_str(f->uid)^qlcg_hash_u32((uint32_t)day);
+        for (int i=0;i<result.foragers;i++) result.gathered+=3+(int)(qlcg_hash_u32(seed+(uint32_t)i)%4);
+        for (int i=0;i<result.masons;i++) result.materials+=1+(int)(qlcg_hash_u32((seed^0x728f19abu)+(uint32_t)i)%3);
+        for (int i=0;i<result.carpenters;i++) {
+            uint32_t draw=qlcg_hash_u32((seed^0xb0e15a3du)+(uint32_t)i);
+            if (draw&1u) result.materials+=1+(int)((draw>>1)%3);
+            else result.energy+=3+(int)((draw>>1)%5);
+        }
+    }
+    return result;
+}
+static int capacity_for(const MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,
+                        bool flag_valid,const bool *farm_owned,int foragers) {
     if (!flag_valid) return 1;
     int cell=f->flag_cell;
     float mean=w->temperature?w->temperature[cell]:15,amp=w->season_amp?w->season_amp[cell]:0;
     float wet=w->moisture?w->moisture[cell]:.5f;
     if (!isfinite(mean) || !isfinite(amp) || !isfinite(wet)) return 1;
-    int annual_food=365;bool perennial=crop_cycle_for(w,f)==90;
+    int annual_food=foragers*365*9/2;bool perennial=crop_cycle_for(w,f)==90;
     for(int p=0;p<QLCG_CIV_FARMS;p++) {
         const QlcgCropType *crop=farm_crop(h->farms+p);
         if (crop && mean+amp>=crop->temperature.min && mean-amp<=crop->temperature.max &&
             wet>=crop->moisture.min && wet<=crop->moisture.max &&
             (perennial || crop->maturity_days<=365) &&
-            (farm_owned?farm_owned[p]:(owned_chunk(w,f,h->farms[p].cx,h->farms[p].cz) && farm_dry(w,f,h->farms+p))))
+            (farm_owned?farm_owned[p]:(farm_available(w,f,h->farms+p) && farm_dry(w,f,h->farms+p))))
             annual_food+=crop->annual_food;
     }
-    int capacity=annual_food*85/100/365;
-    return capacity<1?1:capacity>QLCG_CIV_POP_MAX?QLCG_CIV_POP_MAX:capacity;
+    int capacity=annual_food*85/100/(365*3);
+    return capacity<1?1:capacity>QLCG_TOWN_RESIDENTS?QLCG_TOWN_RESIDENTS:capacity;
 }
-static int food_reserve_for(const CivHousehold *h,int population) {
+static int food_reserve_for(const CivHousehold *h,DailyResources rations) {
     int remaining=h->cycle_days-h->work_days;
     const CivFarm *grain=grain_farm_for(h,NULL);
-    if (!grain) remaining=365;
+    if (!grain) remaining=0;
     else if(h->harvests) {
         int64_t elapsed=(int64_t)h->last_day-grain->last_harvest;
         if (elapsed<=h->work_days) remaining=elapsed<h->cycle_days?h->cycle_days-(int)elapsed:30;
     }
     if(remaining<30)remaining=30;
-    return (population>1?population-1:0)*remaining+population*30;
+    int daily=rations.food-rations.foragers*3;
+    return (daily>0?daily:0)*remaining+rations.food*7;
 }
-static void add_resource(int *value,int amount) {
+int qlcg_civ_food_reserve(const MacroWorld *w,const TerritoryFaction *f,const CivHousehold *h) {
+    return food_reserve_for(h,daily_resources(w,f,h->last_day));
+}
+static void add_resource(int *value,int64_t amount) {
     int64_t total=(int64_t)*value+amount;
     *value=total>QLCG_CIV_RESOURCE_MAX?QLCG_CIV_RESOURCE_MAX:total<0?0:(int)total;
 }
@@ -167,14 +287,13 @@ bool qlcg_civ_economy_ration(const MacroWorld *w,const TerritoryFaction *f,int u
 bool qlcg_civ_economy_credit_harvest(MacroWorld *w,const TerritoryFaction *f,int food,int wood,int fiber) {
     CivHousehold *h=household(w,f);
     if (!h || !w->opt.artificial_enabled || !f->active || food<0 || wood<0 || fiber<0) return false;
-    add_resource(&h->food,food);add_resource(&h->wood,wood);add_resource(&h->fiber,fiber);
+    add_resource(&h->food,food);add_resource(&h->materials,(int64_t)wood+fiber);
     w->civ_economy->revision++;
     return true;
 }
 static bool owned_chunk(const MacroWorld *w,const TerritoryFaction *f,int cx,int cz) {
     if(w->chunk_claims) {
-        const QlcgChunkClaim *claim=qlcg_claims_at(w,cx,cz);
-        return claim&&claim->faction==f->id;
+        return qlcg_district_owner(w,cx,cz)==f->id;
     }
     if (w->columns<=0 || w->rows<=0 || w->circumference<=0) return false;
     float x=((float)cx+.5f)*CHUNK_SIZE,z=((float)cz+.5f)*CHUNK_SIZE;
@@ -185,65 +304,148 @@ static bool owned_chunk(const MacroWorld *w,const TerritoryFaction *f,int cx,int
     int cell=qlcg_world_cell_at_wxz(w,x,z);
     return cell>=0 && cell<w->cell_count && w->claim_faction[cell]==f->id && !w->water[cell];
 }
-static void open_farm(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,int slot,int day) {
-    CivFarm *farm=h->farms+slot;
-    if (farm->active || h->food<3 || h->wood<6 || h->fiber<2) return;
-    const QlcgCropType *crop=farm->crop_id[0]?qlcg_crop_type_find(farm->crop_id):
-        qlcg_crop_type_select(w,f->flag_cell,slot?"fiber":"food");
-    const QlcgFarmlandType *type=crop?qlcg_farmland_type_find(crop->farmland_id):NULL;
-    if (!type) return;
-    if (farm->farm_type_id[0] && strcmp(farm->farm_type_id,crop->farmland_id)) return;
-    float yaw=qlcg_settlement_yaw(f);
+void qlcg_civ_farm_offset(float yaw,int slot,int *dx,int *dz) {
     int c=(int)lroundf(cosf(yaw)),s=(int)lroundf(sinf(yaw));
-    int dx=slot?0:1,dz=slot?1:0;
-    int cx=f->cx+dx*c-dz*s,cz=f->cz+dx*s+dz*c;
-    if (!valid_flag(w,f) || !owned_chunk(w,f,cx,cz) || !plot_dry(w,cx,cz,yaw,type)) return;
-    memset(farm,0,sizeof(*farm));farm->active=1;farm->cx=cx;farm->cz=cz;
-    farm->last_harvest=day>INT_MIN+400?day-400:INT_MIN;farm->stage=PD_STATE_PLANTED;farm->season=1;
+    *dx=slot?-s:c;*dz=slot?c:s;
+}
+static float range_gap(float value,QlcgCivRange range) {
+    return fmaxf(0,fmaxf(range.min-value,value-range.max));
+}
+const QlcgCropType *qlcg_town_food_crop(const MacroWorld *w,int cell) {
+    const QlcgCropType *best=qlcg_crop_type_select(w,cell,"food");
+    if (best) return best;
+    float gap=INFINITY;
+    for (int i=0;i<qlcg_crop_type_count();i++) {
+        const QlcgCropType *crop=qlcg_crop_type_at(i);
+        if (!crop->selectable || strcmp(crop->role,"food") || crop->annual_food<=0) continue;
+        float distance=range_gap(w->temperature[cell],crop->mean_temp)+
+            40*range_gap(w->moisture[cell],crop->moisture)+range_gap(w->season_amp[cell],crop->amplitude);
+        if (distance<gap || (distance==gap && best && crop->annual_food>best->annual_food)) {gap=distance;best=crop;}
+    }
+    return best;
+}
+static bool plant_farm(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,int slot,int day,
+                       int cx,int cz,bool grain,bool charge,
+                       const QlcgCropType *crop,const QlcgFarmlandType *type) {
+    if (!h || (unsigned)slot>=QLCG_CIV_FARMS || !qlcg_claims_canonical(w,&cx,cz)) return false;
+    CivFarm *farm=h->farms+slot;
+    if (farm->active || (charge && (h->food<3 || h->materials<8)) ||
+        !owned_chunk(w,f,cx,cz) || qlcg_lot_local(w,cx,cz)) return false;
+    if (charge || farm->crop_id[0]) {
+        crop=farm->crop_id[0]?qlcg_crop_type_find(farm->crop_id):
+            qlcg_crop_type_select(w,f->flag_cell,grain?"food":"fiber");
+        type=crop?qlcg_farmland_type_find(crop->farmland_id):NULL;
+    }
+    if (!type) return false;
+    for (int i=0;i<QLCG_CIV_FARMS;i++) if (h->farms[i].active && h->farms[i].cx==cx && h->farms[i].cz==cz) return false;
+    float yaw=qlcg_settlement_yaw(f);
+    if (!plot_dry(w,cx,cz,yaw,type)) return false;
+    *farm=(CivFarm){.active=1,.cx=cx,.cz=cz,.dry=true,.dry_sampled=w->decor_ready,.dry_yaw=yaw,
+        .surface_revision=w->surface_revision,.delta_version=w->delta_version,.last_harvest=day>INT_MIN+400?day-400:INT_MIN,
+        .stage=PD_STATE_PLANTED,.season=1};
     memcpy(farm->farm_type_id,crop->farmland_id,QLCG_CIV_TYPE_ID);
     memcpy(farm->crop_id,crop->id,QLCG_CIV_TYPE_ID);
-    h->food-=3;h->wood-=6;h->fiber-=2;
+    if (charge) {h->food-=3;h->materials-=8;}
+    w->civ_economy->revision++;farm_changed(w);return true;
+}
+static void open_farm(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,int slot,int day) {
+    if (h->farms[slot].active) return;
+    int dx,dz;qlcg_civ_farm_offset(qlcg_settlement_yaw(f),slot,&dx,&dz);
+    plant_farm(w,f,h,slot,day,f->cx+dx,f->cz+dz,slot==0,true,NULL,NULL);
+}
+bool qlcg_town_seed_farm(MacroWorld *w,const TerritoryFaction *f,int slot,int cx,int cz,int day,
+                         const QlcgCropType *crop,const QlcgFarmlandType *type) {
+    return plant_farm(w,f,household(w,f),slot,day,cx,cz,true,false,crop,type);
+}
+void qlcg_civ_economy_found(MacroWorld *w,const TerritoryFaction *f,int day,int food,int materials) {
+    if (!w || !w->civ_economy || !f || !f->active || (unsigned)f->id>=MAX_FACTIONS || household(w,f)) return;
+    CivHousehold *h=&w->civ_economy->factions[f->id];
+    free(h->stock);
+    free(h->warehouse);
+    *h=(CivHousehold){.initialized=1,.population=qlcg_civ_npc_count(w,f),.food=food,.materials=materials,
+        .last_day=day,.cycle_days=crop_cycle_for(w,f),.deficit={.declined_day=INT_MIN}};
+    memcpy(h->uid,f->uid,sizeof(h->uid));
+    if (!w->seeding_lots) open_farm(w,f,h,0,day);
+    h->cycle_days=food_cycle_for(h,h->cycle_days==90);
     w->civ_economy->revision++;
-    farm_changed(w,true);
 }
 static bool prepare(MacroWorld *w,int day) {
     if (!w->civ_economy) w->civ_economy=calloc(1,sizeof(*w->civ_economy));
     if (!w->civ_economy) return false;
     for (int f=0;f<w->faction_count && f<MAX_FACTIONS;f++) {
-        const TerritoryFaction *tf=w->factions+f;
+        TerritoryFaction *tf=w->factions+f;
         if (!tf->active || tf->id!=f) continue;
-        CivHousehold *h=&w->civ_economy->factions[f];
-        if (!h->initialized || memcmp(h->uid,tf->uid,17)) {
-            memset(h,0,sizeof(*h));memcpy(h->uid,tf->uid,17);
-            h->initialized=1;h->population=QLCG_CIV_INITIAL_POPULATION;h->food=900;h->wood=48;h->fiber=24;h->last_day=day;h->cycle_days=crop_cycle_for(w,tf);
-            open_farm(w,tf,h,0,day);
-            h->cycle_days=food_cycle_for(h,h->cycle_days==90);
-            w->civ_economy->revision++;
+        CivHousehold *h=household(w,tf);
+        if (h) {
+            if (h->start_pending) {
+                h->last_day=day;h->start_pending=false;
+                for (int j=0;j<QLCG_CIV_FARMS;j++) if (h->farms[j].active)
+                    h->farms[j].last_harvest=day>INT_MIN+400?day-400:INT_MIN;
+            }
+            continue;
         }
+        if (!tf->leader_id && !qlcg_civ_npc_count(w,tf)) {
+            for (int j=0;j<3;j++) tf->occupations[j]=1;
+            tf->leader_id=qlcg_doll_resident_id(tf,0);
+        }
+        qlcg_civ_economy_found(w,tf,day,2700,72);
     }
     return true;
 }
 
+enum { FARM_STRESS_LIMIT=7 };
+
+static void reap_farm(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,CivFarm *farm,int plot,int day,
+                      const QlcgCropType *crop,bool perennial,bool manual) {
+    int64_t scale=perennial?farm->age:360;
+    int food=(int)((int64_t)crop->annual_food*scale/360),wood=(int)((int64_t)crop->annual_wood*scale/360);
+    int fiber=(int)((int64_t)crop->annual_fiber*scale/360);
+    if (manual || !qlcg_doll_life_offer_harvest(w,f,plot,day,food,wood,fiber)) {
+        add_resource(&h->food,food);add_resource(&h->materials,(int64_t)wood+fiber);
+    }
+    farm->age=perennial && h->food>=3?0:-1;
+    if (farm->age==0) h->food-=3;
+    farm->last_harvest=day;farm->stage=PD_STATE_PLANTED;
+    if (h->harvests<1000000) h->harvests++;
+    w->civ_economy->revision++;
+}
+
 static void farm_day(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,CivFarm *farm,int plot,int day,
-                     const QlcgClimateSeason *climate,bool owned,bool perennial) {
+                     const QlcgClimateSeason *climate,bool dry,bool perennial,bool can_harvest) {
     if (!farm->active) return;
     const QlcgCropType *crop=farm_crop(farm);if (!crop) return;
     int old_stage=farm->stage,old_season=farm->season;
     farm->season=climate->season;
-    bool viable=owned && isfinite(climate->temperature) && isfinite(climate->moisture) &&
+    if (!dry) {
+        if (farm->age>=0) farm->stage=PD_STATE_WITHERED;
+        if (farm->stage!=old_stage || farm->season!=old_season) farm_changed(w);
+        return;
+    }
+    bool viable=isfinite(climate->temperature) && isfinite(climate->moisture) &&
         climate->temperature>=crop->temperature.min && climate->temperature<=crop->temperature.max &&
         climate->moisture>=crop->moisture.min && climate->moisture<=crop->moisture.max;
+    if (!perennial && climate->season==3 && farm->age>0) {
+        farm->age=-1;farm->stress_days=0;farm->stage=PD_STATE_PLANTED;
+        if (farm->stage!=old_stage || farm->season!=old_season) farm_changed(w);
+        return;
+    }
     if (farm->age<0) {
-        if (!viable || h->food<3) {
-            if (farm->season!=old_season) farm_changed(w,false);
+        if (!viable || h->food<3 || (!perennial && climate->season>=2)) {
+            if (farm->season!=old_season) farm_changed(w);
             return;
         }
-        h->food-=3;farm->age=0;farm->stage=PD_STATE_PLANTED;
-        farm_changed(w,false);return;
+        h->food-=3;farm->age=0;farm->stress_days=0;farm->stage=PD_STATE_PLANTED;
+        farm_changed(w);return;
     }
+    if (!viable) {
+        if (farm->stress_days<FARM_STRESS_LIMIT) farm->stress_days++;
+        if (farm->stress_days>=FARM_STRESS_LIMIT) {farm->age=-1;farm->stage=PD_STATE_WITHERED;}
+        if (farm->stage!=old_stage || farm->season!=old_season) farm_changed(w);
+        return;
+    }
+    farm->stress_days=0;
     bool harvest=false;
-    if (!viable) {farm->age=0;farm->stage=PD_STATE_WITHERED;}
-    else if (perennial) {
+    if (perennial) {
         farm->age++;
         farm->stage=farm->age<crop->continuous_days/4?PD_STATE_SEEDLING:
             farm->age<crop->continuous_days/2?PD_STATE_SUBADULT:
@@ -259,21 +461,44 @@ static void farm_day(MacroWorld *w,const TerritoryFaction *f,CivHousehold *h,Civ
             harvest=old_stage==PD_STATE_FRUITING && (int64_t)day-farm->last_harvest>=180;
         } else farm->stage=PD_STATE_PLANTED;
     }
-    if (harvest) {
-        int64_t scale=perennial?crop->continuous_days:360;
-        int food=(int)((int64_t)crop->annual_food*scale/360),wood=(int)((int64_t)crop->annual_wood*scale/360);
-        int fiber=(int)((int64_t)crop->annual_fiber*scale/360);
-        if (!qlcg_doll_life_offer_harvest(w,f,plot,day,food,wood,fiber)) {
-            add_resource(&h->food,food);add_resource(&h->wood,wood);add_resource(&h->fiber,fiber);
-        }
-        farm->age=h->food>=3?0:-1;if (farm->age==0) h->food-=3;
-        farm->last_harvest=day;farm->stage=PD_STATE_PLANTED;
-        if (h->harvests<1000000) h->harvests++;
-        w->civ_economy->revision++;
-    }
-    if (farm->stage!=old_stage || farm->season!=old_season) farm_changed(w,false);
+    if (harvest && can_harvest) reap_farm(w,f,h,farm,plot,day,crop,perennial,false);
+    if (farm->stage!=old_stage || farm->season!=old_season) farm_changed(w);
 }
 
+static void temple_observance(MacroWorld *w,TerritoryFaction *f,CivHousehold *h,double ms) {
+    int offset=qlcg_world_flat(w) || w->circumference<=0?0:qlcg_timezone_offset_min(f->wx,w->circumference);
+    double day=floor((ms+offset*60000.)/86400000.);
+    if (day< -1000000 || day>=1000000) return;
+    int jdn=QLCG_UNIX_EPOCH_JDN+(int)day;
+    if (f->temple_check_jdn==jdn) return;
+    QlcgDollCamp calendar={.culture=qlcg_culture_for_faction(w,f)};
+    bool feast=qlcg_doll_camp_day_kind(&calendar,ms,offset)==DOLL_DAY_FESTIVAL;
+    bool priest=f->occupations[DOLL_JOB_PRIEST]>0;
+    if (!feast || priest) f->temple_check_jdn=jdn;
+    if (!feast) {
+        if (!priest) return;
+        int year,month,date;
+        qlcg_jdn_to_gregorian(jdn,&year,&month,&date);
+        if (month!=1 || date!=1) return;
+    }
+    if (!valid_flag(w,f)) return;
+    if (!priest && h->population<capacity_for(w,f,h,true,NULL,daily_resources(w,f,(int)day).foragers)) return;
+    float ax,az;
+    bool altar=qlcg_lot_altar(w,f,&ax,&az);
+    int cx,cz;
+    if ((altar && priest) || !qlcg_lot_altar_site(w,f,&cx,&cz)) return;
+    if (!priest && !qlcg_doll_appoint_priest(w,f,ms)) return;
+    f->temple_check_jdn=jdn;
+    if (!altar) qlcg_lot_build_altar(w,f,cx,cz,qlcg_hash_u32(qlcg_hash_str(f->uid)^(uint32_t)jdn));
+}
+void qlcg_civ_temple_observances(MacroWorld *w,double unix_ms) {
+    if (!w->opt.artificial_enabled || !isfinite(unix_ms)) return;
+    for (int i=0;i<w->faction_count;i++) {
+        TerritoryFaction *f=w->factions+i;
+        CivHousehold *h=household(w,f);
+        if (h) temple_observance(w,f,h,unix_ms);
+    }
+}
 bool qlcg_civ_economy_update(MacroWorld *w,int previous_day,int current_day,bool simulate) {
     if (!w || current_day==INT_MIN || current_day>INT_MAX-2440588 || current_day<previous_day) return false;
     int baseline=previous_day==INT_MIN?current_day:previous_day;
@@ -285,8 +510,12 @@ bool qlcg_civ_economy_update(MacroWorld *w,int previous_day,int current_day,bool
             TerritoryFaction *tf=w->factions+f;CivHousehold *h=household(w,tf);
             if (!h || !tf->active || d<=h->last_day) continue;
             h->last_day=(int)d;
+            if (h->deficit.pending && h->deficit.kind==CIV_DEFICIT_RATION && h->deficit.day<d)
+                h->deficit.pending=false;
             bool flag_valid=valid_flag(w,tf),farm_owned[QLCG_CIV_FARMS]={false};
+            DailyResources rations=daily_resources(w,tf,(int)d);
             if (flag_valid) {
+                qlcg_lot_work_day(w,rations.crew);
                 h->work_days=h->work_days<1000000?h->work_days+1:h->work_days;
                 open_farm(w,tf,h,0,(int)d);
                 if (h->work_days>=6 && h->population>=3) open_farm(w,tf,h,1,(int)d);
@@ -296,28 +525,62 @@ bool qlcg_civ_economy_update(MacroWorld *w,int previous_day,int current_day,bool
                     h->cycle_days=food_cycle_for(h,perennial);
                     for (int p=0;p<QLCG_CIV_FARMS;p++) if (h->farms[p].active) {
                         CivFarm *farm=h->farms+p;
-                        farm->dry=farm_dry(w,tf,farm);
-                        farm->dry_sampled=true;
-                        farm->surface_revision=w->surface_revision;
-                        farm->delta_version=w->delta_version;
-                        farm_owned[p]=farm->dry && owned_chunk(w,tf,farm->cx,farm->cz);
-                        farm_day(w,tf,h,farm,p,(int)d,&climate,farm_owned[p],perennial);
+                        if (!farm_available(w,tf,farm)) continue;
+                        farm_owned[p]=farm_dry(w,tf,farm);
+                        farm_day(w,tf,h,farm,p,(int)d,&climate,farm_owned[p],perennial,
+                                 rations.farmers || !rations.blocked_farmers);
                     }
                 }
-                add_resource(&h->wood,(h->population+2)/3);
-                if (d%2==0) add_resource(&h->fiber,1);
-                add_resource(&h->food,1);
+                int supplies=rations.helpers?(rations.helpers+2)/3+(d%2==0):0;
+                add_resource(&h->materials,supplies+rations.materials);
+                add_resource(&h->food,rations.gathered);
+                add_resource(&h->energy,rations.energy);
             }
-            if (h->food>=h->population) {h->food-=h->population;h->starvation=0;}
+            int energy_need=rations.adults+building_demand(w,tf);
+            qlcg_civ_leader_logistics(w,tf,rations.food,energy_need);
+            add_resource(&h->energy,-energy_need);
+            if (rations.away) {
+                QlcgDollLifeCamp *camp=qlcg_doll_roster(w,f,w->life_minute*60000.);
+                if (camp) add_resource(&camp->caravan.food,-rations.away);
+            }
+            if (h->food>=rations.food) {h->food-=rations.food;h->starvation=0;}
             else {
+                int need=rations.food-h->food;
+                bool hold=qlcg_civ_request_deficit(w,tf,CIV_DEFICIT_RATION,need,0,0,(int)d);
                 h->food=0;h->starvation=h->starvation<1000000?h->starvation+1:h->starvation;
-                if (h->starvation%7==0 && h->population>1) h->population--;
+                if (!hold && h->starvation%7==0 && h->population>1) {
+                    const QlcgDollLifeCamp *camp=qlcg_doll_life_camp(w,tf);
+                    if (tf->additional_residents) {tf->additional_residents--;h->population--;}
+                    else for (int slot=QLCG_LIFE_RESIDENTS-1;slot>=0;slot--) {
+                        int role=slot%DOLL_SETTLEMENT_JOBS;
+                        if (camp) {
+                            const QlcgDollLifeResident *r=&camp->residents[slot];
+                            if (!(camp->active_slots&(1u<<slot)) || (camp->caravan.members&(1u<<slot)) ||
+                                r->controlled || r->gestation_minutes ||
+                                qlcg_doll_named(r)) continue;
+                            role=qlcg_doll_job(r->role);
+                        } else if (!tf->occupations[role] || (role==0 && tf->occupations[role]==1)) continue;
+                        if ((unsigned)role>=DOLL_SETTLEMENT_JOBS || !tf->occupations[role]) continue;
+                        tf->occupations[role]--;
+                        qlcg_doll_life_sync_population(w,f);
+                        h->population=qlcg_civ_npc_count(w,tf);
+                        break;
+                    }
+                }
             }
             h->growth_days=h->growth_days<30?h->growth_days+1:30;
-            if (h->harvests && h->growth_days>=30 && h->population<capacity_for(w,tf,h,flag_valid,farm_owned) &&
-                h->food>=food_reserve_for(h,h->population+1)+24 && h->wood>=6 && h->fiber>=4 && !h->starvation) {
-                h->food-=24;h->wood-=6;h->fiber-=4;h->population++;h->growth_days=0;
+            rations.food+=3;
+            if (!tf->rebuilding_host && h->harvests && h->growth_days>=30 &&
+                h->population+qlcg_doll_life_reclaim_count(w,tf)<QLCG_LIFE_RESIDENTS && h->population<capacity_for(w,tf,h,flag_valid,farm_owned,rations.foragers) &&
+                h->food>=food_reserve_for(h,rations)+24 && h->materials>=10 && !h->starvation) {
+                h->food-=24;h->materials-=10;h->growth_days=0;
+                int role=0;
+                for (int j=1;j<DOLL_SETTLEMENT_JOBS;j++) if (j!=DOLL_JOB_PRIEST && tf->occupations[j]<tf->occupations[role]) role=j;
+                tf->occupations[role]++;
+                h->population=qlcg_civ_npc_count(w,tf);
+                qlcg_doll_life_sync_population(w,f);
             }
+            temple_observance(w,tf,h,(double)d*86400000.);
             w->civ_economy->revision++;
         }
     }
@@ -328,25 +591,29 @@ bool qlcg_civ_economy_update(MacroWorld *w,int previous_day,int current_day,bool
     return true;
 }
 
-QlcgCivCost qlcg_civ_expand_cost(void) {return (QlcgCivCost){12,6,2,3};}
+QlcgCivCost qlcg_civ_expand_cost(void) {return (QlcgCivCost){12,8,2};}
 QlcgCivCost qlcg_civ_upgrade_cost(int level) {
-    level=level<1?1:level>5?5:level;
-    return (QlcgCivCost){30*level,20*level,10*level,3+(level+1)/2};
+    level=qlcg_clampi(level+1,1,QLCG_CIV_LEVEL_MAX);
+    return (QlcgCivCost){30*level,30*level,3+level/2};
+}
+static int growth_block(const TerritoryFaction *f,const CivHousehold *h,QlcgCivCost cost,int new_claims) {
+    if (!new_claims && f->level>=QLCG_CIV_LEVEL_MAX) return CIV_BLOCK_LEVEL_LIMIT;
+    if (new_claims>0 && new_claims>h->population*4+f->level*8-h->expanded) return CIV_BLOCK_LAND_LIMIT;
+    if (h->population<cost.population || h->starvation) return CIV_BLOCK_POPULATION;
+    return CIV_BLOCK_NONE;
 }
 static int cost_block_checked(const TerritoryFaction *f,const CivHousehold *h,bool flag_valid,
                               QlcgCivCost cost,bool expansion,int reserve) {
     if (!flag_valid || !h) return CIV_BLOCK_FLAG;
-    if (!expansion && f->level>=5) return CIV_BLOCK_LEVEL_LIMIT;
-    if (expansion && h->expanded>=h->population*4+f->level*8) return CIV_BLOCK_LAND_LIMIT;
-    if (h->population<cost.population || h->starvation) return CIV_BLOCK_POPULATION;
+    int reason=growth_block(f,h,cost,expansion?1:0);
+    if (reason!=CIV_BLOCK_NONE) return reason;
     if (h->food<cost.food+reserve) return CIV_BLOCK_FOOD;
-    if (h->wood<cost.wood) return CIV_BLOCK_WOOD;
-    if (h->fiber<cost.fiber) return CIV_BLOCK_FIBER;
+    if (h->materials<cost.materials) return CIV_BLOCK_MATERIALS;
     return CIV_BLOCK_NONE;
 }
 static int cost_block(const MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,bool expansion) {
     const CivHousehold *h=household(w,f);
-    return cost_block_checked(f,h,valid_flag(w,f),cost,expansion,h?food_reserve_for(h,h->population):0);
+    return cost_block_checked(f,h,valid_flag(w,f),cost,expansion,h?food_reserve_for(h,daily_resources(w,f,h->last_day)):0);
 }
 int qlcg_civ_economy_expand_block(const MacroWorld *w,const TerritoryFaction *f) {
     return cost_block(w,f,qlcg_civ_expand_cost(),true);
@@ -354,15 +621,55 @@ int qlcg_civ_economy_expand_block(const MacroWorld *w,const TerritoryFaction *f)
 int qlcg_civ_economy_upgrade_block(const MacroWorld *w,const TerritoryFaction *f) {
     return cost_block(w,f,qlcg_civ_upgrade_cost(f?f->level:1),false);
 }
-static bool pay(MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,bool expansion) {
+int qlcg_civ_pay_cost(MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,int new_claims,bool growth,
+                     bool use_warehouse,bool (*apply)(void *),void *context) {
     CivHousehold *h=household(w,f);
-    if (cost_block_checked(f,h,valid_flag(w,f),cost,expansion,h?food_reserve_for(h,h->population):0)!=CIV_BLOCK_NONE) return false;
-    h->food-=cost.food;h->wood-=cost.wood;h->fiber-=cost.fiber;
-    if (expansion) h->expanded++;
-    w->civ_economy->revision++;return true;
+    if (!valid_flag(w,f)) return CIV_BLOCK_FLAG;
+    if (!growth && !cost.materials) return !apply || apply(context)?CIV_BLOCK_NONE:CIV_BLOCK_FLAG;
+    if (!h) return CIV_BLOCK_FLAG;
+    if (growth) {
+        int reason=growth_block(f,h,cost,new_claims);
+        if (reason!=CIV_BLOCK_NONE) return reason;
+    }
+    int reserve=growth?qlcg_civ_food_reserve(w,f,h):0;
+    int missing_food=cost.food+reserve>h->food?cost.food+reserve-h->food:0;
+    int missing_mat=cost.materials>h->materials?cost.materials-h->materials:0;
+    if (missing_food || missing_mat) {
+        if (!use_warehouse || h->starvation || !qlcg_civ_player_is_leader(w,f) ||
+            !qlcg_civ_warehouse_convert_if(w,h,missing_food,missing_mat,apply,context))
+            return missing_food?CIV_BLOCK_FOOD:CIV_BLOCK_MATERIALS;
+    } else if (apply && !apply(context)) return CIV_BLOCK_FLAG;
+    h->food-=cost.food;h->materials-=cost.materials;h->expanded+=new_claims;
+    w->civ_economy->revision++;
+    return CIV_BLOCK_NONE;
 }
-bool qlcg_civ_economy_pay_expand(MacroWorld *w,const TerritoryFaction *f) {return pay(w,f,qlcg_civ_expand_cost(),true);}
-bool qlcg_civ_economy_pay_upgrade(MacroWorld *w,const TerritoryFaction *f) {return pay(w,f,qlcg_civ_upgrade_cost(f?f->level:1),false);}
+static int pay_growth(MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,int new_claims) {
+    return qlcg_civ_pay_cost(w,f,cost,new_claims,true,false,NULL,NULL);
+}
+bool qlcg_civ_economy_pay_expand(MacroWorld *w,const TerritoryFaction *f) {
+    return pay_growth(w,f,qlcg_civ_expand_cost(),1)==CIV_BLOCK_NONE;
+}
+bool qlcg_civ_economy_pay_upgrade(MacroWorld *w,const TerritoryFaction *f) {
+    return pay_growth(w,f,qlcg_civ_upgrade_cost(f?f->level:1),0)==CIV_BLOCK_NONE;
+}
+QlcgCivCost qlcg_civ_plan_cost(int work,int new_claims) {
+    QlcgCivCost cost=qlcg_civ_expand_cost();
+    int64_t materials=(int64_t)work+(int64_t)new_claims*cost.materials;
+    cost.materials=materials>INT_MAX?INT_MAX:(int)materials;
+    cost.food*=new_claims;
+    if (!new_claims) cost.population=0;
+    return cost;
+}
+int qlcg_civ_economy_commit_plan(MacroWorld *w,const TerritoryFaction *f,int work,int new_claims,
+                                 bool use_warehouse,bool (*apply)(void *),void *context) {
+    if (work<0 || new_claims<0 || new_claims>QLCG_MAX_CHUNK_CLAIMS) return CIV_BLOCK_FLAG;
+    QlcgCivCost cost=qlcg_civ_plan_cost(work,new_claims);
+    if (!use_warehouse && valid_flag(w,f) && qlcg_civ_materials(w,f)<cost.materials) return CIV_BLOCK_MATERIALS;
+    return qlcg_civ_pay_cost(w,f,cost,new_claims,new_claims>0,use_warehouse,apply,context);
+}
+int qlcg_civ_economy_pay_plan(MacroWorld *w,const TerritoryFaction *f,int work,int new_claims) {
+    return qlcg_civ_economy_commit_plan(w,f,work,new_claims,false,NULL,NULL);
+}
 int qlcg_civ_expansion_budget_used(const MacroWorld *w,const TerritoryFaction *f) {
     const CivHousehold *h=household(w,f);
     return h?h->expanded:0;
@@ -372,21 +679,35 @@ void qlcg_civ_restore_expansion_budget(MacroWorld *w,const TerritoryFaction *f,i
     if(h) h->expanded=used;
 }
 int qlcg_civ_npc_count(const MacroWorld *w,const TerritoryFaction *f) {
-    const CivHousehold *h=household(w,f);
-    return (h?h->population:QLCG_CIV_INITIAL_POPULATION)-(f->is_player?1:0);
+    (void)w;
+    int count=f && f->active?f->additional_residents:0;
+    if (f && f->active) for (int job=0;job<DOLL_SETTLEMENT_JOBS;job++) count+=f->occupations[job];
+    return count;
+}
+
+void qlcg_civ_population_changed(MacroWorld *w,const TerritoryFaction *f) {
+    CivHousehold *h=household(w,f);
+    if (h) { h->population=qlcg_civ_npc_count(w,f); w->civ_economy->revision++; }
 }
 
 float qlcg_civ_economy_labor_scale(const MacroWorld *w,const TerritoryFaction *f) {
     const CivHousehold *h=household(w,f);
-    return h?(h->starvation?0.f:fminf(2,(float)h->population/3)):1;
+    if (!h) return 1;
+    if (h->starvation) return 0;
+    DailyResources r=daily_resources(w,f,h->last_day);
+    return fminf(2,(float)(h->population-r.blocked)/3);
+}
+bool qlcg_civ_economy_has_household(const MacroWorld *w,const TerritoryFaction *f) {
+    return household(w,f)!=NULL;
 }
 bool qlcg_civ_economy_snapshot(const MacroWorld *w,const TerritoryFaction *f,QlcgCivEconomySnapshot *out) {
-    const CivHousehold *h=household(w,f);if (!h || !out) return false;
-    bool flag_valid=valid_flag(w,f);int reserve=food_reserve_for(h,h->population);
-    *out=(QlcgCivEconomySnapshot){h->population,capacity_for(w,f,h,flag_valid,NULL),h->food,h->wood,h->fiber,farms_count(h),
-        h->expanded,h->population*4+f->level*8,qlcg_claims_count(w,f->id),f->level,h->starvation,
+    CivHousehold *h=household(w,f);if (!h || !out) return false;
+    DailyResources rations=daily_resources(w,f,h->last_day);
+    bool flag_valid=valid_flag(w,f);int reserve=food_reserve_for(h,rations);
+    *out=(QlcgCivEconomySnapshot){h->population,capacity_for(w,f,h,flag_valid,NULL,rations.foragers),h->food,h->materials,h->energy,farms_count(h),
+        h->expanded,h->population*4+f->level*8,qlcg_district_chunks(w,f->id),f->level,h->starvation,
         cost_block_checked(f,h,flag_valid,qlcg_civ_expand_cost(),true,reserve),
-        cost_block_checked(f,h,flag_valid,qlcg_civ_upgrade_cost(f->level),false,reserve),reserve,w->civ_economy->revision};
+        cost_block_checked(f,h,flag_valid,qlcg_civ_upgrade_cost(f->level),false,reserve),reserve,rations.food,rations.foragers,rations.adults,building_demand(w,f),rations.carpenters,rations.masons,rations.builders,w->civ_economy->revision,f->placeholder_population+(uint64_t)h->population};
     return true;
 }
 static const MacroWorld *owner_at(const MacroWorld *w,int cx,int cz,int *local_cx,int *local_cz,int *cell) {
@@ -397,7 +718,7 @@ static const MacroWorld *owner_at(const MacroWorld *w,int cx,int cz,int *local_c
     *local_cx=(int)floor(lx/CHUNK_SIZE);*local_cz=(int)floor(lz/CHUNK_SIZE);
     *cell=qlcg_world_cell_at_wxz(owner,(float)lx,(float)lz);return owner;
 }
-bool qlcg_civ_territory_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out) {
+static bool territory_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out,bool jurisdiction) {
     if (!out) return false;
     memset(out,0,sizeof(*out));
     int lx,lz,cell;const MacroWorld *v=owner_at(w,cx,cz,&lx,&lz,&cell);
@@ -405,16 +726,27 @@ bool qlcg_civ_territory_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *o
     const QlcgChunkClaim *chunk=qlcg_claims_at(v,lx,lz);
     int id=-1,type=0;
     if(chunk) {id=chunk->faction;type=chunk->type;}
+    else if(jurisdiction && v->jurisdiction) {
+        id=v->districts?qlcg_district_owner(v,lx,lz):
+            v->water[cell]!=1 && v->water[cell]!=2?v->jurisdiction[cell]:-1;
+        type=QLCG_TERRITORY_CHUNK;
+    }
     else if(!v->chunk_claims&&v->claim_faction) {id=v->claim_faction[cell];type=v->claim_type?v->claim_type[cell]:0;}
     if (id<0 || id>=v->faction_count) return false;
     const TerritoryFaction *f=v->factions+id;if (!f->active) return false;
     *out=(QlcgCivTerritory){v,f,lx,lz,cell,type};return true;
 }
+bool qlcg_civ_territory_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out) {
+    return territory_at(w,cx,cz,out,w && w->opt.initial_civ_limit==QLCG_CIV_CONTINUOUS);
+}
+bool qlcg_civ_jurisdiction_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out) {
+    return territory_at(w,cx,cz,out,true);
+}
 bool qlcg_civ_economy_at(const MacroWorld *w,int cx,int cz,const MacroWorld **owner,
                        const TerritoryFaction **f,QlcgCivEconomySnapshot *out) {
     if (owner) *owner=NULL;if (f) *f=NULL;
     QlcgCivTerritory territory;
-    if (!qlcg_civ_territory_at(w,cx,cz,&territory) || !qlcg_civ_economy_snapshot(territory.owner,territory.faction,out)) return false;
+    if (!qlcg_civ_jurisdiction_at(w,cx,cz,&territory) || !qlcg_civ_economy_snapshot(territory.owner,territory.faction,out)) return false;
     if (owner) *owner=territory.owner;if (f) *f=territory.faction;return true;
 }
 static bool farm_plot(const TerritoryFaction *f,const CivFarm *farm,int slot,float yaw,float c,float s,QlcgFarmPlot *out) {
@@ -470,28 +802,64 @@ bool qlcg_civ_territory_farm(const QlcgCivTerritory *territory,QlcgFarmPlot *out
 }
 bool qlcg_civ_farm_at(const MacroWorld *w,int cx,int cz,QlcgFarmPlot *out) {
     QlcgCivTerritory territory;
-    return out && w && w->opt.artificial_enabled && qlcg_civ_territory_at(w,cx,cz,&territory) &&
-        qlcg_civ_territory_farm(&territory,out);
+    if (!out || !w || !w->opt.artificial_enabled) return false;
+    if (qlcg_civ_territory_at(w,cx,cz,&territory)) return qlcg_civ_territory_farm(&territory,out);
+    territory=(QlcgCivTerritory){.cx=cx,.cz=cz};
+    return qlcg_lot_farm(qlcg_lot_at(w,cx,cz),&territory,out);
+}
+bool qlcg_civ_reap_at(MacroWorld *world,float wx,float wz,bool commit) {
+    int cx=(int)floorf(wx/CHUNK_SIZE),cz=(int)floorf(wz/CHUNK_SIZE);
+    QlcgCivTerritory t;
+    QlcgFarmPlot plot;
+    QlcgFarmSurface surface;
+    if (!world || !world->opt.artificial_enabled || !qlcg_civ_territory_at(world,cx,cz,&t) ||
+        !qlcg_civ_territory_farm(&t,&plot) || !qlcg_farm_surface_plot(&surface,&plot) ||
+        !qlcg_farm_surface_inside(&surface,wx-(cx+.5f)*CHUNK_SIZE,wz-(cz+.5f)*CHUNK_SIZE,0)) return false;
+    MacroWorld *owner=(MacroWorld *)t.owner;
+    CivHousehold *h=household(owner,t.faction);
+    if (!h || !valid_flag(owner,t.faction)) return false;
+    const QlcgLot *lot=qlcg_lot_local(owner,t.cx,t.cz);
+    if (lot) {
+        if (!plot_dry(owner,t.cx,t.cz,plot.yaw,qlcg_farmland_type_find(plot.farm_type_id)) ||
+            !qlcg_lot_reap(owner,&t,lot,&plot,commit)) return false;
+        if (commit && world!=owner) qlcg_civ_economy_invalidate_farms(world,false);
+        return true;
+    }
+    CivFarm *farm=&h->farms[plot.plot];
+    const QlcgCropType *crop=farm_crop(farm);
+    if (!crop || farm->stage!=PD_STATE_FRUITING || farm->last_harvest>=h->last_day ||
+        !farm_dry(owner,t.faction,farm)) return false;
+    if (commit) {
+        reap_farm(owner,t.faction,h,farm,plot.plot,h->last_day,crop,crop_cycle_for(owner,t.faction)==90,true);
+        farm_changed(owner);
+        if (world!=owner) qlcg_civ_economy_invalidate_farms(world,false);
+    }
+    return true;
 }
 int qlcg_civ_farm_chunk_type(const MacroWorld *w,int cx,int cz) {
     QlcgCivTerritory territory;
-    if (!w || !w->opt.artificial_enabled || !qlcg_civ_territory_at(w,cx,cz,&territory)) return 0;
-    const QlcgLot *lot=qlcg_lot_local(territory.owner,territory.cx,territory.cz);
-    if(lot) return lot->type>=9010?lot->type:0;
-    return farm_type_at_territory(&territory);
+    if (!w || !w->opt.artificial_enabled) return 0;
+    bool owned=qlcg_civ_territory_at(w,cx,cz,&territory);
+    const QlcgLot *lot=owned?qlcg_lot_local(territory.owner,territory.cx,territory.cz):qlcg_lot_at(w,cx,cz);
+    if (lot) return lot->type>=QLCG_CHUNK_FARM_FIRST && lot->type<=QLCG_CHUNK_FARM_LAST?lot->type:0;
+    return owned?farm_type_at_territory(&territory):0;
 }
 int qlcg_civ_chunk_type(const MacroWorld *w,int cx,int cz,int natural_type,int farm_type) {
     if (!w || !w->opt.artificial_enabled) return natural_type;
-    if (farm_type>=QLCG_CHUNK_FARM_FIRST && farm_type<=QLCG_CHUNK_FARM_LAST) return farm_type;
     QlcgCivTerritory territory;
-    if (!qlcg_civ_territory_at(w,cx,cz,&territory) || !territory.owner->opt.artificial_enabled) return natural_type;
+    bool owned=qlcg_civ_territory_at(w,cx,cz,&territory) && territory.owner->opt.artificial_enabled;
+    if (owned && territory.type==QLCG_FLAG_CHUNK) return LOT_FLAG;
+    if (farm_type>=QLCG_CHUNK_FARM_FIRST && farm_type<=QLCG_CHUNK_FARM_LAST) return farm_type;
+    if (!owned) {
+        const QlcgLot *remnant=qlcg_lot_at(w,cx,cz);
+        return remnant?remnant->type:natural_type;
+    }
     const QlcgLot *lot=qlcg_lot_local(territory.owner,territory.cx,territory.cz);
-    if(lot) return lot->type==LOT_LAND && territory.type==2?9001:lot->type;
+    if (lot) return lot->type;
     if (farm_type<0) {
         int type=farm_type_at_territory(&territory);if (type) return type;
     }
-    int claim=territory.type;
-    return claim==2?9001:claim==1?9000:natural_type;
+    return territory.type==QLCG_TERRITORY_CHUNK ? LOT_LAND : natural_type;
 }
 uint32_t qlcg_civ_farms_revision(const MacroWorld *w) {return w && w->civ_economy?w->civ_economy->farm_revision:0;}
 const char *qlcg_civ_economy_block_name(int block) {
@@ -499,8 +867,7 @@ const char *qlcg_civ_economy_block_name(int block) {
         [CIV_BLOCK_NONE] = "civ.block.ready",
         [CIV_BLOCK_FLAG] = "civ.block.noFlag",
         [CIV_BLOCK_FOOD] = "civ.block.food",
-        [CIV_BLOCK_WOOD] = "civ.block.wood",
-        [CIV_BLOCK_FIBER] = "civ.block.fiber",
+        [CIV_BLOCK_MATERIALS] = "civ.block.materials",
         [CIV_BLOCK_POPULATION] = "civ.block.population",
         [CIV_BLOCK_LAND_LIMIT] = "civ.block.expansion",
         [CIV_BLOCK_LEVEL_LIMIT] = "civ.block.maximum",
@@ -511,12 +878,25 @@ const char *qlcg_civ_economy_block_name(int block) {
 static void fields_household(QlCodec *io,CivHousehold *h,uint32_t version) {
     qlcg_io_bytes(io,h->uid,17);
     h->initialized=qlcg_io_i32(io,h->initialized);h->population=qlcg_io_i32(io,h->population);
-    h->food=qlcg_io_i32(io,h->food);h->wood=qlcg_io_i32(io,h->wood);h->fiber=qlcg_io_i32(io,h->fiber);
+    h->food=qlcg_io_i32(io,h->food);
+    h->materials=qlcg_io_i32(io,h->materials);
+    h->energy=qlcg_io_i32(io,h->energy);
+    if (io->reading && version<4) {
+        if (h->materials<0 || h->materials>QLCG_CIV_RESOURCE_MAX || h->energy<0 || h->energy>QLCG_CIV_RESOURCE_MAX) io->ok=false;
+        add_resource(&h->materials,h->energy);h->energy=0;
+    }
     h->last_day=qlcg_io_i32(io,h->last_day);h->starvation=qlcg_io_i32(io,h->starvation);
     h->growth_days=qlcg_io_i32(io,h->growth_days);h->work_days=qlcg_io_i32(io,h->work_days);h->expanded=qlcg_io_i32(io,h->expanded);
     h->harvests=qlcg_io_i32(io,h->harvests);
     h->cycle_days=qlcg_io_i32(io,h->cycle_days);
-    for (int p=0;p<QLCG_CIV_FARMS;p++) {
+    int slots=2;
+    if (version>=7) {
+        h->start_pending=qlcg_io_bool(io,h->start_pending);
+        if (!io->reading) for (int p=2;p<QLCG_CIV_FARMS;p++) if (h->farms[p].active) slots=p+1;
+        slots=(int)qlcg_io_uint(io,slots,1);
+        if (slots>QLCG_CIV_FARMS) {io->ok=false;return;}
+    }
+    for (int p=0;p<slots;p++) {
         CivFarm *farm=h->farms+p;
         farm->active=qlcg_io_i32(io,farm->active);farm->cx=qlcg_io_i32(io,farm->cx);farm->cz=qlcg_io_i32(io,farm->cz);
         farm->age=qlcg_io_i32(io,farm->age);farm->last_harvest=qlcg_io_i32(io,farm->last_harvest);
@@ -529,19 +909,148 @@ static void fields_household(QlCodec *io,CivHousehold *h,uint32_t version) {
         } else {
             qlcg_io_string(io,farm->farm_type_id,QLCG_CIV_TYPE_ID);
             qlcg_io_string(io,farm->crop_id,QLCG_CIV_TYPE_ID);
+            if (version>=3) farm->stress_days=qlcg_io_i32(io,farm->stress_days);
         }
     }
 }
-static bool type_id_valid(const char *id) {
+bool qlcg_civ_type_id_valid(const char *id) {
     size_t length=0;
     for (;length<QLCG_CIV_TYPE_ID && id[length];length++)
         if ((unsigned char)id[length]<33 || (unsigned char)id[length]>126) return false;
     return length>0 && length<QLCG_CIV_TYPE_ID;
 }
+static bool type_id_valid(const char *id) {return qlcg_civ_type_id_valid(id);}
+const QlcgCivStockEntry *qlcg_civ_stock(const MacroWorld *w,const TerritoryFaction *f,size_t *count) {
+    const CivHousehold *h=household(w,f);
+    if (count) *count=h?h->stock_count:0;
+    return h?h->stock:NULL;
+}
+static int stock_position(const CivHousehold *h,QlcgCivStockKind kind,const char *id) {
+    int lo=0,hi=h->stock_count;
+    while (lo<hi) {
+        int mid=lo+(hi-lo)/2;
+        const QlcgCivStockEntry *entry=h->stock+mid;
+        if (entry->kind<kind || (entry->kind==kind && strcmp(entry->id,id)<0)) lo=mid+1;
+        else hi=mid;
+    }
+    return lo;
+}
+static int stock_limit(QlcgCivStockKind kind,const char *id) {
+    return kind==CIV_RARE_ITEM && qlcg_civ_ore_item_id(id)?QLCG_WAREHOUSE_STACK_MAX:QLCG_CIV_RESOURCE_MAX;
+}
+
+bool qlcg_civ_stock_change_raw(CivHousehold *h,QlcgCivStockKind kind,const char *id,int delta) {
+    if (!h || (unsigned)kind>CIV_RARE_ITEM || !id || !type_id_valid(id)) return false;
+    int at=stock_position(h,kind,id);
+    bool exists=at<h->stock_count && h->stock[at].kind==kind && !strcmp(h->stock[at].id,id);
+    int64_t amount=(int64_t)(exists?h->stock[at].amount:0)+delta;
+    if (amount<0 || amount>stock_limit(kind,id)) return false;
+    if (!delta) return true;
+    if (!exists) {
+        if (h->stock_count==UINT16_MAX) return false;
+        QlcgCivStockEntry *entries=realloc(h->stock,(h->stock_count+1)*sizeof(*entries));
+        if (!entries) return false;
+        h->stock=entries;
+        memmove(entries+at+1,entries+at,(h->stock_count-at)*sizeof(*entries));
+        entries[at].kind=kind;strcpy(entries[at].id,id);
+        h->stock_count++;
+    }
+    if (amount) h->stock[at].amount=(int)amount;
+    else {
+        h->stock_count--;
+        memmove(h->stock+at,h->stock+at+1,(h->stock_count-at)*sizeof(*h->stock));
+    }
+    return true;
+}
+bool qlcg_civ_stock_change(MacroWorld *w,const TerritoryFaction *f,QlcgCivStockKind kind,const char *id,int delta) {
+    CivHousehold *h=household(w,f);
+    bool ok=kind==CIV_RARE_ITEM && qlcg_civ_ore_item_id(id)?
+        qlcg_civ_warehouse_change_ore(h,id,delta):qlcg_civ_stock_change_raw(h,kind,id,delta);
+    if (ok && delta) w->civ_economy->revision++;
+    return ok;
+}
+static bool projected_stock(const QlcgCivStockEntry *entry) {
+    return entry->kind==CIV_RARE_ITEM && qlcg_civ_ore_item_id(entry->id);
+}
+
+static void stock_fields(QlCodec *io,CivHousehold *h,uint32_t version) {
+    uint16_t count=h->stock_count;
+    if (!io->reading && version>=6) {
+        for (int i=0;i<h->stock_count;i++) if (projected_stock(h->stock+i)) count--;
+    }
+    count=(uint16_t)qlcg_io_uint(io,count,2);
+    if (io->reading) {
+        const size_t entry_bytes=1+2+sizeof(h->stock->id)+4;
+        if (!io->ok || count>(io->limit-io->bytes)/entry_bytes ||
+            (count && !(h->stock=calloc(count,sizeof(*h->stock))))) {io->ok=false;return;}
+        h->stock_count=count;
+    }
+    const QlcgCivStockEntry *previous=NULL;
+    for (int i=0;io->ok && i<h->stock_count;i++) {
+        QlcgCivStockEntry *entry=h->stock+i;
+        if (!io->reading && version>=6 && projected_stock(entry)) continue;
+        entry->kind=(QlcgCivStockKind)qlcg_io_uint(io,entry->kind,1);
+        qlcg_io_string(io,entry->id,sizeof(entry->id));
+        entry->amount=qlcg_io_i32(io,entry->amount);
+        if ((unsigned)entry->kind>CIV_RARE_ITEM || !type_id_valid(entry->id) || entry->amount<=0 ||
+            entry->amount>stock_limit(entry->kind,entry->id) || (version>=6 && projected_stock(entry)) ||
+            (previous && (previous->kind>entry->kind ||
+            (previous->kind==entry->kind && strcmp(previous->id,entry->id)>=0)))) io->ok=false;
+        previous=entry;
+    }
+}
+int qlcg_civ_materials(const MacroWorld *w,const TerritoryFaction *f) {
+    const CivHousehold *h=household(w,f);
+    return h?h->materials:0;
+}
+static bool change_balance(MacroWorld *w,int *stock,int delta) {
+    int64_t amount=(int64_t)*stock+delta;
+    if (amount<0 || amount>QLCG_CIV_RESOURCE_MAX) return false;
+    *stock=(int)amount;
+    if (delta) w->civ_economy->revision++;
+    return true;
+}
+bool qlcg_civ_materials_change(MacroWorld *w,const TerritoryFaction *f,int delta) {
+    CivHousehold *h=household(w,f);
+    return h && change_balance(w,&h->materials,delta);
+}
+bool qlcg_civ_energy_change(MacroWorld *w,const TerritoryFaction *f,int delta) {
+    CivHousehold *h=household(w,f);
+    return h && change_balance(w,&h->energy,delta);
+}
+bool qlcg_civ_food_transfer(MacroWorld *w,const TerritoryFaction *f,int *carried,int amount) {
+    CivHousehold *h=household(w,f);
+    if (!h || !carried) return false;
+    int64_t stock=(int64_t)h->food-amount,cargo=(int64_t)*carried+amount;
+    if (stock<0 || stock>QLCG_CIV_RESOURCE_MAX || cargo<0 || cargo>QLCG_CIV_RESOURCE_MAX) return false;
+    h->food=(int)stock;*carried=(int)cargo;
+    if (amount) w->civ_economy->revision++;
+    return true;
+}
+bool qlcg_civ_submit(MacroWorld *w,const TerritoryFaction *f,Inventory *inv,InventoryPosition position) {
+    CivHousehold *h=household(w,f);
+    if (!h || !inv || !valid_flag(w,f) || !f->is_player) return false;
+    const InventoryItemInfo *item=inventory_item_info(inventory_at(inv,&position));
+    Inventory next=*inv;
+    if (!item || (!item->food && !item->materials && !item->energy && !item->stock_id) ||
+        !inventory_discard(&next,position)) return false;
+    if (item->stock_id) {
+        if (!qlcg_civ_stock_change(w,f,CIV_RARE_ITEM,item->stock_id,1)) return false;
+    } else if (item->energy) {
+        if (!qlcg_civ_energy_change(w,f,item->energy)) return false;
+    } else {
+        if (h->food>QLCG_CIV_RESOURCE_MAX-item->food || h->materials>QLCG_CIV_RESOURCE_MAX-item->materials)
+            return false;
+        h->food+=item->food;h->materials+=item->materials;
+        w->civ_economy->revision++;
+    }
+    *inv=next;
+    return true;
+}
 static bool valid_household(const CivHousehold *h,uint32_t version) {
-    if (h->uid[16] || h->initialized!=1 || h->population<1 || h->population>QLCG_CIV_POP_MAX ||
-        h->food<0 || h->food>QLCG_CIV_RESOURCE_MAX || h->wood<0 || h->wood>QLCG_CIV_RESOURCE_MAX ||
-        h->fiber<0 || h->fiber>QLCG_CIV_RESOURCE_MAX || h->starvation<0 || h->starvation>1000000 ||
+    if (h->uid[16] || h->initialized!=1 || h->population<0 || h->population>(version>=7?QLCG_TOWN_RESIDENTS:QLCG_CIV_POP_MAX) ||
+        h->food<0 || h->food>QLCG_CIV_RESOURCE_MAX || h->materials<0 || h->materials>QLCG_CIV_RESOURCE_MAX ||
+        h->energy<0 || h->energy>QLCG_CIV_RESOURCE_MAX || h->starvation<0 || h->starvation>1000000 ||
         h->last_day==INT_MIN || h->last_day>INT_MAX-2440588 ||
         h->growth_days<0 || h->growth_days>30 || h->work_days<0 || h->work_days>1000000 || h->expanded<0 || h->expanded>1000000 ||
         h->harvests<0 || h->harvests>1000000 || h->cycle_days<1 || h->cycle_days>3650 ||
@@ -550,56 +1059,195 @@ static bool valid_household(const CivHousehold *h,uint32_t version) {
         const CivFarm *farm=h->farms+p;
         if (farm->active<0 || farm->active>1 || farm->age<(version==1?0:-1) || farm->age>(version==1?90:3650) ||
             farm->stage<0 || farm->stage>PD_STATE_WITHERED || farm->season<0 || farm->season>3 ||
-            (farm->age<0 && farm->stage!=PD_STATE_PLANTED) ||
+            farm->stress_days<0 || farm->stress_days>FARM_STRESS_LIMIT ||
+            (farm->age<0 && farm->stage!=PD_STATE_PLANTED && !(version>=3 && farm->stage==PD_STATE_WITHERED)) ||
             (farm->active && (farm->last_harvest>h->last_day || !type_id_valid(farm->farm_type_id) || !type_id_valid(farm->crop_id)))) return false;
     }
     return true;
 }
-bool qlcg_civ_economy_write(FILE *file,const MacroWorld *w) {
-    uint32_t count=0;for (int f=0;w && f<w->faction_count && f<MAX_FACTIONS;f++) if (household(w,w->factions+f)) count++;
-    QlCodec measure=qlcg_codec(NULL,false,QLCG_FILE_LIMIT);qlcg_io_uint(&measure,count,4);
-    for (int f=0;w && f<w->faction_count && f<MAX_FACTIONS;f++) {
-        CivHousehold *h=household(w,w->factions+f);if (!h) continue;
-        CivHousehold copy=*h;qlcg_io_uint(&measure,f,4);fields_household(&measure,&copy,2);
-    }
-    size_t size=(size_t)measure.bytes;uint8_t *buf=malloc(size?size:1);if (!buf) return false;
-    QlCodec io=qlcg_codec_mem(buf,false,size);qlcg_io_uint(&io,count,4);
-    for (int f=0;w && f<w->faction_count && f<MAX_FACTIONS;f++) {
-        CivHousehold *h=household(w,w->factions+f);if (!h) continue;
-        CivHousehold copy=*h;qlcg_io_uint(&io,f,4);fields_household(&io,&copy,2);
-    }
-    bool ok=io.ok && qlcg_section_write_buf(file,"ECON",2,buf,size);free(buf);return ok;
+static void compact_warehouse_entry(QlCodec *io,QlcgWarehouseEntry *e,const QlcgWarehouseEntry *prev) {
+    enum { WH_WEAR=1, WH_PLAYER=2, WH_ALL_PLAYER=4, WH_FLAGS=8 };
+    bool same=prev && !strcmp(prev->id,e->id);
+    unsigned size=(unsigned)qlcg_io_uint(io,same?0:strlen(e->id),1);
+    if (size>=sizeof(e->id) || (!size && !prev)) {io->ok=false;return;}
+    if (size) {
+        qlcg_io_bytes(io,e->id,size);
+        if (io->reading && memchr(e->id,'\0',size)) io->ok=false;
+    } else if (io->reading) memcpy(e->id,prev->id,sizeof(e->id));
+
+    unsigned flags=(e->wear?WH_WEAR:0)|(e->flags?WH_FLAGS:0)|
+        (e->player_count==e->count?WH_ALL_PLAYER:e->player_count?WH_PLAYER:0);
+    flags=(unsigned)qlcg_io_uint(io,flags,1);
+    if (flags>15 || (flags&(WH_PLAYER|WH_ALL_PLAYER))==(WH_PLAYER|WH_ALL_PLAYER)) {io->ok=false;return;}
+    e->count=(uint32_t)qlcg_io_uint(io,e->count,4);
+    if (flags&WH_WEAR) e->wear=(uint16_t)qlcg_io_uint(io,e->wear,2);
+    if (flags&WH_FLAGS) e->flags=(uint16_t)qlcg_io_uint(io,e->flags,2);
+    if (flags&WH_PLAYER) e->player_count=(uint32_t)qlcg_io_uint(io,e->player_count,4);
+    if (flags&WH_ALL_PLAYER) e->player_count=e->count;
 }
-bool qlcg_civ_economy_read_mem_ver(const void *data,size_t size,MacroWorld *w,uint32_t version) {
-    if (version<1 || version>2) return false;
-    QlCodec io=qlcg_codec_mem((void *)data,true,size);uint32_t count=(uint32_t)qlcg_io_uint(&io,0,4);
+
+static void warehouse_fields(QlCodec *io,CivHousehold *h,uint32_t version) {
+    uint32_t count=(uint32_t)qlcg_io_uint(io,h->warehouse_count,4);
+    if (io->reading) {
+        const size_t entry_min=version>=6?6:2+sizeof(h->warehouse->id)+4+4+2+2;
+        if (!io->ok || count>(io->limit-io->bytes)/entry_min) {io->ok=false;return;}
+    }
+    const QlcgWarehouseEntry *prev=NULL;
+    for (uint32_t i=0;io->ok && i<count;i++) {
+        QlcgWarehouseEntry e=io->reading?(QlcgWarehouseEntry){0}:h->warehouse[i];
+        if (version>=6) compact_warehouse_entry(io,&e,prev);
+        else {
+            qlcg_io_string(io,e.id,sizeof(e.id));
+            e.count=(uint32_t)qlcg_io_uint(io,e.count,4);
+            e.player_count=(uint32_t)qlcg_io_uint(io,e.player_count,4);
+            e.wear=(uint16_t)qlcg_io_uint(io,e.wear,2);
+            e.flags=(uint16_t)qlcg_io_uint(io,e.flags,2);
+        }
+        if (!type_id_valid(e.id) || !e.count || e.count>QLCG_WAREHOUSE_STACK_MAX || e.player_count>e.count) io->ok=false;
+        if (io->ok && prev) {
+            int cmp=strcmp(prev->id,e.id);
+            if (cmp>0 || (!cmp && prev->wear>=e.wear)) io->ok=false;
+        }
+        if (io->ok) {
+            const InventoryItemInfo *info=inventory_item_info(inventory_item_find(e.id));
+            if (info && e.wear>inventory_wear_limit(info)) io->ok=false;
+        }
+        if (io->ok && io->reading) {
+            if (!qlcg_civ_warehouse_reserve(h,i+1)) {io->ok=false;return;}
+            h->warehouse[i]=e;
+            h->warehouse_count++;
+        }
+        if (io->ok) prev=h->warehouse+i;
+    }
+}
+
+static uint32_t camp_save_mask(const MacroWorld *w,const TerritoryFaction *f,const QlcgDollLifeCamp *camp) {
+    if (camp && w->districts && f->level) return camp->active_slots;
+    uint32_t mask=0;
+    for (int j=0;camp && j<QLCG_LIFE_RESIDENTS;j++) {
+        if ((camp->active_slots&(1u<<j)) &&
+            qlcg_doll_life_resident_retained(w,f,&camp->residents[j])) mask|=1u<<j;
+    }
+    return mask;
+}
+
+bool qlcg_civ_economy_write_retained(FILE *file,const MacroWorld *w,uint32_t *retained) {
+    unsigned count=0;
+    int ids[MAX_FACTIONS];
+    uint32_t masks[MAX_FACTIONS]={0},fold[MAX_FACTIONS]={0};
+    uint32_t version=4;
+    for (int i=0;w && i<w->faction_count && i<MAX_FACTIONS;i++) {
+        const TerritoryFaction *f=w->factions+i;
+        const CivHousehold *h=household(w,f);
+        const QlcgDollLifeCamp *camp=qlcg_doll_life_camp(w,f);
+        masks[i]=camp_save_mask(w,f,camp);
+        for (int j=0;camp && j<QLCG_LIFE_RESIDENTS;j++) {
+            uint32_t bit=1u<<j;
+            if (!(camp->active_slots&~masks[i]&bit) || !inventory_has_items(&camp->residents[j].inventory)) continue;
+            if (h) fold[i]|=bit;
+            else masks[i]|=bit;
+        }
+        if (!h) continue;
+        ids[count++]=i;
+        if (w->districts || h->warehouse_count || fold[i] || h->population>QLCG_CORE_RESIDENTS) version=QLCG_CIV_ECON_SAVE_VERSION;
+    }
+    long begin=qlcg_section_begin_ver(file,"ECON",version);
+    if (begin<0) return false;
+    QlCodec io=qlcg_codec(file,false,QLCG_FILE_LIMIT);
+    qlcg_io_uint(&io,count,4);
+    for (unsigned k=0;k<count && io.ok;k++) {
+        int id=ids[k];
+        const TerritoryFaction *f=w->factions+id;
+        const CivHousehold *src=household(w,f);
+        CivHousehold copy=*src;
+        if (fold[id]) {
+            copy.warehouse=NULL;copy.warehouse_count=copy.warehouse_capacity=0;
+            if (qlcg_civ_warehouse_reserve(&copy,src->warehouse_count)) {
+                if (src->warehouse_count) memcpy(copy.warehouse,src->warehouse,src->warehouse_count*sizeof(*src->warehouse));
+                copy.warehouse_count=src->warehouse_count;
+                const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(w,id);
+                for (int j=0;j<QLCG_LIFE_RESIDENTS;j++) if (fold[id]&(1u<<j)) {
+                    if (!qlcg_civ_warehouse_fold_inventory(&copy,&camp->residents[j].inventory)) {
+                        if (retained) masks[id]|=1u<<j;
+                        else io.ok=false;
+                    }
+                }
+            } else if (retained) {
+                masks[id]|=fold[id];
+                copy=*src;
+            } else io.ok=false;
+        }
+        qlcg_io_uint(&io,id,4);fields_household(&io,&copy,version);stock_fields(&io,&copy,version);
+        if (version>=5) warehouse_fields(&io,&copy,version);
+        if (copy.warehouse!=src->warehouse) free(copy.warehouse);
+    }
+    if (retained) memcpy(retained,masks,sizeof(masks));
+    return io.ok && qlcg_section_finish(file,begin);
+}
+
+bool qlcg_civ_economy_write(FILE *file,const MacroWorld *w) {
+    return qlcg_civ_economy_write_retained(file,w,NULL);
+}
+
+static bool economy_read(QlCodec io,MacroWorld *w,uint32_t version) {
+    if (version<1 || version>QLCG_CIV_ECON_SAVE_VERSION) return false;
+    uint32_t count=(uint32_t)qlcg_io_uint(&io,0,4);
     if (!io.ok || count>MAX_FACTIONS) return false;
     struct CivEconomy *made=calloc(1,sizeof(*made));if (!made) return false;
-    int previous=-1;
+    int previous=-1,recovered_day=INT_MIN;
     for (uint32_t n=0;n<count && io.ok;n++) {
         uint32_t id=(uint32_t)qlcg_io_uint(&io,0,4);
         if (id>=MAX_FACTIONS || (int)id<=previous) {io.ok=false;break;}
-        previous=(int)id;CivHousehold *h=&made->factions[id];fields_household(&io,h,version);
+        previous=(int)id;CivHousehold *h=&made->factions[id];
+        h->deficit.declined_day=INT_MIN;
+        fields_household(&io,h,version);
+        if (version>=4 && io.ok) stock_fields(&io,h,version);
+        if (version>=5 && io.ok) warehouse_fields(&io,h,version);
+        if (io.ok && version>=4) io.ok=qlcg_civ_warehouse_migrate_ore(h,version==4);
         if (!valid_household(h,version) || (w && (id>=(uint32_t)w->faction_count || memcmp(h->uid,w->factions[id].uid,17) ||
-            h->last_day>w->last_civ_day))) io.ok=false;
+            (!h->start_pending && w->last_civ_day!=INT_MIN && h->last_day>w->last_civ_day)))) io.ok=false;
         if (io.ok && w) {
-            const TerritoryFaction *f=w->factions+id;float yaw=qlcg_settlement_yaw(f);
-            int c=(int)lroundf(cosf(yaw)),s=(int)lroundf(sinf(yaw));
+            if (!h->start_pending && h->last_day>recovered_day) recovered_day=h->last_day;
+            int width=w->equator_chunks>0?w->equator_chunks:(int)lroundf(w->circumference/CHUNK_SIZE);
             for (int p=0;p<QLCG_CIV_FARMS;p++) if (h->farms[p].active) {
-                int dx=p?0:1,dz=p?1:0;
-                if ((int64_t)h->farms[p].cx!=(int64_t)f->cx+dx*c-dz*s ||
-                    (int64_t)h->farms[p].cz!=(int64_t)f->cz+dx*s+dz*c) io.ok=false;
+                int cx=h->farms[p].cx,cz=h->farms[p].cz;
+                if (fabs((double)cx)>width/2.+1. || !qlcg_claims_canonical(w,&cx,cz)) io.ok=false;
             }
         }
     }
-    bool ok=io.ok && io.bytes==size;
+    bool ok=io.ok && io.bytes==io.limit;
     if (ok && w) {
         made->farm_revision=qlcg_civ_farms_revision(w)+1;made->revision=w->civ_economy?w->civ_economy->revision+1:1;
-        qlcg_civ_economy_free(w);w->civ_economy=made;made=NULL;farm_appearance_changed(w);
-        if (w->last_civ_day!=INT_MIN) prepare(w,w->last_civ_day);
+        qlcg_civ_economy_free(w);w->civ_economy=made;made=NULL;
+        for (int i=0;i<w->faction_count;i++) {
+            TerritoryFaction *f=w->factions+i;
+            const CivHousehold *h=household(w,f);
+            if (!h || !h->population || f->leader_id || qlcg_civ_npc_count(w,f)) continue;
+            for (int j=0;j<h->population;j++) f->occupations[j%3]++;
+            f->leader_id=qlcg_doll_resident_id(f,0);
+        }
+        if (w->last_civ_day==INT_MIN) w->last_civ_day=recovered_day;
+        if (version<7 && w->last_civ_day!=INT_MIN) prepare(w,w->last_civ_day);
     }
+    if (made) for (int i=0;i<MAX_FACTIONS;i++) {free(made->factions[i].stock);free(made->factions[i].warehouse);}
     free(made);return ok;
 }
+bool qlcg_civ_economy_read(FILE *file,long limit,MacroWorld *w,uint32_t max_version) {
+    long end;
+    uint32_t version;
+    if (!qlcg_section_open_ver(file,"ECON",limit,max_version,&version,&end)) return false;
+    QlCodec io=qlcg_codec(file,true,(uint64_t)(end-ftell(file)));
+    return economy_read(io,w,version) && ftell(file)==end;
+}
+
+bool qlcg_civ_economy_read_mem_ver(const void *data,size_t size,MacroWorld *w,uint32_t version) {
+    if (!data || size>QLCG_FILE_LIMIT) return false;
+    return economy_read(qlcg_codec_mem((void *)data,true,size),w,version);
+}
+
 bool qlcg_civ_economy_read_mem(const void *data,size_t size,MacroWorld *w) {
-    return qlcg_civ_economy_read_mem_ver(data,size,w,2);
+    for (uint32_t version=QLCG_CIV_ECON_SAVE_VERSION;version>=1;version--) {
+        if (qlcg_civ_economy_read_mem_ver(data,size,w,version)) return true;
+    }
+    return false;
 }

@@ -27,7 +27,7 @@ static bool initialized,graphics,resumed,focused,save_requested;
 static int mouse_pointer=-1;
 static float pinch,scroll_remainder;
 static UiTouchGesture gesture;
-static bool pan_canvas,horizontal_drag;
+static bool pan_canvas,horizontal_drag,inventory_pointer;
 static double last_ms;
 
 void app_apply_hidpi_scale(void) { app_sync_layout_axes(); }
@@ -55,9 +55,10 @@ static void clear_input(void) {
     g_app.ui.mouse_down=g_app.ui.right_down=g_app.ui.touch_active=false;
     g_app.ui.mouse_pressed=false;
     game_inventory_pointer_cancel();
+    game_build_pointer_cancel();
     g_app.atlas.dragging=false;mouse_pointer=-1;pinch=scroll_remainder=0;
     g_app.river_craft.drawing=false;
-    memset(&gesture,0,sizeof(gesture));pan_canvas=horizontal_drag=false;
+    memset(&gesture,0,sizeof(gesture));pan_canvas=horizontal_drag=inventory_pointer=false;
     g_app.ui.mouse_clicked=g_app.ui.mouse_dblclicked=false;
     g_app.ui.touch_double_tap=g_app.ui.touch_drag_horizontal=false;
 }
@@ -192,14 +193,14 @@ static void motion(const GameActivityMotionEvent *event) {
             int previous_x=ui->mouse_x,previous_y=ui->mouse_y;
             bool previous_toast=ui->toast_blocked;
             ui->mouse_x=(int)x;ui->mouse_y=(int)y;
-            ui->toast_blocked=ui_toast_over_ui(ui,&g_app.toasts);
+            ui->toast_blocked=app_toast_over_ui(ui);
             bool taken=!game_scene_over_ui(ui) && ui_touch_down(&g_app.touch,ui,id,x,y);
             if(taken || mouse_pointer>=0) {
                 ui->mouse_x=previous_x;ui->mouse_y=previous_y;
                 ui->toast_blocked=previous_toast;
             } else {
                 mouse_pointer=id;ui->mouse_down=true;ui->mouse_pressed=true;ui->mouse_clicked=false;
-                game_inventory_pointer_down(ui);
+                inventory_pointer=game_inventory_pointer_down(ui) || game_build_pointer_down(ui);
                 ui_gesture_down(&gesture,x,y,qlcg_time_ms());
                 horizontal_drag=false;ui->touch_drag_horizontal=false;scroll_remainder=0;
                 pan_canvas=g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_ATLAS &&
@@ -218,7 +219,8 @@ static void motion(const GameActivityMotionEvent *event) {
                     if(pan_canvas) {
                         g_app.atlas.dragging=true;
                         qlcg_atlas_drag(&g_app.atlas,g_app.world,x,y,dx,dy);
-                    } else if(!game_build_open() && (g_app.screen!=SCREEN_IN_GAME || game_scene_over_ui(ui) ||
+                    } else if(id!=g_app.touch.look_pointer && (!game_build_open() || (game_build_stores_open() && !game_build_warehouse_dragging())) &&
+                              (g_app.screen!=SCREEN_IN_GAME || game_scene_over_ui(ui) ||
                               (g_app.view_mode==VIEW_MODE_ATLAS && game_atlas_over_ui(ui)))) {
                         if(!was_dragged)horizontal_drag=fabsf(x-gesture.start_x)>fabsf(y-gesture.start_y)*1.2f;
                         ui->touch_drag_horizontal=horizontal_drag;
@@ -235,10 +237,11 @@ static void motion(const GameActivityMotionEvent *event) {
             ui_touch_up(&g_app.touch,ui,id);
             if(id==mouse_pointer) {
                 ui->mouse_x=(int)x;ui->mouse_y=(int)y;
-                ui->mouse_clicked=ui_gesture_up(&gesture,x,y,qlcg_time_ms(),density);
+                bool clicked=ui_gesture_up(&gesture,x,y,qlcg_time_ms(),density);
+                ui->mouse_clicked=clicked && (!inventory_pointer || g_app.inventory_ui.open || game_build_stores_open());
                 ui->touch_double_tap=ui->mouse_clicked && gesture.double_tap;
                 ui->mouse_down=ui->touch_drag_horizontal=false;ui->mouse_pressed=false;
-                app_river_craft_pointer(false,false);g_app.atlas.dragging=false;mouse_pointer=-1;pan_canvas=false;
+                app_river_craft_pointer(false,false);g_app.atlas.dragging=false;mouse_pointer=-1;pan_canvas=inventory_pointer=false;
             }
         }
     }

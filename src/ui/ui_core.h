@@ -12,6 +12,8 @@
 #define UI_ATLAS_H      2048
 #define UI_MAX_VERTS    65536
 #define UI_CACHE_SLOTS  512
+#define UI_GLYPH_WIDTH_SLOTS 512
+#define UI_TEXT_BYTES 4000
 #define UI_PETAL_COUNT  24
 
 typedef enum {
@@ -48,11 +50,17 @@ typedef struct {
     int      face;
     int      px;
     bool     bold;
-    char     text[256];
+    char     *text;
     int      ax, ay, aw, ah;
     float    u0, v0, u1, v1;
     uint32_t last_frame;
 } UiTextSlot;
+
+typedef struct {
+    uint32_t bytes;
+    int face,px,width;
+    bool bold;
+} UiGlyphWidth;
 
 /* 茶席飘落花瓣粒子，对齐 base */
 typedef struct {
@@ -135,6 +143,7 @@ typedef struct UiContext {
     bool       input_blocked;    /* 当前绘制层禁用输入 */
     bool       select_input;     /* 下拉自身输入作用域 */
     bool       toast_blocked;    /* 通知占用当前指针 */
+    bool       menu_outline;
     double     last_click_ms;       /* 双击判定用：上次左键时间与位置 */
     int        last_click_x, last_click_y;
 
@@ -146,8 +155,6 @@ typedef struct UiContext {
     GLuint     prog;
     GLuint     vao, vbo;
     GLuint     atlas_tex;
-    GLuint     inventory_tex;
-    bool       inventory_tex_tried;
     GLuint     cur_sprite_tex;  /* 本批 sprite 所用纹理，0 表示尚无 */
 
     /* 背景磨砂：降采样后可分离高斯两趟 */
@@ -164,6 +171,7 @@ typedef struct UiContext {
 
     int        shelf_x, shelf_y, shelf_row_h;
     UiTextSlot slots[UI_CACHE_SLOTS];
+    UiGlyphWidth glyph_widths[UI_GLYPH_WIDTH_SLOTS];
 
     /* 茶杯图标在字形图集中的 UV */
     bool       has_teacup;
@@ -190,7 +198,8 @@ typedef struct UiContext {
     float      system_edges[4],safe_edges[4],device_density;
     float      safe_x_px;       /* 每帧换算出的像素值 */
     float      safe_y_px;
-    bool       reduce_motion;   /* 关闭过渡与水波 */
+    bool       reduce_motion;   /* 简化界面过渡效果 */
+    bool       click_indicator;
     bool       suppress_button_ripple;
     int        capture_action;  /* >=0 表示正在等待按键绑定 */
 
@@ -363,6 +372,7 @@ float ui_ease_spring(float t);
 UiMotion *ui_motion(UiContext *ui, uint32_t id);
 void ui_motion_update(UiContext *ui, UiMotion *m, bool hovered, bool pressed, bool toggled);
 UiMotion *ui_motion_step(UiContext *ui, uint32_t id, bool hovered, bool pressed, bool toggled);
+void ui_set_click_indicator(UiContext *ui, bool enabled);
 void ui_ripple_push(UiContext *ui, float x, float y, float radius);
 void ui_ripple_draw(UiContext *ui, uint32_t color);
 void ui_page_enter(UiContext *ui);

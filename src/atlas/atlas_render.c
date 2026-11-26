@@ -1,4 +1,6 @@
 #include "systems/world/world_lot.h"
+#include "systems/world/world_polity.h"
+#include "systems/world/world_town.h"
 /* 舆图按存档顺序合成图层 */
 #include "atlas_view.h"
 #include "../systems/world/astronomy.h"
@@ -7,6 +9,7 @@
 #include "atlas_vegetation.h"
 #include "../systems/world/world_infinite.h"
 #include "../systems/world/world_claims.h"
+#include "../systems/world/world_civ_economy.h"
 #include "../systems/world/climate_zone.h"
 #include "../ui/ui_widgets.h"
 #include "../ui/ui_sprite.h"
@@ -50,16 +53,16 @@ static bool proj_point(const AtlasRenderer *ar, const MacroWorld *w, double wx, 
     return true;
 }
 
-typedef struct {float x,y,w,h;} ClaimViewport;
 
 static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
-                        ClaimViewport view,float opacity,int filter) {
+                        AtlasViewport view,float opacity,int filter) {
     size_t worlds=w->planes?w->planes->count:1;
     float scale=calc_zoom_scale(ar,w,view.w);
     float wrap=ar->planet_view!=PLANET_VIEW_GLOBE&&!qlcg_world_flat(w)?w->circumference*scale:0;
     float margin=CHUNK_SIZE*scale;
     if(ar->planet_view==PLANET_VIEW_GLOBE)
         margin=CHUNK_SIZE*qlcg_atlas_globe_radius(ar,view.w,view.h)*6.2831853f/w->circumference;
+    if (!filter && margin<1.5f*ui->met.size) return;
     float vertical=ar->planet_view==PLANET_VIEW_MERCATOR?margin*53:margin;
     static const int corners[4][2]={{0,0},{1,0},{1,1},{0,1}};
     for(size_t tile=0;tile<worlds;tile++) {
@@ -72,8 +75,7 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
         const QlcgChunkClaim *claims=qlcg_claims_list(source,&count);
         for(size_t i=0;i<count;i++) {
             const QlcgChunkClaim *claim=claims+i;
-            const QlcgLot *lot=qlcg_lot_local(source,claim->cx,claim->cz);
-            if((!filter&&!claim->edges&&!lot)||(filter==FILTER_FLAG&&claim->type!=QLCG_FLAG_CHUNK)||
+            if((filter==FILTER_FLAG&&claim->type!=QLCG_FLAG_CHUNK)||
                claim->faction>=source->faction_count) continue;
             const TerritoryFaction *f=source->factions+claim->faction;
             if(!f->active) continue;
@@ -84,6 +86,11 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
                center_y<view.y-vertical-2||center_y>view.y+view.h+vertical+2) continue;
             if(w->opt.play_mode==PLAY_MODE_SURVIVAL&&
                !qlcg_world_chunk_explored(w,(int)floor(wx/CHUNK_SIZE+.5),(int)floor(wz/CHUNK_SIZE+.5))) continue;
+            const QlcgLot *lot=filter?NULL:qlcg_lot_local(source,claim->cx,claim->cz);
+            int cell=qlcg_world_cell_at_wxz(source,(claim->cx+.5f)*CHUNK_SIZE,(claim->cz+.5f)*CHUNK_SIZE);
+            int base=qlcg_district_base_owner(source,cell,claim->cx,claim->cz);
+            bool exception=base!=claim->faction;
+            if (!filter && !claim->edges && !lot && !exception) continue;
             float px[4],py[4];bool vis[4];int visible=0;
             float left=INFINITY,right=-INFINITY,top=INFINITY,bottom=-INFINITY;
             for(int k=0;k<4;k++) {
@@ -95,20 +102,29 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
                 top=fminf(top,py[k]);bottom=fmaxf(bottom,py[k]);visible++;
             }
             if(!visible||right<view.x-2||left>view.x+view.w+2||bottom<view.y-2||top>view.y+view.h+2) continue;
-            uint32_t color=ui_rgb_hex(f->main_color,(uint8_t)(255*opacity));
+            int depth=ar->display.border_depth-1;
+            const TerritoryFaction *owner=filter?f:qlcg_polity_at_depth(source,f,depth);
+            uint32_t main_color=owner->main_color;
+            uint32_t color=ui_rgb_hex(main_color,(uint8_t)(255*opacity));
             if(!filter && lot && visible==4 && lot->type!=LOT_LAND) {
                 const ChunkTypeDef *def=qlcg_get_chunk_type(lot->type);
                 if(def) ui_draw_poly(ui,px,py,4,ui_rgb_hex(def->map_color>>8,116));
             }
-            if(filter&&visible==4) ui_draw_poly(ui,px,py,4,ui_rgb_hex(f->main_color,120));
+            if(visible==4 && (filter==FILTER_FLAG || (exception && !source->districts))) {
+                const TerritoryFaction *fill=qlcg_polity_at_depth(source,f,ar->polity_depth);
+                ui_draw_poly(ui,px,py,4,ui_rgb_hex(fill->main_color,(uint8_t)(120*opacity)));
+            }
+            if (filter!=FILTER_FLAG && source->districts && ar->uploaded_border_depth==ar->display.border_depth) continue;
             float width=fmaxf(1.4f,1.6f*ui->met.size);
             for(int edge=0;edge<4;edge++) {
                 int next=(edge+1)%4;
                 if((filter!=FILTER_FLAG&&!(claim->edges&(1<<edge)))||!vis[edge]||!vis[next]) continue;
-                const QlcgChunkClaim *neighbor=qlcg_claims_at(source,claim->cx+qlcg_claim_directions[edge][0],
-                                                                      claim->cz+qlcg_claim_directions[edge][1]);
+                int nx=claim->cx+qlcg_claim_directions[edge][0],nz=claim->cz+qlcg_claim_directions[edge][1];
+                int neighbor=qlcg_district_owner(source,nx,nz);
+                if (filter!=FILTER_FLAG && neighbor==claim->faction) continue;
                 float shift_x=0,shift_y=0;
-                if(neighbor&&neighbor->faction!=claim->faction) {
+                if ((unsigned)neighbor<(unsigned)source->faction_count) {
+                    if (!filter && qlcg_polity_at_depth(source,source->factions+neighbor,depth)==owner) continue;
                     float dx=px[next]-px[edge],dy=py[next]-py[edge],length=hypotf(dx,dy);
                     if(length>0) {
                         float nx=-dy/length,ny=dx/length;
@@ -145,65 +161,105 @@ static void draw_map_pass(const AtlasRenderer *ar, int id, float opacity, const 
     glActiveTexture(GL_TEXTURE0);
 }
 
-static void draw_vector_layer(const AtlasRenderer *ar, const MacroWorld *w, UiContext *ui,
+enum { CHUNK_LABEL_CACHE=2048 };
+
+typedef struct {
+    const MacroWorld *world,*owner;
+    int cx,cz;
+    uint32_t delta,surface,territory,owner_delta,owner_surface,owner_territory,farms,draw;
+    bool artificial;
+    const ChunkTypeDef *type;
+} ChunkLabel;
+
+struct AtlasChunkCache {
+    uint32_t draw;
+    ChunkLabel items[CHUNK_LABEL_CACHE];
+};
+
+void qlcg_atlas_chunk_labels_release(AtlasRenderer *ar) {
+    free(ar->chunk_labels);
+    ar->chunk_labels=NULL;
+}
+
+static void draw_chunk_label(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                             const AtlasLayerSetting *layer,AtlasViewport vp,float font,int cx,int cz) {
+    double wx=(cx+.5)*CHUNK_SIZE,wz=(cz+.5)*CHUNK_SIZE,lx,lz;
+    float px,py;
+    if (!qlcg_atlas_world_to_screen_vis(ar,w,wx,wz,vp.x,vp.y,vp.w,vp.h,&px,&py) ||
+        px<vp.x || px>vp.x+vp.w || py<vp.y || py>vp.y+vp.h || !qlcg_world_chunk_explored(w,cx,cz)) return;
+    const MacroWorld *owner=qlcg_infinite_resolve(w,wx,wz,&lx,&lz);
+    if (!owner) return;
+    unsigned hash=qlcg_hash_u32((uint32_t)cx*73856093u^(uint32_t)cz*19349663u);
+    struct AtlasChunkCache *cache=ar->chunk_labels;
+    ChunkLabel *entry=&cache->items[hash%CHUNK_LABEL_CACHE];
+    bool same=entry->world==w && entry->owner==owner && entry->cx==cx && entry->cz==cz;
+    if (same && entry->draw==cache->draw) return;
+    uint32_t farms=qlcg_civ_farms_revision(owner);
+    if (!same || entry->farms!=farms || entry->delta!=w->delta_version || entry->surface!=w->surface_revision ||
+        entry->territory!=w->territory_revision || entry->owner_delta!=owner->delta_version ||
+        entry->owner_surface!=owner->surface_revision || entry->owner_territory!=owner->territory_revision ||
+        entry->artificial!=w->opt.artificial_enabled) {
+        ChunkInspectInfo info;
+        qlcg_world_inspect_chunk(w,cx,cz,&info);
+        *entry=(ChunkLabel){w,owner,cx,cz,w->delta_version,w->surface_revision,w->territory_revision,
+            owner->delta_version,owner->surface_revision,owner->territory_revision,farms,0,w->opt.artificial_enabled,info.type_def};
+    }
+    entry->draw=cache->draw;
+    if (!entry->type) return;
+    uint8_t alpha=(uint8_t)(layer->opacity*235.0f);
+    ui_draw_text_px_center(ui,UI_FACE_MONO,font,true,px+1,py+1,entry->type->code,ui_rgba(24,27,25,alpha));
+    ui_draw_text_px_center(ui,UI_FACE_MONO,font,true,px,py,entry->type->code,ui_rgba(248,244,232,alpha));
+}
+
+static void draw_chunk_labels(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                              const AtlasLayerSetting *layer,AtlasViewport vp) {
+    if (!ar->chunk_labels) ar->chunk_labels=calloc(1,sizeof(*ar->chunk_labels));
+    if (!ar->chunk_labels) return;
+    if (++ar->chunk_labels->draw==0) {
+        memset(ar->chunk_labels,0,sizeof(*ar->chunk_labels));
+        ar->chunk_labels->draw=1;
+    }
+    float scale=fmaxf(1,ui->met.scale);
+    int nx=(int)fmaxf(1,floorf(vp.w/(72*scale))),nz=(int)fmaxf(1,floorf(vp.h/(56*scale)));
+    if (ar->planet_view==PLANET_VIEW_GLOBE) {
+        for (int z=0;z<nz;z++) for (int x=0;x<nx;x++) {
+            double wx,wz;
+            if (qlcg_atlas_screen_to_world_d(ar,w,vp.x+(x+.5f)*vp.w/nx,
+                vp.y+(z+.5f)*vp.h/nz,vp.x,vp.y,vp.w,vp.h,&wx,&wz))
+                draw_chunk_label(ar,w,ui,layer,vp,10*scale,(int)floor(wx/CHUNK_SIZE),(int)floor(wz/CHUNK_SIZE));
+        }
+        return;
+    }
+    double bounds[4];
+    qlcg_atlas_planar_bounds(ar,w,vp.w,vp.h,bounds);
+    int x0=(int)floor(bounds[0]/CHUNK_SIZE),x1=(int)floor(bounds[2]/CHUNK_SIZE);
+    int z0=(int)floor(bounds[1]/CHUNK_SIZE),z1=(int)floor(bounds[3]/CHUNK_SIZE);
+    int sx=(int)fmax(1,ceil((x1-x0+1)/(double)nx)),sz=(int)fmax(1,ceil((z1-z0+1)/(double)nz));
+    x0=(int)ceil(x0/(double)sx)*sx;
+    z0=(int)ceil(z0/(double)sz)*sz;
+    for (int z=z0;z<=z1;z+=sz) for (int x=x0;x<=x1;x+=sx) {
+        int cx=x;
+        if (!qlcg_world_flat(w) && w->equator_chunks>0) {
+            int width=w->equator_chunks;
+            cx=(x+width/2)%width;
+            if (cx<0) cx+=width;
+            cx-=width/2;
+        }
+        draw_chunk_label(ar,w,ui,layer,vp,10*scale,cx,z);
+    }
+}
+
+static void draw_vector_layer(AtlasRenderer *ar, const MacroWorld *w, UiContext *ui,
                               const AtlasLayerSetting *layer,
                               float vp_x, float vp_y, float vp_w, float vp_h) {
         /* 文明图层 */
         if (layer->id == LAYER_CIVILIZATION && w->opt.artificial_enabled) {
-            draw_claims(ar,w,ui,(ClaimViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity,0);
-            const SpriteDef *flag = ui_sprite_by_name("flag-pin");
-            uint8_t alpha = (uint8_t)(layer->opacity * 235.0f);
-            for (int f = 0; f < w->faction_count; f++) {
-                const TerritoryFaction *fc = &w->factions[f];
-                if (!fc->active || !qlcg_world_chunk_explored(w, fc->cx, fc->cz)) continue;
-                float sx, sy;
-                if (!proj_point(ar, w, fc->wx, fc->wz, vp_x, vp_y, vp_w, vp_h, &sx, &sy)) continue;
-                float size = (fc->is_player ? 40.0f : 32.0f) * ui->met.size;
-                float x = sx - size * 0.42f, y = sy - size * 0.87f;
-                if (x + size < vp_x || x > vp_x + vp_w || y + size < vp_y || y > vp_y + vp_h) continue;
-
-                uint32_t main_color = ui_rgb_hex(fc->main_color, 255);
-                uint32_t trim_color = ui_rgb_hex(fc->trim_color, 255);
-                float saved_alpha = ui->global_alpha;
-                ui->global_alpha *= layer->opacity;
-                ui_sprite_icon4(ui, flag, x, y, size, trim_color, main_color, trim_color);
-                float hut=6.0f*ui->met.size,hx=sx+size*.38f,hy=sy-hut;
-                ui_draw_rect(ui,hx-hut*.6f,hy,hut*1.2f,hut,trim_color);
-                ui_draw_line(ui,hx-hut,hy,hx,hy-hut,2.0f*ui->met.size,main_color);
-                ui_draw_line(ui,hx,hy-hut,hx+hut,hy,2.0f*ui->met.size,main_color);
-                ui->global_alpha = saved_alpha;
-                if (ar->zoom >= 4.0f) {
-                    char flab[64];
-                    snprintf(flab, sizeof(flab), "%s", qlcg_faction_display_name(fc));
-                    ui_draw_text_center(ui, FONT_SMALL, sx, y - 16.0f * ui->met.size, flab, ui_rgba(255, 248, 230, alpha));
-                }
-            }
+            draw_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity,0);
+            qlcg_atlas_draw_polities(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity);
         }
 
-        /* 区块图层 */
-        if (layer->id == LAYER_CHUNKS && ar->zoom >= 10.5f) {
-            float scale=fmaxf(1,ui->met.scale);
-            int nx=(int)fmaxf(1,floorf(vp_w/(72.0f*scale)));
-            int ny=(int)fmaxf(1,floorf(vp_h/(56.0f*scale)));
-            for (int z=0;z<ny;z++) for (int x=0;x<nx;x++) {
-                float px=vp_x+(x+.5f)*vp_w/nx;
-                float py=vp_y+(z+.5f)*vp_h/ny;
-                float wx,wz;
-                if (!qlcg_atlas_screen_to_world(ar,w,px,py,vp_x,vp_y,vp_w,vp_h,&wx,&wz)) continue;
-                int cx=(int)floorf(wx/QLCG_CHUNK_SIZE_M);
-                int cz=(int)floorf(wz/QLCG_CHUNK_SIZE_M);
-                if (!qlcg_world_chunk_explored(w, cx, cz)) continue;
-                if (!proj_point(ar,w,(cx+.5f)*QLCG_CHUNK_SIZE_M,(cz+.5f)*QLCG_CHUNK_SIZE_M,
-                    vp_x,vp_y,vp_w,vp_h,&px,&py)) continue;
-                ChunkInspectInfo ci;
-                qlcg_world_inspect_chunk(w,cx,cz,&ci);
-                uint8_t alpha=(uint8_t)(layer->opacity*235.0f);
-                const char *code=ci.type_def->code;
-                float font=10*scale;
-                ui_draw_text_px_center(ui,UI_FACE_MONO,font,true,px+1,py+1,code,ui_rgba(24,27,25,alpha));
-                ui_draw_text_px_center(ui,UI_FACE_MONO,font,true,px,py,code,ui_rgba(248,244,232,alpha));
-            }
-        }
+        if (layer->id==LAYER_CHUNKS && ar->zoom>=10.5f)
+            draw_chunk_labels(ar,w,ui,layer,(AtlasViewport){vp_x,vp_y,vp_w,vp_h});
 
 }
 
@@ -271,8 +327,6 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
                                  (w->spawn_cz + 0.5) * QLCG_CHUNK_SIZE_M, true);
     }
 
-    qlcg_atlas_sync_world(ar,w);
-    if (ar->world_upload_pending) return;
     if(qlcg_atlas_layer_opacity(&ar->display,LAYER_VEGETATION)<=0) qlcg_atlas_vegetation_release(ar);
 
     /* 全览档随视口比例换算：世界宽或高铺满 88% */
@@ -291,6 +345,10 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
                 ar->zoom=ar->target_zoom=ar->overview_zoom;
         }
     }
+    ar->polity_depth=qlcg_clampi((int)floorf((ar->zoom-ar->overview_zoom)/1.65f),0,
+                                w->opt.polity_depth_max>0?w->opt.polity_depth_max-1:0);
+    qlcg_atlas_sync_world(ar,w);
+    if (ar->world_upload_pending) return;
     ar->last_vp_x = vp_x + ui->global_dx;
     ar->last_vp_y = vp_y + ui->global_dy;
     ar->last_vp_w = vp_w;
@@ -388,6 +446,7 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
         float cstep = qlcg_atlas_contour_step(level, w->columns, ar->display.contour_density);
         glUniform1f(qlcg_gl_uniform(ar->prog, "uContourStep"), cstep);
     }
+    glUniform1f(qlcg_gl_uniform(ar->prog,"uDistrictSide"),(float)w->opt.chunks_per_cell);
     glUniform1i(qlcg_gl_uniform(ar->prog, "uQuickFilter"), (int)ar->quick_filter);
     glActiveTexture(GL_TEXTURE0 + 4);
     glBindTexture(GL_TEXTURE_2D, tile_view.meta);
@@ -397,6 +456,8 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
     glBindTexture(GL_TEXTURE_2D, ar->rain_tex);
     glActiveTexture(GL_TEXTURE0 + 8);
     glBindTexture(GL_TEXTURE_2D, ar->zone_tex);
+    glActiveTexture(GL_TEXTURE0+9);
+    glBindTexture(GL_TEXTURE_2D,ar->border_tex);
     glUniform1i(qlcg_gl_uniform(ar->prog, "uDetailLevel"), tile_view.level);
     glUniform1f(qlcg_gl_uniform(ar->prog, "uRiverMix"), tile_view.river_mix);
     glUniform1f(qlcg_gl_uniform(ar->prog, "uTileSamples"), (float)ATLAS_TILE_SAMPLE_PX);
@@ -419,6 +480,7 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
         for (int i = LAYER_ID_COUNT - 1; i >= 0; i--) {
             const AtlasLayerSetting *layer = &ar->display.layers[i];
             if (!layer->on || layer->opacity <= 0.0f) continue;
+            if (layer->id == LAYER_CAVES || layer->id == LAYER_MINES) continue;
             if (layer->id == LAYER_RAIN && !ar->rain_tex) continue;
             if (layer->id == LAYER_VEGETATION) {
                 qlcg_atlas_draw_vegetation(ar,w,clk,ui,layer->opacity,vp_x,vp_y,vp_w,vp_h);
@@ -432,6 +494,10 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
                     textures_dirty=true;
                 }
             } else if (layer->id == LAYER_CIVILIZATION || layer->id == LAYER_CHUNKS) {
+                if (layer->id==LAYER_CIVILIZATION && w->jurisdiction) {
+                    flush_map_ui(ui,&textures_dirty);
+                    draw_map_pass(ar,ar->uploaded_border_depth==ar->display.border_depth?-5:-4,layer->opacity,&tile_view,&textures_dirty);
+                }
                 draw_vector_layer(ar, w, ui, layer, vp_x, vp_y, vp_w, vp_h);
                 textures_dirty=true;
             } else {
@@ -440,7 +506,11 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
             }
         }
         if (w->chunk_claims&&w->opt.artificial_enabled&&(ar->quick_filter==FILTER_FLAG||ar->quick_filter==FILTER_CLAIMED)) {
-            draw_claims(ar,w,ui,(ClaimViewport){vp_x,vp_y,vp_w,vp_h},1,ar->quick_filter);
+            if (ar->quick_filter==FILTER_CLAIMED && w->jurisdiction) {
+                flush_map_ui(ui,&textures_dirty);
+                draw_map_pass(ar,ar->uploaded_border_depth==ar->display.border_depth?-6:-4,1,&tile_view,&textures_dirty);
+            }
+            draw_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},1,ar->quick_filter);
             textures_dirty=true;
         } else if (ar->quick_filter != FILTER_NONE) {
             flush_map_ui(ui,&textures_dirty);
@@ -529,6 +599,9 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
         }
         ui->global_alpha = alpha;
     }
+    ui_clip_push(ui,vp_x,vp_y,vp_w,vp_h);
+    qlcg_atlas_draw_caves(ar,w,ui,vp_x,vp_y,vp_w,vp_h);
+    ui_clip_pop(ui);
     flush_map_ui(ui,&textures_dirty);
     ar->last_render_ms = qlcg_time_ms() - t0;
 }

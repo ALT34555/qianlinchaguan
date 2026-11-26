@@ -1,6 +1,15 @@
 /* 顶部提示与聊天日志 */
 #include "app/app_state.h"
+#include "core/i18n.h"
 #include "ui/ui_scroll.h"
+
+enum { TUTORIAL_ATTEMPTS = 8 };
+static const double tutorial_window_ms = 10000.0;
+static struct {
+    const char *key;
+    double times[TUTORIAL_ATTEMPTS];
+    unsigned count;
+} tutorial;
 
 /* 推送通知；不带类型时按信息处理 */
 void app_push_toast(const char *msg) {
@@ -10,6 +19,32 @@ void app_push_toast(const char *msg) {
 /* 带语义类型的通知推送 */
 void app_push_toast_k(int kind, const char *title, const char *msg) {
     ui_toast_push(&g_app.toasts, kind, title, msg, 3.6f);
+}
+
+void app_tutorial_error(const char *key, double now_ms) {
+    if (!g_app.settings.gameplay_hints) {
+        tutorial.count = 0;
+        return;
+    }
+    if (!tutorial.count || strcmp(tutorial.key, key) != 0) {
+        tutorial.key = key;
+        tutorial.count = 0;
+    }
+    tutorial.times[tutorial.count++] = now_ms;
+    if (tutorial.count < TUTORIAL_ATTEMPTS) return;
+    if (now_ms - tutorial.times[0] > tutorial_window_ms) {
+        memmove(tutorial.times, tutorial.times + 1,
+                (TUTORIAL_ATTEMPTS - 1) * sizeof(tutorial.times[0]));
+        tutorial.count--;
+        return;
+    }
+    tutorial.count = 0;
+    app_push_toast_k(UI_TOAST_TUTORIAL, NULL, tr(key));
+}
+
+void app_reset_tutorial_toasts(bool dismiss) {
+    tutorial.count = 0;
+    if (dismiss) ui_toast_clear_kind(&g_app.toasts, UI_TOAST_TUTORIAL);
 }
 
 /* 推送聊天与指令日志 */

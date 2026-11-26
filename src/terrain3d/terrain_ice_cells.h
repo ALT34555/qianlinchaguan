@@ -1,11 +1,11 @@
-/* 冰/水单元判据：网格与回归共用，两套互斥 */
+/* 冰水网格共享单元判据 */
 #ifndef QLCG_TERRAIN_ICE_CELLS_H
 #define QLCG_TERRAIN_ICE_CELLS_H
 
 #include "terrain_types.h"
 #include "../systems/world/ice_runtime.h"
 
-/* 单元有水：四角至少两顶点水面高于地面 2cm */
+/* 任一角水深超过 2cm */
 static inline bool qlcg_cell_is_wet(const RegionData *reg, int x, int z) {
     if (!reg->water_levels) return false;
     int src = (z + 1) * reg->width + x + 1;
@@ -17,7 +17,7 @@ static inline bool qlcg_cell_is_wet(const RegionData *reg, int x, int z) {
     return wet > 0;
 }
 
-/* 画冰：四角任一覆盖≥.5 且未破洞，与水互斥 */
+/* 任一角冰覆达半且未破冰 */
 static inline bool qlcg_cell_draws_ice(const RegionData *reg, int x, int z) {
     if (!reg->ice_coverage) return false;
     int src = (z + 1) * reg->width + x + 1;

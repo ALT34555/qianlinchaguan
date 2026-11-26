@@ -4,6 +4,8 @@
 #include "ui/ui_scroll.h"
 #include "ui/ui_layout.h"
 #include "game/view_atlas_layers.h"
+#include "systems/calendar/lunar_calendar.h"
+#include <stdlib.h>
 #include "systems/world/faction_naming.h"
 #include "systems/world/world_infinite.h"
 
@@ -43,6 +45,66 @@ static void layout_text_field(UiLayout *L, uint32_t id, const char *label,
     L->cursor += fh + L->row_gap;
 }
 
+enum { CREATOR_YEAR=0x435224u };
+
+static void set_creator_progress(WorldCreatorOptions *opt,double degree) {
+    int next=(int)degree;
+    int depth=opt->polity_depth_max;
+    if (next!=opt->civ_degree) {
+        g_app.creator_civ_depth[opt->civ_degree]=opt->polity_depth_max;
+        depth=g_app.creator_civ_depth[next];
+        if (!depth) depth=qlcg_civ_depth_limit(next);
+    }
+    qlcg_creator_set_progress(opt,degree,depth);
+}
+
+static void creator_date_inputs(UiLayout *L, WorldCreatorOptions *opt, int modern) {
+    UiContext *ui = L->ui;
+    float z = ui->met.size, px = 11.5f * ui->met.scale;
+    float x = L->x + L->indent, w = L->w - L->indent;
+    float h = ui_ctl_height(28 * z, 13 * ui->met.scale);
+    float ty = L->cursor + (h - ui_line_height(UI_FACE_BODY, px)) * .5f;
+    const char *label = tr("creator.civ.start");
+    const char *units[] = { tr("creator.civ.year"), tr("creator.civ.month"), tr("creator.civ.day") };
+    float gap = 3 * z, unit_w[3], fields_w = w - 7 * gap;
+    for (int i = 0; i < 3; ++i) {
+        unit_w[i] = (float)ui_text_width_px(ui, UI_FACE_BODY, px, false, units[i]);
+        fields_w -= unit_w[i];
+    }
+    float label_w = (float)ui_text_width_px(ui, UI_FACE_BODY, px, false, label);
+    fields_w = qlcg_minf(fields_w - label_w, 164 * z);
+    ui_draw_text_px(ui, UI_FACE_BODY, px, false, x, ty, label, tk_of(ui, QL_INK_2));
+    x = L->x + L->w - fields_w - unit_w[0] - unit_w[1] - unit_w[2] - 5 * gap;
+    bool yuan = opt->calendar_mode == CALENDAR_YUAN;
+    for (int i = 0; i < 3; ++i) {
+        int min = 1, max = 12, value = abs(opt->start_month);
+        if (i == 0) {
+            min = yuan ? 0 : -3000;
+            max = 9999;
+            value = (!yuan && opt->start_year <= 0) ? opt->start_year - 1 : opt->start_year;
+        } else if (i == 2) {
+            max = app_creator_month_days(opt);
+            value = opt->start_day = qlcg_clampi(opt->start_day, 1, max);
+        }
+        float number = (float)value, fw = fields_w * (i == 0 ? .46f : .27f);
+        uint32_t id = CREATOR_YEAR + i;
+        if (ui_number_input(ui, id, x, L->cursor, fw, h, &number, (float)min, (float)max, 0, 0, NULL)) {
+            int n = (int)lroundf(number);
+            if (i == 0 && ui->input_id != id) {
+                if (!yuan && !n) n = opt->start_year > 0 ? -1 : 1;
+                opt->start_year = !yuan && n < 0 ? n + 1 : n;
+                if (opt->calendar_linked)
+                    set_creator_progress(opt, qlcg_civ_from_year(opt->calendar_mode, opt->start_year, modern, opt->civ_degree));
+            } else if (i == 1) opt->start_month = n;
+            else if (i == 2) opt->start_day = n;
+        }
+        x += fw + gap;
+        ui_draw_text_px(ui, UI_FACE_BODY, px, false, x, ty, units[i], tk_of(ui, QL_INK_2));
+        x += unit_w[i] + gap;
+    }
+    L->cursor += h + L->row_gap;
+}
+
 static void draw_world_creator(UiContext *ui) {
     float z  = ui->met.size;
     float sc = ui->met.scale;
@@ -55,7 +117,10 @@ static void draw_world_creator(UiContext *ui) {
     int tab_count = leisure ? 3 : 2;
     if (g_app.creator_tab >= tab_count) g_app.creator_tab = 0;
     int next_tab = g_app.creator_tab;
-    bool need_regen = false;
+    bool need_regen=false;
+    QlLocalTime now={0};
+    qlcg_platform_local_time(&now);
+    int modern_year=qlcg_clampi(now.year,1900,2498);
     const uint32_t projection_select = 0x435213u;
     const uint32_t calendar_select = 0x435212u;
     const uint32_t monsoon_select = 0x435211u;
@@ -88,7 +153,7 @@ static void draw_world_creator(UiContext *ui) {
     }
 
     float fbtn_h = ui_ctl_height(34.0f * z, 15.0f * sc);
-    float foot_h = fbtn_h + 14.0f * z;
+    float foot_h = fbtn_h + ui_line_height(UI_FACE_BODY, 11.0f * sc) + 14.0f * z;
     float body_y = page.y + top_h + 8.0f * z;
     float body_h = qlcg_maxf(80.0f, page.y + page.h - body_y - foot_h);
     float panel_w = qlcg_clampf(page.w * 0.38f, 260.0f * z, 440.0f * z);
@@ -200,7 +265,9 @@ static void draw_world_creator(UiContext *ui) {
         char seed_text[sizeof(opt->seed_str)];
         ui_u8_copy(seed_text, sizeof(seed_text),
                    ui->input_id == seed_input ? ui->input_buf : opt->seed_str);
-        layout_text_field(&L, 0x435216u, tr("player.worldName"),
+        if (!leisure || opt->initial_doll)
+            layout_text_field(&L,0x435218u,tr("doll.clanName"),g_app.creator_clan_name,sizeof(g_app.creator_clan_name),40);
+        layout_text_field(&L, 0x435216u, tr("doll.personalName"),
                           opt->ren_ming, sizeof(opt->ren_ming), 40);
 
         int h_min = (opt->play_mode == PLAY_MODE_SURVIVAL) ? 140 : 50;
@@ -249,8 +316,63 @@ static void draw_world_creator(UiContext *ui) {
             L.cursor += fh + L.row_gap;
         }
 
-        if (ui_layout_checkbox(&L, tr("creator.artificial"), &opt->artificial_enabled)) need_regen = true;
-        if (ui_layout_checkbox(&L, tr("player.flagSpawn"), &opt->spawn_as_flag)) need_regen = true;
+        float degree=(float)qlcg_civ_progress(opt);
+        static const char *const marks[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+        if (ui_layout_slider_ticks(&L, tr("creator.civ.degree"), &degree, 0, 9, 10, false, 9,
+                                   marks, qlcg_civ_era_name(opt->civ_era))) {
+            double d=degree<.5f?0:fmax(1.,round(degree*1000.)/1000.);
+            if (opt->calendar_linked) {
+                opt->start_year=qlcg_civ_start_year(opt->calendar_mode,d,modern_year);
+                d=qlcg_civ_from_year(opt->calendar_mode,opt->start_year,modern_year,(int)d);
+            }
+            set_creator_progress(opt,d);
+        }
+        ui_layout_gap(&L, ui_line_height(UI_FACE_BODY, 10.5f * sc));
+        if (ui_checkbox(ui, L.x + L.indent, L.cursor, tr("creator.civ.link"), &opt->calendar_linked) && opt->calendar_linked)
+            set_creator_progress(opt, qlcg_civ_from_year(opt->calendar_mode, opt->start_year, modern_year, opt->civ_degree));
+        L.cursor += ui_checkbox_height(ui) + L.row_gap;
+        if (opt->calendar_linked) creator_date_inputs(&L, opt, modern_year);
+        if (ui_layout_fold(&L,0x435227u,tr("creator.civ.calendar"),&g_app.fold_creator_date)) {
+            const char *cals[4];
+            int current = 0;
+            for (int i = 0; i < 4; ++i) {
+                cals[i] = qlcg_calendar_mode_name(calendars[i]);
+                if (opt->calendar_mode == calendars[i]) current = i;
+            }
+            float calendar_y = L.cursor;
+            ui_layout_select(&L, calendar_select, tr("creator.calendar"), cals, 4, current);
+            calendar_visible = L.cursor - L.row_gap > scroll_y &&
+                               calendar_y < scroll_y + scroll_h;
+
+            if (opt->calendar_mode == CALENDAR_LUNAR && qlcg_lunar_month(opt->start_year, abs(opt->start_month), true)) {
+                bool leap = opt->start_month < 0;
+                if (ui_layout_checkbox(&L, tr("creator.civ.leap"), &leap)) {
+                    opt->start_month = (leap ? -1 : 1) * abs(opt->start_month);
+                    opt->start_day = qlcg_clampi(opt->start_day, 1, app_creator_month_days(opt));
+                }
+            }
+        }
+        int ceiling=qlcg_civ_depth_limit(opt->civ_degree);
+        if (!ceiling) {
+            float lock_x=L.x+L.indent,lock_y=L.cursor+2*z;
+            uint32_t ink=tk_of(ui,QL_INK_3);
+            ui_draw_border(ui,lock_x+2*z,lock_y,6*z,7*z,z,ink);
+            ui_draw_rect(ui,lock_x,lock_y+5*z,10*z,7*z,ink);
+            L.indent+=15*z;
+            ui_layout_kv(&L,tr("creator.civ.depth"),tr("creator.civ.locked"));
+            L.indent-=15*z;
+        } else {
+            float depth=opt->polity_depth_max;
+            snprintf(buf,sizeof(buf),"%u / %d",(unsigned)opt->polity_depth_max,ceiling);
+            if (ui_layout_slider_steps(&L,tr("creator.civ.depth"),&depth,1,ceiling,ceiling,ceiling,NULL,buf)) {
+                int selected=(int)lroundf(depth);
+                if (selected!=opt->polity_depth_max) {
+                    opt->polity_depth_max=(uint8_t)selected;
+                }
+            }
+        }
+        if (opt->artificial_enabled && (!leisure || opt->initial_doll) &&
+            ui_layout_checkbox(&L, tr("player.flagSpawn"), &opt->spawn_as_flag)) need_regen = true;
 
         /* 地理折叠组 */
         ui_layout_divider(&L);
@@ -334,17 +456,6 @@ static void draw_world_creator(UiContext *ui) {
                 }
                 else qlcg_astra_release(&g_app.terrain.astronomy);
             }
-            const char *cals[4];
-            int current = 0;
-            for (int i = 0; i < 4; ++i) {
-                cals[i] = qlcg_calendar_mode_name(calendars[i]);
-                if (opt->calendar_mode == calendars[i]) current = i;
-            }
-            float calendar_y = L.cursor;
-            ui_layout_select(&L, calendar_select, tr("creator.calendar"), cals, 4, current);
-            calendar_visible = L.cursor - L.row_gap > scroll_y &&
-                               calendar_y < scroll_y + scroll_h;
-
             if (ui_layout_number_input(&L, 0x435210u, tr("creator.axialTilt"),
                                        &opt->axial_tilt_deg, 0.0f, 60.0f, 0.5f, 1, "°"))
                 need_regen = true;
@@ -377,7 +488,11 @@ static void draw_world_creator(UiContext *ui) {
 
         /* 人间折叠组 */
         if (ui_layout_fold(&L, 0x435203u, tr("creator.fold.humanFull"), &g_app.fold_human)) {
-            ui_layout_note(&L, tr("creator.culture"), false);
+            if (leisure && ui_layout_checkbox(&L,tr("creator.initialDoll"),&opt->initial_doll)) need_regen=true;
+            int quality = ui_layout_doll_quality(&L, opt->doll_quality);
+            if (quality >= 0) opt->doll_quality = (uint8_t)quality;
+            float label_px = UI_CHECKBOX_LABEL_SIZE * sc;
+            ui_layout_note_sized(&L, tr("creator.culture"), false, label_px);
             ui_layout_note(&L, tr("creator.culture.builtin"), true);
             int count = qlcg_i18n_culture_count();
             bool changed = false;
@@ -408,17 +523,13 @@ static void draw_world_creator(UiContext *ui) {
                 if (g_app.world) qlcg_world_set_culture(g_app.world, opt);
             }
             ui_layout_note(&L, tr("creator.culture.hint"), true);
-            float civ = (float)opt->initial_civ_limit;
-            snprintf(buf, sizeof(buf), "%d", opt->initial_civ_limit);
-            if (ui_layout_slider(&L, tr("creator.initialCivilizationLimit"), &civ, 1.0f, 20.0f, buf)) {
-                opt->initial_civ_limit = (int)roundf(civ);
-                need_regen = true;
-            }
             if (ui_layout_checkbox(&L, tr("creator.independence"), &opt->flag_independence)) need_regen = true;
         }
     }
 
     if (need_regen) app_rebuild_creator_world();
+    else if (ui->drag_slider_id<0 && ui->input_id!=CREATOR_YEAR && g_app.world)
+        app_sync_creator_preview();
 
     if (!adjusting) ui_scroll_end(ui, 0x5E771Eu, ui_layout_end(&L) + 12.0f * z);
 
@@ -514,8 +625,21 @@ static void draw_world_creator(UiContext *ui) {
     const char *s_enter = tr("creator.enterWorldBtn");
     const char *s_bmap  = tr("creator.browseMapBtn");
     float enter_w = (float)ui_text_width_px(ui, UI_FACE_BODY, 15.0f * sc, false, s_enter) + 40.0f * z;
-    if (ui_btn(ui, page.x + page.w - enter_w, fy, enter_w, fbtn_h, s_enter,
-               BTN_PRIMARY, false, 15.0f * sc, false)) {
+    float enter_x = page.x + page.w - enter_w;
+    const QlcgCivGeneration *gen=g_app.world?&g_app.world->civ_generation:NULL;
+    bool missing_roots=gen && gen->polity_roots<gen->required_roots;
+    if (missing_roots || !qlcg_civ_era_playable(opt->civ_era)) {
+        if (missing_roots) snprintf(buf,sizeof(buf),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
+        float hint_px = 11.0f * sc;
+        ui_draw_text_ellipsis(ui, UI_FACE_BODY, hint_px, false, page.x,
+                              fy - ui_line_height(UI_FACE_BODY, hint_px) - 2.0f * z,
+                              page.w, 2, missing_roots?buf:tr("creator.civ.preview"), tk_of(ui, QL_INK_2));
+        ui_draw_border(ui, enter_x, fy, enter_w, fbtn_h, 1.0f, tk_of(ui, QL_LINE_FAINT));
+        ui_draw_text_ellipsis(ui, UI_FACE_BODY, 15.0f * sc, false, enter_x,
+                              fy + (fbtn_h - ui_line_height(UI_FACE_BODY, 15.0f * sc)) * .5f,
+                              enter_w, 1, s_enter, tk_of(ui, QL_INK_2));
+    } else if (ui_btn(ui, enter_x, fy, enter_w, fbtn_h, s_enter,
+                      BTN_PRIMARY, false, 15.0f * sc, false)) {
         app_enter_world_from_creator();
         return;
     }
@@ -554,8 +678,22 @@ static void draw_world_creator(UiContext *ui) {
             ui->select_id = 0;
         } else {
             int picked = ui_select_popup(ui);
-            if (picked >= 0) {
-                opt->calendar_mode = calendars[picked];
+            if (picked >= 0 && calendars[picked]!=opt->calendar_mode) {
+                CalendarSnapshot before=g_app.snap;
+                opt->calendar_mode=calendars[picked];
+                if (opt->calendar_linked) {
+                    opt->start_year=qlcg_civ_start_year(opt->calendar_mode,qlcg_civ_progress(opt),modern_year);
+                    if (opt->calendar_mode==CALENDAR_YUAN) {opt->start_month=10;opt->start_day=1;}
+                    else if (opt->calendar_mode==CALENDAR_LUNAR) {opt->start_month=1;opt->start_day=1;}
+                    else {opt->start_month=now.month;opt->start_day=now.day;}
+                } else if (opt->calendar_mode==CALENDAR_YUAN) {
+                    opt->start_year=qlcg_clampi(before.yuan.year,0,9999);opt->start_month=before.yuan.month;opt->start_day=before.yuan.day;
+                } else if (opt->calendar_mode==CALENDAR_LUNAR) {
+                    opt->start_year=qlcg_clampi(before.chinese.year,-2999,9999);
+                    opt->start_month=before.chinese.month*(before.chinese.is_leap?-1:1);opt->start_day=before.chinese.day;
+                } else {
+                    opt->start_year=qlcg_clampi(before.gregorian.year,-2999,9999);opt->start_month=before.gregorian.month;opt->start_day=before.gregorian.day;
+                }
                 app_refresh_creator_clock();
             }
         }

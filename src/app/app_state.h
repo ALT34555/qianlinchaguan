@@ -43,6 +43,7 @@
 typedef enum {
     SET_TAB_PROFILE = 0,
     SET_TAB_UI,
+    SET_TAB_DISPLAY,
     SET_TAB_GRAPHICS,
     SET_TAB_CONTROLS,
     SET_TAB_METAPHYSICS
@@ -67,8 +68,11 @@ typedef struct {
     GameSettings       settings;
     UiModFontList      mod_fonts;
     WorldCreatorOptions creator_opt;
+    uint8_t            creator_civ_depth[QLCG_CIV_DEGREE_MAX + 1];
+    char               creator_clan_name[161];
     bool               fold_geo;
     bool               fold_astro;
+    bool               fold_creator_date;
     bool               fold_human;
     bool               set_fold_visual;  /* 设置页「高级视觉」折叠态 */
     int                creator_tab;
@@ -141,6 +145,8 @@ extern AppState g_app;
 void app_push_toast(const char *msg);
 /* 带类型通知：kind 取 UI_TOAST_* */
 void app_push_toast_k(int kind, const char *title, const char *msg);
+void app_tutorial_error(const char *key, double now_ms);
+void app_reset_tutorial_toasts(bool dismiss);
 void app_push_chat(const char *line);
 /* 是否有文本框正在接收键盘 */
 bool app_text_input_active(void);
@@ -159,6 +165,8 @@ void app_ice_sync(int forced_season);
 void app_release_world(void);
 void app_infinite_step(void);
 bool app_rebuild_creator_world(void);
+bool app_sync_creator_preview(void);
+int app_creator_month_days(WorldCreatorOptions *opt);
 void app_refresh_creator_clock(void);
 void app_enter_world_from_creator(void);
 /* 统一保存入口：成功清零自动存盘计时 */
@@ -202,15 +210,17 @@ void settings_confirm_expire(void);
 void settings_leave(void);
 void settings_confirm_begin(float safe_x, float safe_y, float text_scale, float ui_scale);
 void settings_layout_cancel(void);
-void render_screen_in_game(UiContext *ui);
+bool render_screen_in_game(UiContext *ui);
 void game_debug_cache_clear(void);
 void render_debug_overlay_f12(UiContext *ui);
 
 /* 游戏内分层视图 */
 bool game_view_atlas(UiContext *ui);
 void game_view_terrain(UiContext *ui);
-void game_terrain_use_hand(bool off_hand);
+void game_terrain_press_hand(bool off_hand);
+bool game_terrain_seat_interact(void);
 bool game_doll_panel_over_ui(UiContext *ui);
+bool game_doll_panel_self(void);
 bool game_doll_panel_open(void);
 bool game_doll_panel_interact(void);
 bool game_doll_panel_close(void);
@@ -223,6 +233,7 @@ void game_chat_panel(UiContext *ui);
 bool game_chat_over_ui(UiContext *ui);
 bool game_debug_over_ui(UiContext *ui);
 bool game_scene_over_ui(UiContext *ui);
+bool app_toast_over_ui(UiContext *ui);
 void game_esc_menu(UiContext *ui);
 
 /* 应用骨架 */
@@ -237,6 +248,7 @@ void app_apply_font(void);
 void app_input_push_utf16(UiContext *ui, uint32_t unit);
 UiEditField *app_text_target(void);
 void app_input_key_down(unsigned key, bool repeat);
+bool app_capture_hand_mouse(unsigned key);
 void app_input_character(uint32_t unit);
 
 /* 设置页上下文：三套界面差异，对齐 base */

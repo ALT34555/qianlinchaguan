@@ -16,9 +16,15 @@ typedef enum {
     ACT_VIEW_TOGGLE,
     ACT_DEBUG,
     ACT_UNDO,
-    ACT_QUICKSAVE,   /* 新增项必须在末尾，旧索引保持 */
+    ACT_QUICKSAVE,
+    ACT_MAIN_HAND,
+    ACT_OFF_HAND,
+    ACT_INVENTORY,
+    ACT_INTERACT,
     ACT_COUNT
 } GameAction;
+
+enum { QLCG_SETTINGS_PREFIX_BINDS = ACT_MAIN_HAND };
 
 /* 修饰键位 */
 #define QL_MOD_CTRL   0x01

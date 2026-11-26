@@ -44,12 +44,30 @@
   ],
   "crop_types": [
     {
+      "id": "nong.huanggua", "name": "黄瓜", "plant_id": "nong.huanggua",
+      "farmland_id": "qlcg.garden_field", "role": "food", "annual_food": 3780,
+      "maturity_days": 55, "continuous_days": 65, "priority": 4,
+      "mean_temp": [12, 30], "temperature": [12, 36], "moisture": [0.42, 0.86]
+    },
+    {
+      "id": "nong.hulu", "name": "葫芦", "plant_id": "nong.hulu",
+      "farmland_id": "qlcg.garden_field", "role": "food", "annual_food": 3240,
+      "maturity_days": 85, "continuous_days": 90, "priority": 3,
+      "mean_temp": [15, 32], "temperature": [13, 38], "moisture": [0.36, 0.85]
+    },
+    {
+      "id": "nong.putao", "name": "葡萄", "plant_id": "nong.putao",
+      "farmland_id": "qlcg.garden_field", "role": "food", "annual_food": 4320,
+      "maturity_days": 110, "continuous_days": 100, "priority": 2,
+      "mean_temp": [9, 25], "temperature": [8, 35], "moisture": [0.26, 0.68]
+    },
+    {
       "id": "nong.dao",
       "name": "水稻",
       "plant_id": "nong.dao",
       "farmland_id": "qlcg.paddy_field",
       "role": "food",
-      "annual_food": 1800,
+      "annual_food": 6480,
       "annual_wood": 0,
       "annual_fiber": 0,
       "maturity_days": 30,
@@ -109,7 +127,7 @@
       "plant_id": "nong.mai",
       "farmland_id": "qlcg.dry_field",
       "role": "food",
-      "annual_food": 1800,
+      "annual_food": 6480,
       "annual_wood": 0,
       "annual_fiber": 0,
       "maturity_days": 30,
@@ -169,7 +187,7 @@
       "plant_id": "nong.su",
       "farmland_id": "qlcg.dry_field",
       "role": "food",
-      "annual_food": 1800,
+      "annual_food": 6480,
       "annual_wood": 0,
       "annual_fiber": 0,
       "maturity_days": 30,

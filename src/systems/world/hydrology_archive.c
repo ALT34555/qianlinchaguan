@@ -26,6 +26,7 @@ struct RiverArchive {
     uint32_t count;
     uint64_t craft_sequence;
     uint32_t terrain_version;
+    bool legacy_mountains;
 };
 static _Thread_local const MacroWorld *readonly_world;
 static _Thread_local bool readonly_write;
@@ -41,8 +42,14 @@ bool qlcg_river_archive_readonly_end(void) {
 struct RiverArchive *qlcg_river_archive_create(uint32_t terrain_version) {
     if(terrain_version>QLCG_TERRAIN_VERSION||terrain_version==6||terrain_version==7) return NULL;
     struct RiverArchive *a=calloc(1,sizeof(*a));
-    if(a) a->terrain_version=terrain_version;
+    if(a) {
+        a->terrain_version=terrain_version;
+        a->legacy_mountains=terrain_version<QLCG_TERRAIN_VERSION;
+    }
     return a;
+}
+bool qlcg_river_archive_legacy_mountains(const struct RiverArchive *archive) {
+    return archive&&archive->legacy_mountains;
 }
 uint32_t qlcg_river_archive_terrain(const MacroWorld *w) {
     return w&&w->river_archive?w->river_archive->terrain_version:QLCG_TERRAIN_VERSION;
@@ -177,13 +184,18 @@ int qlcg_river_archive_commit(MacroWorld *w,const RiverArchiveUpdate *updates,in
     }
     return 1;
 }
-void qlcg_river_archive_free(MacroWorld *w) {
-    if(!w->river_archive) return;
-    for(int i=0;i<4096;i++) {
-        RiverRecord *r=w->river_archive->buckets[i];
-        while(r) { RiverRecord *next=r->next; free(r); r=next; }
+void qlcg_river_archive_dispose(struct RiverArchive *archive) {
+    if (!archive) return;
+    for (int i=0;i<4096;i++) {
+        RiverRecord *r=archive->buckets[i];
+        while (r) {RiverRecord *next=r->next;free(r);r=next;}
     }
-    free(w->river_archive); w->river_archive=NULL;
+    free(archive);
+}
+
+void qlcg_river_archive_free(MacroWorld *w) {
+    qlcg_river_archive_dispose(w->river_archive);
+    w->river_archive=NULL;
 }
 enum { RIV_MAGIC_V1=0x31564952u, RIV_MAGIC_V2=0x32564952u, RIV_MAIN_PREFIX=140u, RIV_RAW_MAX=128u*1024u*1024u };
 static uint32_t read_u32_le(const uint8_t *p) {
@@ -227,7 +239,7 @@ static bool archive_sequence(FILE *file, uint64_t *value, bool reading) {
 }
 bool qlcg_river_archive_write(FILE *file,const MacroWorld *w) {
     const struct RiverArchive *a=w->river_archive;
-    uint32_t head[6]={RIV_MAGIC_V1,3,w->opt.seed,(uint32_t)w->columns,(uint32_t)w->opt.chunks_per_cell,a?a->count:0};
+    uint32_t head[6]={RIV_MAGIC_V1,w->legacy_mountains?3u:4u,w->opt.seed,(uint32_t)w->columns,(uint32_t)w->opt.chunks_per_cell,a?a->count:0};
     uint64_t sequence=a?a->craft_sequence:0;
     uint32_t terrain=qlcg_river_archive_terrain(w);
     if(!archive_words(file,head,6,false)) return false;
@@ -247,7 +259,7 @@ bool qlcg_river_archive_encode_compact(const MacroWorld *w,uint8_t **out_buf,siz
     if(raw_cap>RIV_RAW_MAX) return false;
     uint8_t *raw=malloc(raw_cap); if(!raw) return false;
     QlCodec io=qlcg_codec_mem(raw,false,raw_cap);
-    qlcg_io_uint(&io,RIV_MAGIC_V2,4); qlcg_io_uint(&io,4,4);
+    qlcg_io_uint(&io,RIV_MAGIC_V2,4); qlcg_io_uint(&io,w->legacy_mountains?4u:5u,4);
     qlcg_io_uint(&io,w->opt.seed,4); qlcg_io_uint(&io,(uint32_t)w->columns,4);
     qlcg_io_uint(&io,(uint32_t)w->opt.chunks_per_cell,4); qlcg_io_uint(&io,a?a->count:0,4);
     qlcg_io_uint(&io,a?a->craft_sequence:0,8); qlcg_io_uint(&io,qlcg_river_archive_terrain(w),4);
@@ -290,7 +302,7 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,bool v2,MacroWorl
     uint32_t magic=(uint32_t)qlcg_io_uint(&io,0,4), ver=(uint32_t)qlcg_io_uint(&io,0,4);
     uint32_t seed=(uint32_t)qlcg_io_uint(&io,0,4), cols=(uint32_t)qlcg_io_uint(&io,0,4);
     uint32_t cpc=(uint32_t)qlcg_io_uint(&io,0,4), count=(uint32_t)qlcg_io_uint(&io,0,4);
-    if(!io.ok || magic!=(v2?RIV_MAGIC_V2:RIV_MAGIC_V1) || (v2?ver!=4:(ver<1||ver>3)) || cols<64 || cols>1024 || cols%4) return false;
+    if(!io.ok || magic!=(v2?RIV_MAGIC_V2:RIV_MAGIC_V1) || (v2?(ver<4||ver>5):(ver<1||ver>4)) || cols<64 || cols>1024 || cols%4) return false;
     bool flat=w?qlcg_world_flat(w):(opt && opt->map_mode==WORLD_MAP_INFINITE);
     uint32_t cells=cols*cols/(flat?1u:2u);
     if(count>cells*4u) return false;
@@ -300,8 +312,10 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,bool v2,MacroWorl
     if(v2 || ver>=2) sequence=qlcg_io_uint(&io,0,8);
     if(v2 || ver>=3) terrain=(uint32_t)qlcg_io_uint(&io,0,4);
     if(!io.ok || terrain>QLCG_TERRAIN_VERSION || terrain==6 || terrain==7) return false;
-    MacroWorld staging={0}, fw={0};
-    if(w && v2) init_frame_world(&fw,w,cols);
+    MacroWorld *staging=w?calloc(1,sizeof(*staging)):NULL;
+    MacroWorld *fw=w&&v2?calloc(1,sizeof(*fw)):NULL;
+    if (w && (!staging || (v2 && !fw))) {free(staging);free(fw);return false;}
+    if(w && v2) init_frame_world(fw,w,cols);
     bool ok=true;
     for(uint32_t i=0;ok && i<count;i++) {
         uint32_t kind=(uint32_t)qlcg_io_uint(&io,0,4), cell=(uint32_t)qlcg_io_uint(&io,0,4);
@@ -315,7 +329,7 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,bool v2,MacroWorl
             if(kind==RIVER_RECORD_HEADWATER && !headwater_valid(terrain,rec,rsize,(int)cell)) { ok=false; break; }
             if(w) {
                 RiverBuffer b={(unsigned char *)rec,rsize,0,0,1,0}, ex={0};
-                ok=!qlcg_river_archive_get(&staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(&staging,(int)kind,(int)cell,&b);
+                ok=!qlcg_river_archive_get(staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(staging,(int)kind,(int)cell,&b);
             }
         } else if(kind==RIVER_RECORD_MAIN) {
             if(rsize<RIV_MAIN_PREFIX) { ok=false; break; }
@@ -326,7 +340,7 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,bool v2,MacroWorl
                 size_t full_sz=rsize+(size_t)pt_count*16u;
                 uint8_t *full=malloc(full_sz); if(!full) { ok=false; break; }
                 memcpy(full,rec,RIV_MAIN_PREFIX);
-                SurfaceFrame frame=qlcg_surface_frame(&fw,(int)cell);
+                SurfaceFrame frame=qlcg_surface_frame(fw,(int)cell);
                 const uint8_t *src=rec+RIV_MAIN_PREFIX;
                 uint8_t *dst=full+RIV_MAIN_PREFIX;
                 for(int k=0;k<pt_count;k++) {
@@ -340,27 +354,29 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,bool v2,MacroWorl
                 size_t tail_off=RIV_MAIN_PREFIX+(size_t)pt_count*24u;
                 if(rsize>tail_off) memcpy(full+RIV_MAIN_PREFIX+(size_t)pt_count*40u,rec+tail_off,rsize-tail_off);
                 RiverBuffer b={full,full_sz,0,0,1,0}, ex={0};
-                ok=!qlcg_river_archive_get(&staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(&staging,(int)kind,(int)cell,&b);
+                ok=!qlcg_river_archive_get(staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(staging,(int)kind,(int)cell,&b);
                 free(full);
             }
         } else {
             if(kind==RIVER_RECORD_HEADWATER && !headwater_valid(terrain,rec,rsize,(int)cell)) { ok=false; break; }
             if(w) {
                 RiverBuffer b={(unsigned char *)rec,rsize,0,0,1,0}, ex={0};
-                ok=!qlcg_river_archive_get(&staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(&staging,(int)kind,(int)cell,&b);
+                ok=!qlcg_river_archive_get(staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(staging,(int)kind,(int)cell,&b);
             }
         }
     }
     if(ok && io.bytes!=size) ok=false;
     if(ok && w) {
-        if(!staging.river_archive) staging.river_archive=qlcg_river_archive_create(terrain);
-        if(!staging.river_archive) { qlcg_river_archive_free(&staging); return false; }
-        staging.river_archive->craft_sequence=sequence;
-        staging.river_archive->terrain_version=terrain;
+        if(!staging->river_archive) staging->river_archive=qlcg_river_archive_create(terrain);
+        if(!staging->river_archive) {free(staging);free(fw);return false;}
+        staging->river_archive->craft_sequence=sequence;
+        staging->river_archive->terrain_version=terrain;
+        staging->river_archive->legacy_mountains=ver<(v2?5u:4u);
         if(qlcg_river_archive_terrain(w)!=terrain) w->surface_revision++;
-        qlcg_river_archive_free(w); w->river_archive=staging.river_archive; staging.river_archive=NULL;
+        qlcg_river_archive_free(w); w->river_archive=staging->river_archive; staging->river_archive=NULL;
     }
-    qlcg_river_archive_free(&staging);
+    if (staging) qlcg_river_archive_free(staging);
+    free(staging);free(fw);
     return ok;
 }
 bool qlcg_river_archive_read_mem(const uint8_t *data,size_t size,MacroWorld *w,const WorldCreatorOptions *opt) {

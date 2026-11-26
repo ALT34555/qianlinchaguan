@@ -11,37 +11,117 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RIVER_PATH_SLOTS 64
+#define RIVER_PATH_SLOTS 256
+#define RIVER_BUCKET_EDGE 16
+#define RIVER_WORLD_SLOTS 8
+
+typedef struct {
+    const MacroWorld *world;
+    int cell,count;
+    uint32_t delta,surface;
+    uint64_t used;
+    RiverMapPoint points[161];
+} AtlasRiverPath;
+
+typedef struct {
+    const MacroWorld *world;
+    const RiverSegment *rivers;
+    int count,columns,rows,min_level;
+    uint32_t surface;
+    double pad;
+    uint64_t used;
+    int *offsets,*segments;
+} AtlasRiverIndex;
+
 struct AtlasRiverCache {
-    struct {
-        const MacroWorld *world;
-        int cell,count;
-        uint32_t delta,surface;
-        RiverMapPoint points[161];
-    } slots[RIVER_PATH_SLOTS];
+    AtlasRiverPath slots[RIVER_PATH_SLOTS];
+    AtlasRiverIndex worlds[RIVER_WORLD_SLOTS];
+    uint64_t serial;
 };
-void qlcg_atlas_rivers_release(AtlasRenderer *ar) { free(ar->river_cache);ar->river_cache=NULL; }
+static void river_index_free(AtlasRiverIndex *index) {
+    free(index->offsets);
+    free(index->segments);
+    *index=(AtlasRiverIndex){0};
+}
+void qlcg_atlas_rivers_release(AtlasRenderer *ar) {
+    if (ar->river_cache) for (int i=0;i<RIVER_WORLD_SLOTS;i++) river_index_free(ar->river_cache->worlds+i);
+    free(ar->river_cache);
+    ar->river_cache=NULL;
+}
 
 static int river_path(struct AtlasRiverCache *cache,const MacroWorld *w,int cell,RiverMapPoint points[161]) {
-    unsigned slot=qlcg_hash_u32((uint32_t)cell^w->opt.seed)%RIVER_PATH_SLOTS;
-    if(cache && cache->slots[slot].world==w && cache->slots[slot].cell==cell &&
-       cache->slots[slot].delta==w->delta_version && cache->slots[slot].surface==w->surface_revision) {
-        int count=cache->slots[slot].count;
-        memcpy(points,cache->slots[slot].points,(size_t)count*sizeof(*points));return count;
+    if (!cache) return qlcg_river_map_path(w,cell,points,161);
+    unsigned base=qlcg_hash_u32((uint32_t)cell^w->opt.seed)%RIVER_PATH_SLOTS;
+    AtlasRiverPath *slot=&cache->slots[base];
+    for (unsigned i=0;i<8;i++) {
+        AtlasRiverPath *p=&cache->slots[(base+i)%RIVER_PATH_SLOTS];
+        if (p->world==w && p->cell==cell && p->delta==w->delta_version && p->surface==w->surface_revision) {
+            p->used=++cache->serial;
+            memcpy(points,p->points,(size_t)p->count*sizeof(*points));
+            return p->count;
+        }
+        if (p->used<slot->used) slot=p;
     }
     int count=qlcg_river_map_path(w,cell,points,161);
-    if(cache && count>=2) {
-        cache->slots[slot].world=w;cache->slots[slot].cell=cell;cache->slots[slot].count=count;
-        cache->slots[slot].delta=w->delta_version;cache->slots[slot].surface=w->surface_revision;
-        memcpy(cache->slots[slot].points,points,(size_t)count*sizeof(*points));
-    }
+    slot->world=w;slot->cell=cell;slot->count=count;slot->used=++cache->serial;
+    slot->delta=w->delta_version;slot->surface=w->surface_revision;
+    memcpy(slot->points,points,(size_t)count*sizeof(*points));
     return count;
 }
 
 static double short_arc(double x, double C) { return x-floor(x/C+.5)*C; }
 static double map_delta(const MacroWorld *w,double x) { return qlcg_world_flat(w)?x:short_arc(x,w->circumference); }
 
-/* 长线按视口裁剪，保留穿过部分 */
+static int river_bucket(AtlasRiverIndex *index,const MacroWorld *w,const RiverSegment *r) {
+    double cell_size=(double)w->circumference/w->columns;
+    double length=fmax(fabs(map_delta(w,r->bx-r->ax)),fabs(r->bz-r->az));
+    double pad=length+cell_size+r->width_m;
+    if (pad>cell_size*4) return index->columns*index->rows;
+    if (pad>index->pad) index->pad=pad;
+    int cell=qlcg_world_cell_at_wxz(w,r->ax,r->az);
+    return cell/w->columns/RIVER_BUCKET_EDGE*index->columns+cell%w->columns/RIVER_BUCKET_EDGE;
+}
+
+static AtlasRiverIndex *river_index(struct AtlasRiverCache *cache,const MacroWorld *w) {
+    if (!cache || !w->river_count) return NULL;
+    AtlasRiverIndex *index=cache->worlds;
+    for (int i=0;i<RIVER_WORLD_SLOTS;i++) {
+        AtlasRiverIndex *p=cache->worlds+i;
+        if (p->world==w && p->rivers==w->rivers && p->count==w->river_count && p->surface==w->surface_revision) {
+            p->used=++cache->serial;
+            return p;
+        }
+        if (p->world==w) {index=p;break;}
+        if (p->used<index->used) index=p;
+    }
+    river_index_free(index);
+    index->world=w;index->rivers=w->rivers;index->count=w->river_count;
+    index->used=++cache->serial;index->surface=w->surface_revision;index->min_level=8;
+    index->columns=(w->columns+RIVER_BUCKET_EDGE-1)/RIVER_BUCKET_EDGE;
+    index->rows=(w->rows+RIVER_BUCKET_EDGE-1)/RIVER_BUCKET_EDGE;
+    int buckets=index->columns*index->rows+1;
+    index->offsets=calloc((size_t)buckets+1,sizeof(*index->offsets));
+    index->segments=malloc((size_t)w->river_count*sizeof(*index->segments));
+    if (!index->offsets || !index->segments) {river_index_free(index);return NULL;}
+    for (int i=0;i<w->river_count;i++) {
+        const RiverSegment *r=&w->rivers[i];
+        int bucket=river_bucket(index,w,r);
+        index->offsets[bucket+1]++;
+        if (r->min_level<index->min_level) index->min_level=r->min_level;
+    }
+    for (int i=1;i<=buckets;i++) index->offsets[i]+=index->offsets[i-1];
+    int *cursor=malloc((size_t)buckets*sizeof(*cursor));
+    if (!cursor) {river_index_free(index);return NULL;}
+    memcpy(cursor,index->offsets,(size_t)buckets*sizeof(*cursor));
+    for (int i=0;i<w->river_count;i++) {
+        int bucket=river_bucket(index,w,&w->rivers[i]);
+        index->segments[cursor[bucket]++]=i;
+    }
+    free(cursor);
+    return index;
+}
+
+/* 长线按视口裁剪 */
 static void stroke(UiContext *ui, float ax, float ay, float bx, float by, float width,
                    uint32_t color,float x, float y, float w, float h) {
     float dx=bx-ax,dy=by-ay,lo=0,hi=1,pad=width*.5f;
@@ -115,12 +195,29 @@ static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiCont
     uint32_t color=ui_rgba(51,113,139,(uint8_t)(255*(1-tiles.river_mix)));
     float scale=calc_zoom_scale(ar,w,width),span=w->circumference/w->columns;
     float ring=scale*w->circumference;
-    int any=0;
-    for(int i=0;i<w->river_count;i++) if(w->rivers[i].min_level<=band) { any=1; break; }
-    if(!any) band=8;
+    AtlasRiverIndex *index=river_index(cache,w);
+    int minimum_level=index?index->min_level:8;
+    if (!index) for (int i=0;i<w->river_count;i++) if (w->rivers[i].min_level<minimum_level) minimum_level=w->rivers[i].min_level;
+    if (minimum_level>band) band=8;
+    bool planar=ar->planet_view!=PLANET_VIEW_GLOBE;
+    int indexed=index && planar;
+    int buckets=indexed?index->columns*index->rows:0;
+    double b[4]={0};
+    if (indexed) qlcg_atlas_planar_bounds(ar,w,width,height,b);
+    QlcgSurfaceBounds view={b[0],b[1],b[2],b[3],!qlcg_world_flat(w),false};
     ui_clip_push(ui,x,y,width,height);
-    for(int i=0;i<w->river_count;i++) {
-        const RiverSegment *rv=&w->rivers[i];
+    for (int bucket=0;bucket<=buckets;bucket++) {
+        int first=indexed?index->offsets[bucket]:0,end=indexed?index->offsets[bucket+1]:w->river_count;
+        if (first==end) continue;
+        if (bucket<buckets) {
+            int col=bucket%index->columns,row=bucket/index->columns;
+            double size=(double)span*RIVER_BUCKET_EDGE;
+            double left=col*size-w->circumference*.5,top=row*size-qlcg_world_depth(w)*.5;
+            double pad=index->pad;
+            if (!qlcg_surface_bounds_overlap(w,&view,left-pad,top-pad,left+size+pad,top+size+pad)) continue;
+        }
+        for (int i=first;i<end;i++) {
+        const RiverSegment *rv=&w->rivers[indexed?index->segments[i]:i];
         if(rv->min_level>band) continue;
         if(ar->planet_view!=PLANET_VIEW_GLOBE) {
             double ax=map_delta(w,rv->ax-ar->cam_wx);
@@ -149,6 +246,7 @@ static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiCont
             points[1]=(RiverMapPoint){rv->bx,rv->bz,rv->width_m*.5}; count=2;
         }
         for(int k=1;k<count;k++) draw_span(ar,w,ui,points[k-1],points[k],minimum,color,ring,x,y,width,height);
+        }
     }
     ui_clip_pop(ui);
 }
@@ -233,12 +331,14 @@ void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiConte
         if(!n) continue;
         for(int j=0;j<n->edge_count;j++) {
             const SourceRiverEdge *e=n->edges+j;
+            if (e->count<2) continue;
+            const RiverVectorPoint *mid=e->points+e->count/2;
+            uint32_t edge_color=source_color(w,mid->wx,mid->wz,mid->level,mid->depth,mid->width,ICE_KIND_RIVER,opacity,show_ice);
+            float span_min=e->target_kind==1?minimum:fmaxf(minimum,2.0f);
             for(int v=1;v<e->count;v++) {
                 const RiverVectorPoint *a=e->points+v-1,*b=a+1;
-                uint32_t color=source_color(w,a->wx,a->wz,a->level,a->depth,a->width,ICE_KIND_RIVER,opacity,show_ice);
-                float span_min=e->target_kind==1?minimum:fmaxf(minimum,2.0f);
                 draw_span(ar,w,ui,(RiverMapPoint){a->wx,a->wz,a->width},
-                    (RiverMapPoint){b->wx,b->wz,b->width},span_min,color,ring,x,y,width,height);
+                    (RiverMapPoint){b->wx,b->wz,b->width},span_min,edge_color,ring,x,y,width,height);
             }
             if(e->target_kind==SOURCE_TARGET_POOL) {
                 RiverSource pool; qlcg_source_terminal_pool(n,e,&pool);

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #define GUILD_CACHE 4096
+#define OVERVIEW_CACHE 4096
 #define TREE_CACHE 256
 #define VISIT_CAP 8192
 
@@ -30,6 +31,12 @@ typedef struct {
 } GuildMarker;
 typedef struct {
     const MacroWorld *world;
+    int x,z,species;
+    double step;
+    uint32_t delta,surface;
+} OverviewMarker;
+typedef struct {
+    const MacroWorld *world;
     int x,z,count;
     uint32_t delta,surface;
     uint64_t touched;
@@ -43,6 +50,7 @@ typedef struct {
 struct AtlasVegetation {
     PropSprites sprites;
     GuildMarker guilds[GUILD_CACHE];
+    OverviewMarker overview[OVERVIEW_CACHE];
     TreeMarkers chunks[TREE_CACHE];
     Visit visited[VISIT_CAP];
     uint32_t visit_generation;
@@ -51,6 +59,7 @@ struct AtlasVegetation {
     int job_x,job_z;
     uint32_t job_delta,job_surface;
     uint64_t frame,job_frame;
+    bool singles_visible;
 };
 
 int qlcg_atlas_guild_species(const QlcgGuildDef *guild) {
@@ -173,6 +182,93 @@ static void advance_trees(struct AtlasVegetation *v,double deadline) {
     }
 }
 
+static int overview_species(struct AtlasVegetation *v,const MacroWorld *source,
+                            int gx,int gz,double step,double px,double pz,uint32_t hash,double deadline) {
+    OverviewMarker *p=&v->overview[hash%OVERVIEW_CACHE];
+    if (p->world==source && p->x==gx && p->z==gz && p->step==step &&
+        p->delta==source->delta_version && p->surface==source->surface_revision) return p->species;
+    if (qlcg_time_ms()>=deadline) return -1;
+    *p=(OverviewMarker){source,gx,gz,-1,step,source->delta_version,source->surface_revision};
+    int cell=qlcg_world_cell_at_wxz(source,(float)px,(float)pz);
+    if (cell<0 || source->water[cell]) return -1;
+    float h,wl;
+    qlcg_sample_surface_map(source,px,pz,&h,&wl,NULL,NULL);
+    if (wl<=h+.02f) {
+        int zone=qlcg_climate_zone_cell(source,cell);
+        p->species=qlcg_atlas_guild_species(qlcg_pg_guild(qlcg_pg_pick(zone,-1,hash)));
+    }
+    return p->species;
+}
+
+typedef struct {
+    float x,y,width,height;
+    float alpha;
+    double deadline,step;
+    int stride,mode;
+} VegetationView;
+
+static void draw_grid_point(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
+                            const MacroWorld *source,const CalendarSnapshot *date,UiContext *ui,
+                            VegetationView view,int gx,int gz,double ox,double oz) {
+    uint32_t hash=point_hash(source,gx,gz);
+    double px=(gx+(.15+.7*(hash&65535)/65536.0))*view.step;
+    double pz=(gz+(.15+.7*(hash>>16)/65536.0))*view.step;
+    if (!inside(source,px,pz)) return;
+    int species;
+    if (view.mode==0) {
+        if (!explored(source,px,pz)) return;
+        species=overview_species(v,source,gx,gz,view.step,px,pz,hash,view.deadline);
+    } else {
+        int cx=gx*view.stride+(int)(hash%(unsigned)view.stride);
+        int cz=gz*view.stride+(int)((hash>>16)%(unsigned)view.stride);
+        if (view.mode==1) {
+            GuildMarker *p=guild_marker(v,source,cx,cz,view.deadline);
+            if (!p) return;
+            px=p->wx;pz=p->wz;species=p->species;
+        } else {
+            if (!inside(source,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE) ||
+                !explored(source,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE)) return;
+            TreeMarkers *p=tree_markers(v,source,cx,cz);
+            if (!p) return;
+            int count=view.stride==1?p->count:(p->count?1:0);
+            for (int i=0;i<count;i++) {
+                const SingleTree *tree=&p->trees[i];
+                icon(v,ar,w,source,date,ui,(cx+.5)*CHUNK_SIZE+tree->x,(cz+.5)*CHUNK_SIZE+tree->z,
+                    ox,oz,tree->species,false,view.alpha,view.x,view.y,view.width,view.height);
+            }
+            return;
+        }
+    }
+    icon(v,ar,w,source,date,ui,px,pz,ox,oz,species,true,view.alpha,view.x,view.y,view.width,view.height);
+}
+
+static void draw_planar_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
+                             const CalendarSnapshot *date,UiContext *ui,VegetationView view) {
+    double b[4];
+    qlcg_atlas_planar_bounds(ar,w,view.width,view.height,b);
+    double half=w->circumference*.5,period=w->circumference+(double)w->circumference/w->columns;
+    bool flat=qlcg_world_flat(w);
+    bool full=!flat && b[2]-b[0]>=w->circumference;
+    int first=flat||full?0:(int)floor((b[0]+half)/w->circumference);
+    size_t count=flat&&w->planes?w->planes->count:full||flat?1:
+        (size_t)((int)floor((b[2]+half)/w->circumference)-first+1);
+    for (size_t i=0;i<count;i++) {
+        const MacroWorld *source=flat&&w->planes?w->planes->items[i]:w;
+        double ox=flat?((double)source->opt.plane_x-w->opt.plane_x)*period:
+            ((double)first+i)*w->circumference;
+        double oz=flat?((double)source->opt.plane_z-w->opt.plane_z)*period:0;
+        double step=view.step,depth=qlcg_world_depth(source)*.5;
+        double x0=full?-half:fmax(-half,b[0]-ox-step*.1);
+        double x1=full?half:fmin(half,b[2]-ox+step*.1);
+        double z0=fmax(-depth,b[1]-oz-step*.1),z1=fmin(depth,b[3]-oz+step*.1);
+        if (x0>x1 || z0>z1) continue;
+        int gx0=(int)floor(x0/step),gx1=(int)floor(x1/step);
+        int gz0=(int)floor(z0/step),gz1=(int)floor(z1/step);
+        for (int z=gz0;z<=gz1;z++) for (int x=gx0;x<=gx1;x++)
+            draw_grid_point(v,ar,w,source,date,ui,view,x,z,ox,oz);
+    }
+}
+
 static void draw_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
                       const CalendarSnapshot *date,UiContext *ui,int mode,float alpha,double deadline,
                       float x,float y,float width,float height) {
@@ -186,75 +282,26 @@ static void draw_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const Ma
     if(mode==0) spacing*=ui->met.size;
     while(step*scale<spacing && stride<(1<<24)) { step*=2;stride*=2; }
     if(mode==0) while(step*scale>spacing*2 && step>1) step*=.5;
-    if(++v->visit_generation==0) {
+    VegetationView view={x,y,width,height,alpha,deadline,step,stride,mode};
+    if (ar->planet_view!=PLANET_VIEW_GLOBE) {
+        draw_planar_grid(v,ar,w,date,ui,view);
+        return;
+    }
+    if (++v->visit_generation==0) {
         memset(v->visited,0,sizeof(v->visited));v->visit_generation=1;
     }
-    int nx=qlcg_clampi((int)ceilf(width/12),1,256),nz=qlcg_clampi((int)ceilf(height/12),1,144);
-    double columns[259],rows[147];
-    bool planar=ar->planet_view!=PLANET_VIEW_GLOBE;
-    if(planar) {
-        double half=qlcg_world_depth(w)*.5;
-        for(int ix=-1;ix<=nx;ix++) {
-            float px=(x+ix*width/nx)-(x+width*.5f);
-            double wx=ar->cam_wx+px/(double)scale;
-            if(!qlcg_world_flat(w))wx-=floor(wx/w->circumference+.5)*w->circumference;
-            columns[ix+1]=wx;
-        }
-        for(int iz=-1;iz<=nz;iz++) {
-            float py=(y+iz*height/nz)-(y+height*.5f);
-            double wz=ar->cam_wz+py/(double)scale;
-            if(ar->planet_view==PLANET_VIEW_MERCATOR) {
-                double merc=fmax(-.98,fmin(.98,wz/half))*1.45;
-                wz=(2*atan(exp(merc))-1.5707963267948966)/3.141592653589793*(w->circumference*.5);
-            } else if(!qlcg_world_flat(w) && (wz < -half || wz > half))wz=NAN;
-            rows[iz+1]=wz;
-        }
+    float spacing_px=fmaxf(12,sqrtf(width*height/(VISIT_CAP*.75f)));
+    int nx=qlcg_clampi((int)ceilf(width/spacing_px),1,256);
+    int nz=qlcg_clampi((int)ceilf(height/spacing_px),1,144);
+    while ((nx+2)*(nz+2)>VISIT_CAP) {
+        if (nx>nz) nx--;
+        else nz--;
     }
-    for(int iz=-1;iz<=nz;iz++) for(int ix=-1;ix<=nx;ix++) {
-        double wx,wz,lx,lz;
-        if(planar) {
-            wx=columns[ix+1];wz=rows[iz+1];if(!isfinite(wz))continue;
-        } else if(!qlcg_atlas_screen_to_world_d(ar,w,x+ix*width/nx,y+iz*height/nz,x,y,width,height,&wx,&wz))continue;
-        const MacroWorld *source=qlcg_infinite_resolve(w,wx,wz,&lx,&lz);
-        if(!source) continue;
-        int gx=(int)floor(lx/step),gz=(int)floor(lz/step);
-        if(!visit(v,source,gx,gz)) continue;
-        uint32_t hash=point_hash(source,gx,gz);
-        double ox=wx-lx,oz=wz-lz;
-        double px=(gx+(.15+.7*(hash&65535)/65536.0))*step;
-        double pz=(gz+(.15+.7*(hash>>16)/65536.0))*step;
-        if(!inside(source,px,pz)) continue;
-        int species=-1;
-        if(mode==0) {
-            int cell=qlcg_world_cell_at_wxz(source,(float)px,(float)pz);
-            if(cell<0 || source->water[cell] || !explored(source,px,pz)) continue;
-            float h,wl;
-            qlcg_sample_surface_map(source,px,pz,&h,&wl,NULL,NULL);
-            if(wl>h+.02f) continue;
-            int zone=qlcg_climate_zone_cell(source,cell);
-            species=qlcg_atlas_guild_species(qlcg_pg_guild(qlcg_pg_pick(zone,-1,hash)));
-        } else if(mode==1) {
-            int cx=gx*stride+(int)(hash%(unsigned)stride);
-            int cz=gz*stride+(int)((hash>>16)%(unsigned)stride);
-            GuildMarker *p=guild_marker(v,source,cx,cz,deadline);
-            if(!p) continue;
-            px=p->wx;pz=p->wz;species=p->species;
-        } else {
-            int cx=gx*stride+(int)(hash%(unsigned)stride);
-            int cz=gz*stride+(int)((hash>>16)%(unsigned)stride);
-            if(!inside(source,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE) ||
-               !explored(source,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE)) continue;
-            TreeMarkers *p=tree_markers(v,source,cx,cz);
-            if(!p) continue;
-            int count=stride==1?p->count:(p->count?1:0);
-            for(int i=0;i<count;i++) {
-                const SingleTree *tree=&p->trees[i];
-                icon(v,ar,w,source,date,ui,(cx+.5)*CHUNK_SIZE+tree->x,(cz+.5)*CHUNK_SIZE+tree->z,
-                     ox,oz,tree->species,false,alpha,x,y,width,height);
-            }
-            continue;
-        }
-        icon(v,ar,w,source,date,ui,px,pz,ox,oz,species,true,alpha,x,y,width,height);
+    for (int iz=-1;iz<=nz;iz++) for (int ix=-1;ix<=nx;ix++) {
+        double wx,wz;
+        if (!qlcg_atlas_screen_to_world_d(ar,w,x+ix*width/nx,y+iz*height/nz,x,y,width,height,&wx,&wz)) continue;
+        int gx=(int)floor(wx/step),gz=(int)floor(wz/step);
+        if (visit(v,w,gx,gz)) draw_grid_point(v,ar,w,w,date,ui,view,gx,gz,0,0);
     }
 }
 
@@ -277,12 +324,13 @@ void qlcg_atlas_draw_vegetation(AtlasRenderer *ar,const MacroWorld *w,
     float detail=qlcg_smoothf(17.5f,20.0f,ar->zoom);
     float singles=qlcg_smoothf(22.0f,24.0f,ar->zoom);
     if(singles>0) advance_trees(v,deadline-1.0);
-    else {
+    else if (v->singles_visible) {
         qlcg_chunk_build_cancel(v->job);v->job=NULL;
         for(int i=0;i<TREE_CACHE;i++) {
             free(v->chunks[i].trees);memset(&v->chunks[i],0,sizeof(v->chunks[i]));
         }
     }
+    v->singles_visible=singles>0;
     GLuint previous=ui->cur_sprite_tex;
     ui_use_sprite_tex(ui,v->sprites.tex);
     draw_grid(v,ar,w,local,ui,0,opacity*(1-detail),deadline,x,y,width,height);

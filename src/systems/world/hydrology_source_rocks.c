@@ -44,7 +44,6 @@ static void add_spring(RegionData *reg,const MacroWorld *w,const SourceRiverNetw
 
 static void add_rock(RegionData *reg,const MacroWorld *w,const SourceRiverNetwork *n,
                        double x,double z,double scale,double yaw,int archetype) {
-    if(reg->rock_count>=reg->rock_cap) return;
     SurfacePoint g=qlcg_frame_coordinates(&n->frame,x,z);
     double dx=g.x-reg->center_x; dx-=floor(dx/w->circumference+.5)*w->circumference;
     double dz=g.z-reg->center_z,half=(reg->width-1)*reg->step*.5;
@@ -54,7 +53,8 @@ static void add_rock(RegionData *reg,const MacroWorld *w,const SourceRiverNetwor
     float h=qlcg_region_height_at(reg,(float)dx,(float)dz); if(!isfinite(h)) return;
     float water=qlcg_region_water_at(reg,(float)dx,(float)dz);
     if(isfinite(water)&&water>-1e8f&&h<water+.05f&&(!landmark||water-h>scale*.35)) return;
-    PropInstance *p=reg->rocks+reg->rock_count++; memset(p,0,sizeof(*p));
+    PropInstance *p=qlcg_region_append_rock(reg);
+    if (!p) return;
     p->x=(float)dx; p->y=h-.15f; p->z=(float)dz;
     p->scale_x=p->scale_y=p->scale_z=(float)scale; p->rot_y=(float)yaw;
     p->archetype=(uint8_t)archetype; p->r=.46f; p->g=.49f; p->b=.43f;

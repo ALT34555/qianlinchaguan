@@ -24,8 +24,15 @@ void hud_reserve_top(UiContext *ui, float h);
 
 /* 顶栏高（未显为 0），供避让 */
 float game_top_bar_height(UiContext *ui);
+UiRect game_left_hud_bounds(UiContext *ui);
 UiRect game_character_status_bounds(UiContext *ui);
 float game_character_chat_top(UiContext *ui);
+UiRect game_chat_bounds(UiContext *ui, float *opacity);
+UiRect game_inventory_quick_bounds(UiContext *ui);
+struct QlcgDollLifeResident;
+int game_doll_status_rows(UiContext *ui,UiRect r,const struct QlcgDollLifeResident *host,bool compact,float line);
+void game_doll_combat_overlay(UiContext *ui);
+void game_inventory_art(UiContext *ui,InventoryItem item,UiRect r,bool ghost);
 void game_character_status_draw(UiContext *ui);
 
 /* 抽屉宽度（对齐 base），聊天侧栏避让 */

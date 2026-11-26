@@ -162,6 +162,17 @@ static bool find_month(int jdn, QlcgLunarMonth *out_month, int *out_lunar_year) 
     return false;
 }
 
+const QlcgLunarMonth *qlcg_lunar_month(int year,int month,bool leap) {
+    for (int sy=year-1;sy<=year;sy++) {
+        const QlcgSuiTable *s=qlcg_sui_table(sy);
+        for (int i=0;i<s->month_count;i++) {
+            const QlcgLunarMonth *m=s->months+i;
+            if ((i<s->zhengyue_index?sy:sy+1)==year && m->number==month && m->is_leap==leap) return m;
+        }
+    }
+    return NULL;
+}
+
 int qlcg_spring_festival_jdn(int lunar_year) {
     const QlcgSuiTable *sui = qlcg_sui_table(lunar_year - 1);
     if (!sui || sui->zhengyue_index < 0) return 0;

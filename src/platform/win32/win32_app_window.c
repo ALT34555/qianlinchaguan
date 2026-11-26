@@ -141,7 +141,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
                         bool saved_toast = g_app.ui.toast_blocked;
                         g_app.ui.mouse_x = (int)ux;
                         g_app.ui.mouse_y = (int)uy;
-                        g_app.ui.toast_blocked = ui_toast_over_ui(&g_app.ui, &g_app.toasts);
+                        g_app.ui.toast_blocked = app_toast_over_ui(&g_app.ui);
                         bool taken = !game_scene_over_ui(&g_app.ui) &&
                             ui_touch_down(&g_app.touch, &g_app.ui, id, ux, uy);
                         if (ti[i].dwFlags & TOUCHEVENTF_PRIMARY)
@@ -170,7 +170,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             int dy = my - g_app.ui.mouse_y;
             g_app.ui.mouse_x = mx;
             g_app.ui.mouse_y = my;
-            g_app.ui.toast_blocked = ui_toast_over_ui(&g_app.ui, &g_app.toasts);
+            g_app.ui.toast_blocked = app_toast_over_ui(&g_app.ui);
             if (!s_virtual_mouse_down)
                 app_river_craft_pointer(false,g_app.ui.mouse_down);
 
@@ -206,6 +206,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         case WM_LBUTTONDOWN: {
             bool touch_mouse = mouse_from_touch();
             if (touch_mouse && s_primary_touch_consumed) return 0;
+            if (!touch_mouse && app_capture_hand_mouse(QL_KEY_MOUSE_LEFT)) return 0;
             int saved_x = g_app.ui.mouse_x, saved_y = g_app.ui.mouse_y;
             bool saved_toast = g_app.ui.toast_blocked;
             g_app.ui.mouse_x = GET_X_LPARAM(lparam);
@@ -213,7 +214,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             QLCG_DEV_INPUT_LOG("[in] down %d,%d screen %d,%d\n",
                        g_app.ui.mouse_x, g_app.ui.mouse_y,
                        (int)g_app.win_w, (int)g_app.win_h);
-            g_app.ui.toast_blocked = ui_toast_over_ui(&g_app.ui, &g_app.toasts);
+            g_app.ui.toast_blocked = app_toast_over_ui(&g_app.ui);
             /* 兼容鼠标只探测命中，不更新触点 */
             bool touch_taken = false;
             if (g_app.touch.enabled && !game_scene_over_ui(&g_app.ui)) {
@@ -243,9 +244,9 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             g_app.ui.mouse_down    = true;
             g_app.ui.mouse_pressed = true;
             g_app.ui.mouse_clicked = true;
-            if (g_app.inventory_ui.open) {
-                game_inventory_pointer_down(&g_app.ui);
+            if (game_inventory_pointer_down(&g_app.ui) || game_build_pointer_down(&g_app.ui)) {
                 qlcg_platform_capture();
+                return 0;
             }
             app_river_craft_pointer(true,true);
             if(g_app.river_craft.drawing) qlcg_platform_capture();
@@ -281,7 +282,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             if (!g_app.terrain.mouse_captured && GetCapture() == hwnd) ReleaseCapture();
             return 0;
         case WM_CAPTURECHANGED:
-            if (!g_app.ui.mouse_down && !s_virtual_mouse_down) return 0;
+            if (!g_app.ui.mouse_down && !g_app.ui.right_down && !s_virtual_mouse_down) return 0;
         case WM_KILLFOCUS:
             s_primary_touch_consumed = s_virtual_mouse_down = false;
             app_key_track_clear();   /* 丢焦点时别把按键卡住 */
@@ -295,13 +296,15 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             g_app.ui.right_down = false;
             g_app.ui.right_clicked = false;
             game_inventory_pointer_cancel();
+            game_build_pointer_cancel();
             g_app.river_craft.drawing = false;
             g_app.ui.drag_slider_id = -1;
             return 0;
         case WM_RBUTTONDOWN:
+            if (app_capture_hand_mouse(QL_KEY_MOUSE_RIGHT)) return 0;
             g_app.ui.mouse_x = GET_X_LPARAM(lparam);
             g_app.ui.mouse_y = GET_Y_LPARAM(lparam);
-            g_app.ui.toast_blocked = ui_toast_over_ui(&g_app.ui, &g_app.toasts);
+            g_app.ui.toast_blocked = app_toast_over_ui(&g_app.ui);
             g_app.ui.right_down    = game_build_open() || !game_scene_over_ui(&g_app.ui);
             g_app.ui.right_clicked = true;
             return 0;
@@ -336,6 +339,9 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         case WM_KEYUP:
             app_key_track((unsigned int)wparam, false);
             return 0;
+        case WM_SYSKEYUP:
+            app_key_track((unsigned int)wparam, false);
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_KEYDOWN:
             app_input_key_down((unsigned)wparam, (lparam & 0x40000000) != 0);
             return 0;

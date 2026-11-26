@@ -4,6 +4,12 @@
     {"trigger": "watch_field", "radius": 16, "speaker": "守夜人", "lines": ["田里种着庄稼，请沿田边走。"]}
   ],
   "actions": [
+    {"id": "priest_rounds", "phases": [
+      {"from": "home", "to": "via", "duration": 0.2, "state": "walk"},
+      {"from": "via", "to": "work", "duration": 0.2, "state": "walk"},
+      {"from": "work", "to": "work", "duration": 0.4, "state": "idle"},
+      {"from": "work", "to": "home", "duration": 0.2, "state": "walk"}
+    ]},
     {"id": "village_work", "phases": [
       {"from": "home", "to": "square", "duration": 0.05555555555555556, "state": "walk"},
       {"from": "square", "to": "via", "duration": 0.05555555555555556, "state": "walk"},
@@ -26,9 +32,31 @@
     ]},
     {"id": "village_watch", "phases": [
       {"from": "home", "to": "home", "duration": 1, "state": "watch"}
+    ]},
+    {"id": "caravan_signal", "phases": [
+      {"from": "work", "to": "work", "duration": 1, "state": "signal"}
+    ]},
+    {"id": "caravan_survey", "phases": [
+      {"from": "home", "to": "via", "duration": 0.1, "state": "walk"},
+      {"from": "via", "to": "work", "duration": 0.08, "state": "run"},
+      {"from": "work", "to": "work", "duration": 0.59, "state": "survey"},
+      {"from": "work", "to": "home", "duration": 0.23, "state": "walk"}
+    ]},
+    {"id": "caravan_patrol", "phases": [
+      {"from": "home", "to": "work", "duration": 0.25, "state": "patrol"},
+      {"from": "work", "to": "work", "duration": 0.5, "state": "guard"},
+      {"from": "work", "to": "home", "duration": 0.25, "state": "patrol"}
+    ]},
+    {"id": "caravan_craft", "phases": [
+      {"from": "work", "to": "work", "duration": 1, "state": "craft"}
     ]}
   ],
   "schedules": [{
+    "id": "priest_calendar",
+    "normal": [{"start": 0, "end": 24, "cycle_hours": 1, "action": "priest_rounds"}],
+    "rest": [{"start": 0, "end": 24, "cycle_hours": 1, "action": "priest_rounds"}],
+    "festival": [{"start": 0, "end": 24, "cycle_hours": 1, "action": "priest_rounds"}]
+  }, {
     "id": "village_calendar",
     "normal": [
       {"start": 6, "end": 18, "cycle_hours": 2, "when": "work_available", "action": "village_work"},
@@ -63,10 +91,90 @@
       {"start": 10, "end": 20, "cycle_hours": 10, "action": "village_square"},
       {"start": 0, "end": 24, "action": "village_sleep"}
     ]
+  }, {
+    "id": "caravan_leader_calendar",
+    "normal": [
+      {"start": 6, "end": 18, "cycle_hours": 2, "action": "caravan_signal"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "rest": [
+      {"start": 8, "end": 16, "cycle_hours": 2, "action": "caravan_signal"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "festival": [
+      {"start": 8, "end": 14, "cycle_hours": 2, "action": "caravan_signal"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ]
+  }, {
+    "id": "caravan_scout_calendar",
+    "normal": [
+      {"start": 6, "end": 18, "cycle_hours": 2, "action": "caravan_survey"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "rest": [
+      {"start": 8, "end": 16, "cycle_hours": 2, "action": "caravan_survey"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "festival": [
+      {"start": 8, "end": 14, "cycle_hours": 2, "action": "caravan_survey"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ]
+  }, {
+    "id": "caravan_guard_calendar",
+    "normal": [
+      {"start": 16, "end": 6, "cycle_hours": 3, "action": "caravan_patrol"},
+      {"start": 10, "end": 16, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "rest": [
+      {"start": 16, "end": 6, "cycle_hours": 3, "action": "caravan_patrol"},
+      {"start": 10, "end": 16, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "festival": [
+      {"start": 16, "end": 6, "cycle_hours": 3, "action": "caravan_patrol"},
+      {"start": 10, "end": 16, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ]
+  }, {
+    "id": "caravan_craft_calendar",
+    "normal": [
+      {"start": 6, "end": 18, "cycle_hours": 2, "action": "caravan_craft"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "rest": [
+      {"start": 8, "end": 16, "cycle_hours": 2, "action": "caravan_craft"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ],
+    "festival": [
+      {"start": 8, "end": 14, "cycle_hours": 2, "action": "caravan_craft"},
+      {"start": 18, "end": 22, "action": "village_campfire"},
+      {"start": 0, "end": 24, "action": "village_sleep"}
+    ]
   }],
   "doll_types": [
+    {"id": "priest_type", "name": "祭师", "role": 9, "home": [-3, 0], "work": [3, 0], "via": [0, 3], "facing": [0, 1], "meeting": [0, 0], "schedule": "priest_calendar"},
     {"id": "farmer_type", "name": "农耕村民", "role": 0, "home": [0.8, -1], "work": [26.4, 0.8], "via": [8, 0.8], "facing": [-1, 0], "meeting": [0.7, -0.4], "schedule": "village_calendar"},
     {"id": "artisan_type", "name": "加工村民", "role": 1, "home": [1.8, 0.8], "work": [0.8, 3.3], "via": [0.8, 2.05], "facing": [-1, 0], "meeting": [2.4, 0], "schedule": "village_calendar"},
-    {"id": "scout_type", "name": "巡领村民", "role": 2, "home": [0.8, 1.8], "work": [0.8, -6], "via": [0.8, -2.6], "facing": [0, -1], "meeting": [0.3, 2.6], "schedule": "village_watch_calendar"}
+    {"id": "scout_type", "name": "巡领村民", "role": 2, "home": [0.8, 1.8], "work": [0.8, -6], "via": [0.8, -2.6], "facing": [0, -1], "meeting": [0.3, 2.6], "schedule": "village_watch_calendar"},
+    {"id": "forager_type", "name": "采集者", "role": 7, "home": [1.8, 0], "work": [26, 8], "via": [10, 4], "facing": [-1, 0], "meeting": [2.4, 0], "behavior": "village_day"},
+    {"id": "mason_type", "name": "石匠", "role": 10, "home": [1.8, 0], "work": [-24, 14], "via": [-10, 5], "facing": [1, 0], "meeting": [2.4, 0], "behavior": "village_day"},
+    {"id": "carpenter_type", "name": "木匠", "role": 8, "home": [1.8, 0], "work": [24, -14], "via": [10, -5], "facing": [-1, 0], "meeting": [2.4, 0], "behavior": "village_day"},
+    {"id": "caravan_leader_type", "name": "领队", "role": 3, "home": [0, 0], "work": [2.6, 0], "via": [1.2, 0], "facing": [0, -1], "meeting": [0.8, 0],
+      "schedule": "caravan_leader_calendar", "dialogues": [{ "trigger": "signal", "lines": ["出发前再清点一次，把后面的人也叫上。"] }]},
+    {"id": "caravan_scout_type", "name": "勘察者", "role": 4, "home": [0, 0], "work": [2.6, 0], "via": [1.2, 0], "facing": [0, -1], "meeting": [0.8, 0],
+      "schedule": "caravan_scout_calendar", "dialogues": [{ "trigger": "survey", "lines": ["前面的地势看过了，沿缓坡走。"] }]},
+    {"id": "caravan_guard_type", "name": "保卫者", "role": 5, "home": [0, 0], "work": [2.6, 0], "via": [1.2, 0], "facing": [0, -1], "meeting": [0.8, 0],
+      "schedule": "caravan_guard_calendar", "dialogues": [{ "trigger": "guard", "lines": ["我在这边守着，换班时叫我。"] }]},
+    {"id": "caravan_craft_type", "name": "工匠", "role": 6, "home": [0, 0], "work": [2.6, 0], "via": [1.2, 0], "facing": [0, -1], "meeting": [0.8, 0],
+      "schedule": "caravan_craft_calendar", "dialogues": [{ "trigger": "craft", "lines": ["这根绑绳松了，换一根就好。"] }]}
   ]
 }

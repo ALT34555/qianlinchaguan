@@ -12,6 +12,7 @@ typedef struct {
 } RiverBuffer;
 typedef struct { int kind,cell; RiverBuffer buffer; } RiverArchiveUpdate;
 struct RiverArchive *qlcg_river_archive_create(uint32_t terrain_version);
+bool qlcg_river_archive_legacy_mountains(const struct RiverArchive *archive);
 uint32_t qlcg_river_archive_terrain(const MacroWorld *w);
 void qlcg_river_archive_readonly_begin(const MacroWorld *w);
 bool qlcg_river_archive_readonly_end(void);
@@ -21,6 +22,7 @@ int qlcg_river_archive_get(const MacroWorld *w,int kind,int cell,RiverBuffer *b)
 int qlcg_river_archive_put(MacroWorld *w,int kind,int cell,const RiverBuffer *b);
 int qlcg_river_archive_commit(MacroWorld *w,const RiverArchiveUpdate *updates,int count);
 uint64_t qlcg_river_archive_next_id(MacroWorld *w);
+void qlcg_river_archive_dispose(struct RiverArchive *archive);
 void qlcg_river_archive_free(MacroWorld *w);
 bool qlcg_river_archive_write(FILE *file,const MacroWorld *w);
 bool qlcg_river_archive_encode_compact(const MacroWorld *w,uint8_t **out_buf,size_t *out_size);

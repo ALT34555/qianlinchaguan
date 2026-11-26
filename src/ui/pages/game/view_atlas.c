@@ -1,10 +1,12 @@
 /* 游戏内舆图：工具条、视口、详情栏、左下刻度块 */
 #include "app/app_state.h"
+#include "app/app_doll_control.h"
 #include "atlas/atlas_tiles.h"
 #include "systems/world/world_infinite.h"
 #include "hud_layout.h"
 #include "view_atlas_layers.h"
 #include "hud_civilization.h"
+#include "panel_build.h"
 
 /* base 全局行高 */
 #define ATLAS_LINE 1.62f
@@ -68,7 +70,7 @@ bool game_view_atlas(UiContext *ui) {
     float vp_x = sx;
     float vp_y = sy + bar_h + tools_h;
     float vp_w = (float)ui->win_w - (ui->safe_edges[0]+ui->safe_edges[2]);
-    float vp_h = (float)ui->win_h - vp_y - sy - det_h;
+    float vp_h = (float)ui->win_h - vp_y - ui->safe_edges[3] - det_h;
     if (vp_w < 1.0f) vp_w = 1.0f;
     if (vp_h < 1.0f) vp_h = 1.0f;
 
@@ -117,18 +119,24 @@ bool game_view_atlas(UiContext *ui) {
             int hcz = hover?(int)floor(local_z / QLCG_CHUNK_SIZE_M):0;
             qlcg_atlas_inspect_hover(&g_app.atlas,hover,hcx,hcz);
 
+            if (!g_app.river_craft.active && survival && ui->mouse_dblclicked && hover &&
+                game_build_remote((int)floor(mwx/CHUNK_SIZE),(int)floor(mwz/CHUNK_SIZE))) return true;
             if (!g_app.river_craft.active && (!survival || qlcg_world_flat(g_app.world)) && ui->mouse_dblclicked) {
                 if(app_atlas_airdrop(mwx,mwz)) {
                     app_push_toast_k(UI_TOAST_SUCCESS, NULL, tr("atlas.airdrop.done"));
                     return true;
                 }
             }
-            if(hover==g_app.world && g_app.river_craft.active&&g_app.river_craft.tool!=11&&ui->mouse_clicked) {
+            if(app_doll_controlled(NULL) && hover==g_app.world && g_app.river_craft.active&&g_app.river_craft.tool!=11&&ui->mouse_clicked) {
                 double scale=calc_zoom_scale(&g_app.atlas,g_app.world,vp_w);
                 app_river_craft_click(mwx,mwz,fmin(512,fmax(2,12/fmax(1e-9,scale))));
             } else if (!g_app.river_craft.active && !survival && ui->mouse_clicked) {
-                if (g_app.atlas.eng_tool == ENG_TOOL_NONE) {
-                    g_app.atlas.has_selection = true;
+                if (!app_doll_controlled(NULL) || g_app.atlas.eng_tool == ENG_TOOL_NONE) {
+                    g_app.atlas.has_selection = hover!=NULL;
+                    g_app.atlas.sel_plane_x=hover?hover->opt.plane_x:0;
+                    g_app.atlas.sel_plane_z=hover?hover->opt.plane_z:0;
+                    g_app.atlas.roster_open=false;
+                    g_app.atlas.roster_choice=(QlcgDollRef){0};
                     g_app.atlas.sel_info = g_app.atlas.hover_info;
                 } else if (hover==g_app.world && g_app.atlas.eng_tool == ENG_TOOL_RIVER_DIVERT) {
                     if (!g_app.atlas.river_Release_pending) {
@@ -215,7 +223,7 @@ bool game_view_atlas(UiContext *ui) {
         if (hit) {
             switch (act[i]) {
                 case 0:
-                    if (survival) app_toggle_world_view();
+                    if (survival || app_doll_controlled(NULL)) app_toggle_world_view();
                     else app_airdrop_to_chunk(g_app.player_cx, g_app.player_cz, true);
                     return true;
                 case 1: g_app.atlas.layer_panel_open = !g_app.atlas.layer_panel_open; break;
@@ -285,7 +293,8 @@ bool game_view_atlas(UiContext *ui) {
         atlas_tip_block(ui, sx + 12.0f * z, bottom, box_w, l1, l2);
     }
 
-    game_civilization_draw(ui);
+    if (game_civilization_draw(ui)) return true;
+    if (game_atlas_doll_roster(ui)) return true;
     game_atlas_layer_panel(ui);
     app_river_craft_draw(ui,vp_x,vp_y,vp_w,vp_h);
     return false;

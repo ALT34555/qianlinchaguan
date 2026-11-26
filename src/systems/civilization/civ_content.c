@@ -174,7 +174,7 @@ bool qlcg_civ_content_load(const char *builtins,const char *mods,char *error,siz
         QlcgFarmlandType f=made->farms[0];strcpy(f.id,"qlcg.dry_field");strcpy(f.name,"旱田");made->farms[made->nf++]=f;
         for(int i=0;i<2;i++){
             QlcgCropType t=made->crops[i];strcpy(t.id,i?"nong.ma":"nong.su");strcpy(t.farmland_id,f.id);
-            strcpy(t.name,i?"麻":"粟");t.annual_food=i?0:1800;t.selectable=true;made->crops[made->nc++]=t;
+            strcpy(t.name,i?"麻":"粟");t.annual_food=i?0:6480;t.selectable=true;made->crops[made->nc++]=t;
         }
         fprintf(stderr,"[civilization] builtin definitions unavailable; safe defaults retained\n");
     } else if(mods&&!directory(made,mods,false,error,capacity)) {

@@ -1,3 +1,6 @@
+#include "systems/world/world_polity.h"
+#include "systems/world/world_town.h"
+#include "systems/world/world_claims.h"
 /* 舆图资源：上下文、纹理上传与视图复位 */
 #include "atlas_view.h"
 #include "../core/math_util.h"
@@ -22,9 +25,9 @@ bool qlcg_atlas_gpu_restore(AtlasRenderer *ar) {
     ar->prog = qlcg_gl_compile_program(ATLAS_VS_SRC, ATLAS_FS_SRC);
     if(!ar->prog) return false;
     glUseProgram(ar->prog);
-    const char *samplers[]={"uTex0","uTex1","uSatTex","uTileTex","uTileMeta","uRainTex","uTileWater","uZoneTex"};
-    const int slots[]={0,1,2,3,4,5,6,8};
-    for(int i=0;i<8;i++)glUniform1i(qlcg_gl_uniform(ar->prog,samplers[i]),slots[i]);
+    const char *samplers[]={"uTex0","uTex1","uSatTex","uTileTex","uTileMeta","uRainTex","uTileWater","uZoneTex","uBorderTex"};
+    const int slots[]={0,1,2,3,4,5,6,8,9};
+    for(size_t i=0;i<sizeof(slots)/sizeof(slots[0]);i++)glUniform1i(qlcg_gl_uniform(ar->prog,samplers[i]),slots[i]);
     {
         float zc[QLCG_CLIMATE_TYPES * 3];
         for (int z = 0; z < QLCG_CLIMATE_TYPES; z++) {
@@ -89,14 +92,20 @@ void qlcg_atlas_inspect_hover(AtlasRenderer *ar,const MacroWorld *w,int cx,int c
 
 void qlcg_atlas_release_world(AtlasRenderer *ar) {
     ar->hover_world=NULL;ar->hover_info=ar->hover_cached_info=(ChunkInspectInfo){0};
+    ar->has_selection=false;ar->sel_info=(ChunkInspectInfo){0};
+    ar->roster_open=false;ar->roster_choice=(QlcgDollRef){0};
     qlcg_atlas_rivers_release(ar);
     qlcg_atlas_vegetation_release(ar);
+    qlcg_atlas_chunk_labels_release(ar);
+    qlcg_atlas_polity_marks_release(ar);
+    qlcg_atlas_caves_release(ar);
     qlcg_atlas_tiles_destroy(ar->tiles);
     ar->tiles = NULL;
     qlcg_gl_delete_textures(1,&ar->eclipse_tex);ar->eclipse_tex=0;
     ar->eclipse_ready=false;ar->astronomy_overlay=false;
-    GLuint textures[] = {ar->data_tex0, ar->data_tex1, ar->sat_tex, ar->rain_tex, ar->zone_tex};
-    qlcg_gl_delete_textures(5, textures);
+    GLuint textures[] = {ar->data_tex0, ar->data_tex1, ar->sat_tex, ar->rain_tex, ar->zone_tex, ar->border_tex};
+    qlcg_gl_delete_textures(6, textures);
+    ar->border_tex=0;ar->uploaded_border_depth=0;
     ar->data_tex0 = ar->data_tex1 = ar->sat_tex = ar->rain_tex = ar->zone_tex = 0;
     ar->tex_w = ar->tex_h = ar->rain_tex_w = ar->rain_tex_h = 0;
     ar->world_upload_pending = false;
@@ -142,38 +151,156 @@ static AtlasGrid atlas_grid(const MacroWorld *w) {
     return g;
 }
 
-static int first_texel(int cell,double origin,double span,int pixels) {
+static int first_texel(double cell,double origin,double span,int pixels) {
     double texel=ceil(((double)cell-origin)*pixels/span-.5);
     return (int)fmax(0,fmin(pixels,texel));
 }
 
+static uint32_t jurisdiction_revision(const MacroWorld *w) {
+    if (!w->planes) return w->jurisdiction_revision;
+    uint32_t sum=0;
+    for (size_t i=0;i<w->planes->count;i++) sum+=w->planes->items[i]->jurisdiction_revision;
+    return sum;
+}
+
+typedef struct {
+    double plane_x,plane_z;
+    int x,z;
+    const MacroWorld *source;
+} AtlasSample;
+
+static void flat_sample(const MacroWorld *w,const AtlasGrid *g,int u,int v,AtlasSample *s) {
+    double x=floor(g->origin_x+(u+.5)*g->span_x/g->width),z=floor(g->origin_z+(v+.5)*g->span_z/g->height);
+    double px=floor(x/g->pitch),pz=floor(z/g->pitch);
+    if (px!=s->plane_x || pz!=s->plane_z) {
+        s->source=atlas_plane(w,px,pz);
+        s->plane_x=px;s->plane_z=pz;
+    }
+    s->x=(int)(x-px*g->pitch);s->z=(int)(z-pz*g->pitch);
+}
+
+typedef struct {int texel,x,z,id,line,fill,tie;} DistrictMark;
+static int district_texel(const MacroWorld *w,const MacroWorld *source,const AtlasGrid *g,int cell) {
+    if (!qlcg_world_flat(w)) return cell;
+    double x=cell%source->columns+((double)source->opt.plane_x-w->opt.plane_x)*g->pitch;
+    double z=cell/source->columns+((double)source->opt.plane_z-w->opt.plane_z)*g->pitch;
+    int u=first_texel(x,g->origin_x,g->span_x,g->width),v=first_texel(z,g->origin_z,g->span_z,g->height);
+    if (u>=g->width || v>=g->height || floor(g->origin_x+(u+.5)*g->span_x/g->width)!=x ||
+        floor(g->origin_z+(v+.5)*g->span_z/g->height)!=z) return -1;
+    return v*g->width+u;
+}
+static bool append_mark(DistrictMark **marks,size_t *count,size_t *cap,const AtlasRenderer *ar,
+                        const MacroWorld *w,const MacroWorld *source,const AtlasGrid *g,
+                        int x,int z,int id,int tie) {
+    int side=source->opt.chunks_per_cell;
+    int gx=x+source->columns*side/2,gz=z+source->rows*side/2;
+    int cell=(gz/side)*source->columns+gx/side,pos=district_texel(w,source,g,cell);
+    if (pos<0 || (tie<0 && qlcg_district_base_owner(source,cell,x,z)==id)) return true;
+    if (*count==*cap) {
+        size_t capacity=*cap?*cap*2:128;
+        DistrictMark *v=realloc(*marks,capacity*sizeof(*v));
+        if (!v) return false;
+        *marks=v;*cap=capacity;
+    }
+    DistrictMark m={.texel=pos,.x=gx%side,.z=gz%side,.tie=tie};
+    if (id>=0) {
+        const TerritoryFaction *f=source->factions+id,*line=qlcg_polity_at_depth(source,f,ar->display.border_depth-1);
+        m.id=line->id+1;m.line=line->main_color&0xffffffu;
+        m.fill=qlcg_polity_at_depth(source,f,ar->polity_depth)->main_color&0xffffffu;
+    }
+    (*marks)[(*count)++]=m;
+    return true;
+}
+static bool upload_borders(AtlasRenderer *ar,const MacroWorld *w) {
+    AtlasGrid grid=atlas_grid(w);
+    int tw=grid.width,th=grid.height;
+    size_t count=(size_t)tw*th,worlds=w->planes?w->planes->count:1,used=0,cap=0;
+    DistrictMark *marks=NULL;
+    for (size_t i=0;i<worlds;i++) {
+        const MacroWorld *source=w->planes?w->planes->items[i]:w;
+        if (!source->districts) continue;
+        for (int j=0;j<source->faction_count;j++) {
+            const TerritoryFaction *f=source->factions+j;
+            if (!f->active) continue;
+            int head=qlcg_district_shared_first(source,f->flag_cell);
+            if (head<0 || qlcg_district_base_owner(source,f->flag_cell,f->cx,f->cz)<0) continue;
+            int tie=0;
+            for (int k=head;k>=0;k=qlcg_district_shared_next(source,k)) tie+=strcmp(source->factions[k].uid,f->uid)<0;
+            if (!append_mark(&marks,&used,&cap,ar,w,source,&grid,f->cx,f->cz,j,tie)) goto failed;
+        }
+        size_t n;
+        const QlcgChunkClaim *claims=qlcg_claims_list(source,&n);
+        for (size_t j=0;j<n;j++) if (!append_mark(&marks,&used,&cap,ar,w,source,&grid,
+            claims[j].cx,claims[j].cz,claims[j].faction,-1)) goto failed;
+        const QlcgVacancy *holes=qlcg_claims_vacancies(source,&n);
+        for (size_t j=0;j<n;j++) if (!append_mark(&marks,&used,&cap,ar,w,source,&grid,
+            holes[j].cx,holes[j].cz,-1,-1)) goto failed;
+    }
+    size_t next=count;
+    size_t rows=th+(2*used+tw-1)/tw;
+    float (*data)[4]=calloc((size_t)tw*rows,sizeof(*data));
+    if (!data) goto failed;
+    bool flat=qlcg_world_flat(w);
+    AtlasSample sample={.plane_x=INFINITY};
+    for (int v=0;v<th;v++) for (int u=0;u<tw;u++) {
+        int at=v*tw+u,cell=at;
+        const MacroWorld *source=w;
+        if (flat) {
+            flat_sample(w,&grid,u,v,&sample);source=sample.source;
+            if (!source || sample.x>=source->columns || sample.z>=source->rows) continue;
+            cell=sample.z*source->columns+sample.x;
+        }
+        if (!source->jurisdiction || source->water[cell]==1 || source->water[cell]==2) continue;
+        int id=source->jurisdiction[cell];
+        if ((unsigned)id>=(unsigned)source->faction_count || !source->factions[id].active) continue;
+        const TerritoryFaction *owner=qlcg_polity_at_depth(source,source->factions+id,ar->display.border_depth-1);
+        data[at][0]=(float)(owner->id+1);data[at][1]=(float)(owner->main_color&0xffffffu);
+    }
+    for (size_t j=0;j<used;j++) data[marks[j].texel][3]++;
+    for (size_t j=0;j<count;j++) if (data[j][3]) {
+        data[j][2]=(float)next;next+=2*(size_t)data[j][3];data[j][3]=0;
+    }
+    for (size_t j=0;j<used;j++) {
+        const DistrictMark *m=marks+j;float *header=data[m->texel];
+        size_t k=(size_t)header[2]+2*(size_t)header[3]++;
+        data[k][0]=(float)m->x;data[k][1]=(float)m->z;data[k][2]=(float)m->id;data[k][3]=(float)m->line;
+        data[k+1][0]=(float)m->fill;data[k+1][1]=(float)m->tie;
+    }
+    free(marks);
+    if (!ar->border_tex) glGenTextures(1,&ar->border_tex);
+    glBindTexture(GL_TEXTURE_2D,ar->border_tex);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,tw,(int)((next+tw-1)/tw),0,GL_RGBA,GL_FLOAT,data);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    free(data);
+    return true;
+failed:
+    free(marks);return false;
+}
+
 static bool upload_rect(const GLuint textures[4],const MacroWorld *w,const AtlasGrid *grid,
-                        MacroCellRect rect,bool allocate) {
+                        MacroCellRect rect,bool allocate,int depth,bool zones_only) {
     int width=rect.x1-rect.x0,height=rect.z1-rect.z0;
     size_t count=(size_t)width*height;
     bool flat=qlcg_world_flat(w);
-    int tw=grid->width,th=grid->height,pitch=grid->pitch;
-    double origin_x=grid->origin_x,origin_z=grid->origin_z,span_x=grid->span_x,span_z=grid->span_z;
-    float *buf0=malloc(count*4*sizeof(float));
-    uint8_t *buf1=malloc(count*4),*bufs=malloc(count*4),*bufz=malloc(count);
-    bool ok=buf0&&buf1&&bufs&&bufz;
+    int tw=grid->width;
+    float *buf0=zones_only?NULL:malloc(count*4*sizeof(float));
+    uint8_t *buf1=zones_only?NULL:malloc(count*4),*bufs=zones_only?NULL:malloc(count*4),*bufz=calloc(count,4);
+    bool ok=bufz && (zones_only || (buf0&&buf1&&bufs));
     if(!ok) goto done;
-    double cached_x=INFINITY,cached_z=INFINITY;
-    const MacroWorld *cached=NULL;
+    AtlasSample sample={.plane_x=INFINITY};
     for (int i=0;i<width*height;i++) {
         int u=rect.x0+i%width,v=rect.z0+i/width;
-        bufz[i] = QLCG_ZONE_UNKNOWN;
+        bufz[4*i] = QLCG_ZONE_UNKNOWN;
         const MacroWorld *source=w;int cell=v*tw+u;
         if(flat) {
-            double x=floor(origin_x+(u+.5)*span_x/tw),y=floor(origin_z+(v+.5)*span_z/th);
-            double px=floor(x/pitch),py=floor(y/pitch);
-            int lx=(int)(x-px*pitch),ly=(int)(y-py*pitch);
-            if(px!=cached_x || py!=cached_z) {
-                cached=atlas_plane(w,px,py);cached_x=px;cached_z=py;
-            }
-            source=cached;cell=ly*w->columns+lx;
+            flat_sample(w,grid,u,v,&sample);
+            int lx=sample.x,ly=sample.z;
+            double px=sample.plane_x,py=sample.plane_z;
+            source=sample.source;cell=ly*w->columns+lx;
             bool sea=lx==w->columns || ly==w->rows;
             if(sea || !source) {
+                if (zones_only) continue;
                 bool known=source!=NULL;
                 if(lx==w->columns) known|=atlas_plane(w,px+1,py)!=NULL;
                 if(ly==w->rows) known|=atlas_plane(w,px,py+1)!=NULL;
@@ -184,6 +311,20 @@ static bool upload_rect(const GLuint textures[4],const MacroWorld *w,const Atlas
                 continue;
             }
         }
+        bool governed=false;
+        if (source->jurisdiction && source->water[cell]!=1 && source->water[cell]!=2) {
+            int id=source->jurisdiction[cell];
+            if (id>=0 && id<source->faction_count && source->factions[id].active) {
+                uint32_t color=qlcg_polity_at_depth(source,source->factions+id,depth)->main_color;
+                bufz[i*4+1]=(uint8_t)(color>>16);
+                bufz[i*4+2]=(uint8_t)(color>>8);
+                bufz[i*4+3]=(uint8_t)color;
+                governed=true;
+            }
+        }
+        bufz[4*i] = (uint8_t)qlcg_climate_type_index_cell(source,cell);
+
+        if (zones_only) continue;
         float sh = source->shade[cell];
         for (int ch = 0; ch < 3; ch++)
             buf0[i * 4 + ch] = qlcg_clampi((int)(source->base_rgb[cell * 3 + ch] * sh), 0, 255) / 255.0f;
@@ -204,8 +345,8 @@ static bool upload_rect(const GLuint textures[4],const MacroWorld *w,const Atlas
         if (ctype >= 200 && ctype < 300)  mask |= (1u << 4);   /* 寒带 */
         if (ctype >= 300 && ctype < 400)  mask |= (1u << 5);   /* 温带 */
         if (ctype >= 400)                 mask |= (1u << 6);   /* 亚热带与热带 */
+        if (governed) mask|=2u;
         buf1[i * 4 + 3] = mask;
-        bufz[i] = (uint8_t)qlcg_climate_type_index_cell(source,cell);
 
         bufs[i * 4 + 0] = (uint8_t)qlcg_clampi((int)((float)source->sat_rgb[cell * 3 + 0] * sh), 0, 255);
         bufs[i * 4 + 1] = (uint8_t)qlcg_clampi((int)((float)source->sat_rgb[cell * 3 + 1] * sh), 0, 255);
@@ -214,10 +355,10 @@ static bool upload_rect(const GLuint textures[4],const MacroWorld *w,const Atlas
     }
 
     const void *pixels[]={buf0,buf1,bufs,bufz};
-    for(int i=0;i<4;i++) {
+    for(int i=zones_only?3:0;i<4;i++) {
         GLenum type=i==0?GL_FLOAT:GL_UNSIGNED_BYTE;
-        GLenum format=i==3?GL_RED:GL_RGBA;
-        GLint storage=i==0?GL_RGBA32F:(i==3?GL_R8:GL_RGBA8);
+        GLenum format=GL_RGBA;
+        GLint storage=i==0?GL_RGBA32F:GL_RGBA8;
         glBindTexture(GL_TEXTURE_2D,textures[i]);
         if(i==3) glPixelStorei(GL_UNPACK_ALIGNMENT,1);
         if(allocate) glTexImage2D(GL_TEXTURE_2D,0,storage,width,height,0,format,type,pixels[i]);
@@ -264,6 +405,7 @@ static void update_world(AtlasRenderer *ar,const MacroWorld *w,bool force_full) 
     if(changed_world) {
         qlcg_atlas_rivers_release(ar);
         qlcg_atlas_vegetation_release(ar);
+        qlcg_atlas_chunk_labels_release(ar);
         qlcg_atlas_tiles_destroy(ar->tiles);ar->tiles=NULL;
         ar->detail_world=w;ar->eclipse_ready=false;
     }
@@ -272,7 +414,7 @@ static void update_world(AtlasRenderer *ar,const MacroWorld *w,bool force_full) 
     size_t planes=w->planes?w->planes->count:0;
     bool allocate=ar->tex_w!=grid.width||ar->tex_h!=grid.height||!ar->zone_tex;
     bool full=force_full||changed_world||allocate||ar->world_upload_pending||planes!=ar->synced_plane_count||
-              (!w->chunk_claims&&ar->synced_terr_rev!=w->territory_revision);
+              (ar->synced_jurisdiction!=jurisdiction_revision(w) || (!w->chunk_claims&&ar->synced_terr_rev!=w->territory_revision));
     MacroCellRect rects[4*QLCG_ATLAS_CHANGE_HISTORY];
     int count=full?-1:qlcg_world_atlas_changes(w,ar->synced_atlas_rev,rects,4*QLCG_ATLAS_CHANGE_HISTORY);
     if(count<0) {
@@ -295,7 +437,7 @@ static void update_world(AtlasRenderer *ar,const MacroWorld *w,bool force_full) 
             r.z1=first_texel(r.z1,grid.origin_z,grid.span_z,grid.height);
         }
         if(r.x0>=r.x1||r.z0>=r.z1) continue;
-        if(!upload_rect(textures,w,&grid,r,allocate))return;
+        if(!upload_rect(textures,w,&grid,r,allocate,ar->polity_depth,false))return;
         uploaded=true;
     }
     if(uploaded)finish_textures(textures,flat,full);
@@ -304,6 +446,9 @@ static void update_world(AtlasRenderer *ar,const MacroWorld *w,bool force_full) 
     ar->tex_w=grid.width;ar->tex_h=grid.height;
     ar->synced_atlas_rev=w->atlas_revision;
     ar->synced_terr_rev=w->territory_revision;
+    ar->synced_jurisdiction=jurisdiction_revision(w);
+    if (full) ar->uploaded_polity_depth=ar->polity_depth;
+    if (uploaded) ar->uploaded_border_depth=0;
     ar->synced_plane_count=planes;
     ar->world_upload_pending=false;
     ar->rain_key_day=UINT32_MAX;
@@ -316,10 +461,30 @@ void qlcg_atlas_upload_world(AtlasRenderer *ar,const MacroWorld *w) {
 
 void qlcg_atlas_sync_world(AtlasRenderer *ar,const MacroWorld *w) {
     if(ar->detail_world!=w||ar->world_upload_pending||ar->synced_atlas_rev!=w->atlas_revision||
-       (!w->chunk_claims&&ar->synced_terr_rev!=w->territory_revision)||
+       (ar->synced_jurisdiction!=jurisdiction_revision(w) || (!w->chunk_claims&&ar->synced_terr_rev!=w->territory_revision))||
        (!qlcg_world_flat(w)&&(ar->tex_w!=w->columns||ar->tex_h!=w->rows))||
        ar->synced_plane_count!=(w->planes?w->planes->count:0)||!ar->tex_w||!ar->tex_h)
         update_world(ar,w,false);
+    if (!w->jurisdiction || ar->world_upload_pending) return;
+    bool borders=qlcg_atlas_layer_opacity(&ar->display,LAYER_CIVILIZATION)>0;
+    if (!borders && ar->quick_filter!=FILTER_CLAIMED) return;
+    uint32_t revision=0;
+    if (w->planes) {
+        for (size_t i=0;i<w->planes->count;i++) revision+=w->planes->items[i]->territory_revision;
+    } else revision=w->territory_revision;
+    if (revision!=ar->border_territory_revision) {
+        ar->border_territory_revision=revision;
+        ar->uploaded_polity_depth=-1;ar->uploaded_border_depth=0;
+    }
+    if ((ar->uploaded_border_depth!=ar->display.border_depth || ar->uploaded_polity_depth!=ar->polity_depth) && upload_borders(ar,w))
+        ar->uploaded_border_depth=ar->display.border_depth;
+    if (ar->uploaded_polity_depth!=ar->polity_depth) {
+        AtlasGrid grid=atlas_grid(w);
+        GLuint textures[4]={0,0,0,ar->zone_tex};
+        MacroCellRect rect={0,0,grid.width,grid.height};
+        if (upload_rect(textures,w,&grid,rect,false,ar->polity_depth,true))
+            ar->uploaded_polity_depth=ar->polity_depth;
+    }
 }
 
 /* 重置视图（全览或聚焦出生点） */
@@ -360,6 +525,8 @@ const char *qlcg_atlas_layer_name(AtlasLayerId id) {
         case LAYER_VEGETATION: return tr("layer.vegetation");
         case LAYER_DEPTH:       return tr("layer.depth");
         case LAYER_SOURCE_RIVERS: return tr("layer.sourceRivers");
+        case LAYER_CAVES:       return tr("layer.caves");
+        case LAYER_MINES:       return tr("layer.mines");
         default:                return tr("layer.unknown");
     }
 }

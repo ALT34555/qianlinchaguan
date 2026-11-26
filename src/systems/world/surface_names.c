@@ -22,6 +22,7 @@ const char *qlcg_nat_event_name(NaturalEventType t) {
 /* 自然工程工具名称 */
 const char *qlcg_eng_tool_name(EngToolType t) {
     switch (t) {
+        case ENG_TOOL_TUNNEL:       return "修筑隧道";
         case ENG_TOOL_NONE:         return "检视 / 漫游";
         case ENG_TOOL_DEMOLISH:     return "地形破坏";
         case ENG_TOOL_AFFOREST:     return "植树造林";
@@ -37,6 +38,7 @@ const char *qlcg_eng_tool_name(EngToolType t) {
 /* 自然工程工具说明 */
 const char *qlcg_eng_tool_desc(EngToolType t) {
     switch (t) {
+        case ENG_TOOL_TUNNEL:       return "沿所选路线贯通山体";
         case ENG_TOOL_NONE:         return "漫游检视，右键空降或点选";
         case ENG_TOOL_DEMOLISH:     return "轰击爆破地表并震碎岩林";
         case ENG_TOOL_AFFOREST:     return "播撒林木锁水固沙退漠化";

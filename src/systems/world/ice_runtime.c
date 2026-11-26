@@ -37,8 +37,7 @@ static IceEdit *edit_slot(IceEdit *tab, uint32_t cap, int64_t gx, int64_t gz, bo
     return for_insert ? tomb : NULL;
 }
 
-static bool edit_grow(IceWorldState *st) {
-    uint32_t ncap = st->cap ? st->cap * 2u : 1024u;
+static bool edit_rehash(IceWorldState *st,uint32_t ncap) {
     if (ncap > ICE_EDIT_CAP_MAX) { st->overflow++; return false; }
     IceEdit *nt = (IceEdit *)malloc((size_t)ncap * sizeof(IceEdit));
     if (!nt) { st->overflow++; return false; }
@@ -59,25 +58,25 @@ static bool edit_grow(IceWorldState *st) {
     free(st->edits);
     st->edits = nt;
     st->cap = ncap;
+    st->tombstones=0;
     return true;
 }
 
 static IceEdit *edit_get(IceWorldState *st, int64_t gx, int64_t gz, bool create) {
     if (!st) return NULL;
     if (!st->edits) {
-        if (!create) return NULL;
-        if (!edit_grow(st)) return NULL;
-    } else if (create && (st->count + 1u) * 2u >= st->cap) {
-        if (st->count < st->soft_limit && !edit_grow(st)) {
-            /* 扩容失败仍可覆盖已有键 */
-        }
+        if (!create || !edit_rehash(st,1024u)) return NULL;
+    } else if (create && (st->count+st->tombstones+1u)*2u>=st->cap) {
+        if ((st->count+1u)*2u>=st->cap && st->count<st->soft_limit) edit_rehash(st,st->cap*2u);
+        else if (st->tombstones>=st->cap/8u) edit_rehash(st,st->cap);
     }
     if (!st->edits) return NULL;
     IceEdit *e = edit_slot(st->edits, st->cap, gx, gz, create);
     if (!e) return NULL;
     if (e->gx != gx || e->gz != gz) {
         if (!create) return NULL;
-        if (e->gx == ICE_EDIT_EMPTY) st->count++;
+        if (e->gx==ICE_EDIT_TOMB) st->tombstones--;
+        st->count++;
         e->gx = gx;
         e->gz = gz;
         e->broken_at = 0.0;
@@ -93,6 +92,7 @@ static void edit_drop(IceWorldState *st, int64_t gx, int64_t gz) {
     IceEdit *e = edit_slot(st->edits, st->cap, gx, gz, false);
     if (!e) return;
     e->gx = ICE_EDIT_TOMB;
+    st->tombstones++;
     if (st->count) st->count--;
     st->edit_revision++;
 }
@@ -198,8 +198,8 @@ static void site_from_cache(const MacroWorld *w, const IceChunkData *c, const Re
     float wz = reg->origin_z + (float)vz * reg->step;
     memset(site, 0, sizeof(*site));
     site->annual_temp = (float)c->annual_c[vertex] / 100.0f;
-    site->latitude = (w && w->circumference > 1.0f)
-                   ? -wz / (w->circumference * 0.5f) * 3.14159265f : 0.0f;
+    float depth=w?qlcg_world_depth(w):0;
+    site->latitude=depth>1?-wz/depth*3.14159265f:0;
     site->depth = (float)c->depth_cm[vertex] / 100.0f;
     site->raw_speed = (float)c->flow_u[vertex] / 255.0f * 2.5f;
     site->shore_weight = (float)c->shore[vertex] / 255.0f;
@@ -497,6 +497,7 @@ bool qlcg_ice_chunk_stale(const MacroWorld *w, const RegionData *reg) {
 static void merge_edits(const MacroWorld *w, IceChunkData *c, RegionData *reg) {
     memset(c->open, 0, sizeof(c->open));
     memset(c->damage, 0, sizeof(c->damage));
+    if (!w->ice_state || !w->ice_state->count) return;
     for (int iz = 0; iz < ICE_GRID_CELLS; iz++) {
         for (int ix = 0; ix < ICE_GRID_CELLS; ix++) {
             float wx, wz;
@@ -547,7 +548,12 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
     float span = (float)(reg->width - 1) * reg->step;
     float origin = -span * 0.5f;
 
-    for (int vz = 1; vz < reg->width - 1; vz++) {
+    bool thermal=false;
+    if (w->ice_state) for (int i=0;i<ICE_TRANS_CAP;i++) {
+        const IceThermalTransition *t=&w->ice_state->trans[i];
+        if (t->used && t->tau>0 && thermal_overlaps(reg,t->wx,t->wz)) {thermal=true;break;}
+    }
+    for (int vz = 1; vz < reg->height - 1; vz++) {
         for (int vx = 1; vx < reg->width - 1; vx++) {
             int vi = vz * reg->width + vx;
             float top = qlcg_chunk_water_vertex(reg, vx, vz);
@@ -565,7 +571,7 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
             IceSample o;
             qlcg_ice_sample_params(&p, &site, day, &o);
             float dh = 0.0f, dq = 0.0f;
-            apply_transition(w, reg->center_x + origin + (float)vx * reg->step,
+            if (thermal) apply_transition(w, reg->center_x + origin + (float)vx * reg->step,
                              reg->center_z + origin + (float)vz * reg->step, day, &dh, &dq);
             float h = qlcg_clampf(o.thickness + dh, 0.0f, qlcg_maxf(0.0f, site.depth));
             float q = qlcg_clampf(o.quality + dq, .08f, 1.0f);
@@ -580,8 +586,10 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
         }
     }
 
-    /* 已破单元：推进再冻，达到基线后合回自然冰 */
-    for (int iz = 0; iz < ICE_GRID_CELLS; iz++) {
+    bool holes=false;
+    for (size_t i=0;i<sizeof(c->open)/sizeof(c->open[0]);i++) holes|=c->open[i]!=0;
+    /* 破冰达到基线后恢复自然冰 */
+    if (holes) for (int iz = 0; iz < ICE_GRID_CELLS; iz++) {
         for (int ix = 0; ix < ICE_GRID_CELLS; ix++) {
             if (!qlcg_ice_cell_open(c, ix, iz)) continue;
             float wx, wz;

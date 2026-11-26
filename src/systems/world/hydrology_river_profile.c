@@ -91,7 +91,7 @@ double qlcg_river_crossfall_level(const MacroWorld *w,RiverCurve *c,Point point,
     return level;
 }
 
-int qlcg_river_ensure_profile(const MacroWorld *w,RiverCurve *c) {
+static int ensure_profile(const MacroWorld *w,RiverCurve *c) {
     if (c->profile_ready) return head_profile(w,c);
     if (c->profile_building) return 0;
     double length=c->points[c->count-1].arc; GroundContext ctx={w,c};
@@ -142,4 +142,11 @@ int qlcg_river_ensure_profile(const MacroWorld *w,RiverCurve *c) {
     c->waterfall=(MacroWaterfall){.state=1};
     if(head_profile(w,c)) return 1;
     c->profile_ready=0; qlcg_river_profile_free(&c->profile); return 0;
+}
+
+int qlcg_river_ensure_profile(const MacroWorld *w,RiverCurve *c) {
+    c->pin_count++;
+    int ready=ensure_profile(w,c);
+    c->pin_count--;
+    return ready;
 }

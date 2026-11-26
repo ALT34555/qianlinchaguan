@@ -16,13 +16,16 @@ static const AtlasLayerSetting DEFAULT_LAYERS[LAYER_ID_COUNT] = {
     { LAYER_ICE, true, 1.0f },
     { LAYER_DEPTH, false, 1.0f },
     { LAYER_SOURCE_RIVERS, true, 1.0f },
-    { LAYER_VEGETATION, true, 1.0f }
+    { LAYER_VEGETATION, true, 1.0f },
+    { LAYER_CAVES, false, 1.0f },
+    { LAYER_MINES, false, 1.0f }
 };
 
 void qlcg_init_atlas_display(AtlasDisplayState *st) {
     memset(st, 0, sizeof(*st));
     memcpy(st->layers, DEFAULT_LAYERS, sizeof(DEFAULT_LAYERS));
     st->contour_density = 2;
+    st->border_depth = 1;
 }
 
 void qlcg_normalize_atlas_display(AtlasDisplayState *st) {
@@ -51,6 +54,7 @@ void qlcg_normalize_atlas_display(AtlasDisplayState *st) {
     }
     clean.contour_density = st->contour_density < 0 ? 0 :
                            (st->contour_density > 4 ? 4 : st->contour_density);
+    if (st->border_depth>=1 && st->border_depth<=QLCG_POLITY_DEPTH_MAX) clean.border_depth=st->border_depth;
     *st = clean;
 }
 

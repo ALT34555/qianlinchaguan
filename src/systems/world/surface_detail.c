@@ -217,7 +217,7 @@ static double local_landform_height(const MacroWorld *w,const double p[3],CliffM
         double u=(e*f->cosine+n*f->sine)/f->rx;
         double v=(dx*f->normal[0]+dy*f->normal[1]+dz*f->normal[2])/.95;
         double a=(-e*f->sine+n*f->cosine)/f->rz,r=u*u+v*v+a*a;
-        if(r<1) h+=f->amplitude*pow(1-r,3);
+        if (r<1) {double u=1-r;h+=f->amplitude*u*u*u;}
     }
     return h;
 }
@@ -489,7 +489,8 @@ static double drainage_field(const MacroWorld *w,const SurfaceMacroContext *c,do
         double middle=cliff_level(mix(a,b,t)+bend,step,transition,profile);
         double part=first>last+.01?clampd((first-middle)/(first-last),0,1):t;
         double valley=mix(a,b,mix(t,part,strength));
-        double weight=mask/pow(.02+distance,4);
+        double d=.02+distance,d2=d*d;
+        double weight=mask/(d2*d2);
         sum+=weight*valley;total+=weight;
     }
     if(height&&total>0) *height=sum/total;
@@ -511,8 +512,8 @@ double qlcg_map_regional_relief(const MacroWorld *w,double wx,double wz,double b
     double broad=regional_bands(w,p,bands),g=w->height_scale;
     return smooth(fabs(base)/(160*g))*broad*(18+clampd(uplift,0,1)*150)*g;
 }
-static ReliefField relief_field(const MacroWorld *w,double wx,double wz) {
-    SurfaceMacroContext c=qlcg_macro_context(w,wx,wz);double p[3];sphere(w,wx,wz,w->circumference,p);
+static ReliefField relief_field(const MacroWorld *w,double wx,double wz,SurfaceMacroContext c) {
+    double p[3];sphere(w,wx,wz,w->circumference,p);
     double base=qlcg_read_macro(w,&c,w->height),g=w->height_scale;
     double uplift=clampd(qlcg_read_macro(w,&c,w->uplift),0,1),roughness=(base>0?18+uplift*150:12)*g;
     double bands[3],broad=regional_bands(w,p,bands);
@@ -531,8 +532,7 @@ static ReliefField relief_field(const MacroWorld *w,double wx,double wz) {
     }
     return field;
 }
-static double formed_relief(const MacroWorld *w,double wx,double wz,const ReliefField *f) {
-    SurfaceMacroContext c=qlcg_macro_context(w,wx,wz);
+static double formed_relief(const MacroWorld *w,double wx,double wz,const ReliefField *f,SurfaceMacroContext c) {
     double base=qlcg_read_macro(w,&c,w->height),g=w->height_scale;
     double uplift=clampd(qlcg_read_macro(w,&c,w->uplift),0,1);
     double strength=smooth((uplift-.18)/.5)*smooth((base-4)/(40*g))*(c.pole>=0?c.pole:1);
@@ -551,11 +551,12 @@ static double formed_relief(const MacroWorld *w,double wx,double wz,const Relief
     return mix(mix(f->height,terrace,strength),valley,gate)-base+f->detail*detail;
 }
 double qlcg_regional_relief(const MacroWorld *w,double wx,double wz) {
-    if(qlcg_river_archive_terrain(w)>=2) {
-        ReliefField field=relief_field(w,wx,wz);
-        return formed_relief(w,wx,wz,&field);
+    SurfaceMacroContext context=qlcg_macro_context(w,wx,wz);
+    if (qlcg_river_archive_terrain(w)>=2) {
+        ReliefField field=relief_field(w,wx,wz,context);
+        return formed_relief(w,wx,wz,&field,context);
     }
-    SurfaceMacroContext context=qlcg_macro_context(w,wx,wz); double p[3]; sphere(w,wx,wz,w->circumference,p);
+    double p[3];sphere(w,wx,wz,w->circumference,p);
     double base=qlcg_read_macro(w,&context,w->height),g=w->height_scale;
     double uplift=clampd(qlcg_read_macro(w,&context,w->uplift),0,1);
     double roughness=(base>0?18+uplift*150:12)*g;
@@ -594,7 +595,8 @@ static ReliefField field_node(const MacroWorld *w,struct TerrainDetailCache *c,i
     int created,k=lookup(&c->nodes,x,0,z,&created);
     if(created) {
         c->node_misses++;
-        c->node_fields[k]=relief_field(w,x*32.0,clampd(z*32.0,-qlcg_world_depth(w)/2,qlcg_world_depth(w)/2));
+        double wx=x*32.0,wz=clampd(z*32.0,-qlcg_world_depth(w)/2,qlcg_world_depth(w)/2);
+        c->node_fields[k]=relief_field(w,wx,wz,qlcg_macro_context(w,wx,wz));
     } else c->node_hits++;
     return c->node_fields[k];
 }
@@ -622,7 +624,7 @@ double qlcg_sampled_regional_relief(const MacroWorld *w,double wx,double wz) {
         }
         ReliefField field=mix_field(mix_field(c->grid_fields[0],c->grid_fields[1],tx),
             mix_field(c->grid_fields[2],c->grid_fields[3],tx),tz);
-        return formed_relief(w,wx,wz,&field);
+        return formed_relief(w,wx,wz,&field,qlcg_macro_context(w,wx,wz));
     }
     if (!c->last_grid || c->grid_x!=ix || c->grid_z!=iz) {
         c->grid[0]=relief_node(w,c,ix,iz); c->grid[1]=relief_node(w,c,ix+1,iz);
@@ -631,12 +633,14 @@ double qlcg_sampled_regional_relief(const MacroWorld *w,double wx,double wz) {
     }
     return mix(mix(c->grid[0],c->grid[1],tx),mix(c->grid[2],c->grid[3],tx),tz);
 }
-static double natural_coast(const MacroWorld *w,double wx,double wz,CoastSample *out,int headwater) {
+static double natural_coast(const MacroWorld *w,double wx,double wz,const SurfaceMacroContext *context,
+                            CoastSample *out,int headwater) {
     if(qlcg_world_flat(w) && fmax(fabs(wx),fabs(wz))>=w->circumference*.5) {
         if(out) *out=(CoastSample){.height=-3000};
         return -3000;
     }
-    SurfaceMacroContext c=qlcg_macro_context(w,wx,wz); double p[3]; sphere(w,wx,wz,w->circumference,p);
+    SurfaceMacroContext c=context?*context:qlcg_macro_context(w,wx,wz);
+    double p[3];sphere(w,wx,wz,w->circumference,p);
     double base=qlcg_read_macro(w,&c,w->height),g=w->height_scale,r=w->radius;
     double fine=qlcg_base_noise_d(p[0]*r/42,p[1]*r/42,p[2]*r/42,w->opt.seed^0x64657461u)*1.5*g*smooth(fabs(base)/(30*g));
     if(qlcg_river_archive_terrain(w)) fine*=1-drainage_field(w,&c,wz,0,0,NULL,NULL);
@@ -653,11 +657,15 @@ static double natural_coast(const MacroWorld *w,double wx,double wz,CoastSample 
     return coast.height;
 }
 
+double qlcg_natural_detail_coast_context(const MacroWorld *w,double wx,double wz,
+                                       const SurfaceMacroContext *context,CoastSample *out) {
+    return natural_coast(w,wx,wz,context,out,1);
+}
 double qlcg_natural_detail_coast(const MacroWorld *w,double wx,double wz,CoastSample *out) {
-    return natural_coast(w,wx,wz,out,1);
+    return natural_coast(w,wx,wz,NULL,out,1);
 }
 double qlcg_natural_base_height(const MacroWorld *w,double wx,double wz) {
-    return natural_coast(w,wx,wz,NULL,0);
+    return natural_coast(w,wx,wz,NULL,NULL,0);
 }
 
 double qlcg_natural_detail_height(const MacroWorld *w,double wx,double wz) {

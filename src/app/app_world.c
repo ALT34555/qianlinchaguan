@@ -1,6 +1,7 @@
 #include "atlas/atlas_vegetation.h"
 /* 世界生命周期：生成 / 进入 / 载入 / 空降 */
 #include "app/app_state.h"
+#include "systems/world/world_caves.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
 #include "ui/ui_input.h"
@@ -9,14 +10,47 @@
 #include "systems/world/hydrology_archive.h"
 #include "systems/world/climate_season.h"
 #include "systems/world/world_infinite.h"
+#include "systems/world/faction_naming.h"
+#include "systems/world/world_delta.h"
 #include <limits.h>
+#include "systems/calendar/lunar_calendar.h"
+#include "systems/calendar/jd_astronomy.h"
 
 /* 系统本地时区偏移（分钟，东正） */
 static int local_offset_min(void) { return qlcg_platform_local_offset(); }
 
-/* 新世界时钟：元历固定13-10-1，其余取本地 */
+static int creator_zone(void) {
+    const MacroWorld *w=g_app.world;
+    return w && !qlcg_world_flat(w)?qlcg_timezone_offset_min((float)w->spawn_cx*CHUNK_SIZE,w->circumference):0;
+}
+
+int app_creator_month_days(WorldCreatorOptions *opt) {
+    if (opt->calendar_mode==CALENDAR_YUAN) return 30;
+    if (opt->calendar_mode!=CALENDAR_LUNAR) return qlcg_days_in_month(opt->start_year,opt->start_month);
+    const QlcgLunarMonth *m=qlcg_lunar_month(opt->start_year,abs(opt->start_month),opt->start_month<0);
+    if (!m && opt->start_month<0) {
+        opt->start_month=-opt->start_month;
+        m=qlcg_lunar_month(opt->start_year,opt->start_month,false);
+    }
+    return m?m->days:29;
+}
+
+/* 新世界依所选历法确定开局日 */
 static void app_new_world_clock(CalendarClock *clk, WorldCreatorOptions *opt) {
     if (qlcg_dev_world_clock(clk, opt)) return;
+    if (opt->initial_civ_limit<=QLCG_CIV_LEGACY_CONTINUOUS) {
+        opt->start_day=qlcg_clampi(opt->start_day,1,app_creator_month_days(opt));
+        int year=opt->start_year,month=opt->start_month,day=opt->start_day;
+        int jdn,zone=creator_zone();
+        if (opt->calendar_mode==CALENDAR_YUAN) jdn=qlcg_yuan_to_jdn(year,month,day);
+        else if (opt->calendar_mode==CALENDAR_LUNAR) {
+            const QlcgLunarMonth *m=qlcg_lunar_month(year,abs(month),month<0);
+            jdn=(m?m->start_jdn:qlcg_spring_festival_jdn(year))+day-1;
+            zone=QLCG_CHINESE_TZ_MIN;
+        } else jdn=qlcg_gregorian_to_jdn(year,month,day);
+        qlcg_calendar_init_jd(clk,opt->calendar_mode,jdn,.5-zone/1440.,opt->creation_time_speed);
+        return;
+    }
     QlLocalTime st;
     memset(&st, 0, sizeof(st));
     qlcg_platform_local_time(&st);
@@ -66,11 +100,17 @@ static void app_dev_rain_layer(void) {
 void app_toggle_world_view(void) {
     if (!g_app.world) return;
     if (g_app.view_mode == VIEW_MODE_TERRAIN) {
+        qlcg_terrain_stand(&g_app.terrain,g_app.region,&g_app.settings);
+        app_doll_sync_pose();
         if (g_app.world->opt.play_mode == PLAY_MODE_SURVIVAL) {
             qlcg_atlas_center_on(&g_app.atlas, g_app.world, (g_app.player_cx + 0.5) * CHUNK_SIZE,
                                  (g_app.player_cz + 0.5) * CHUNK_SIZE, true);
         }
         g_app.view_mode = VIEW_MODE_ATLAS;
+    } else if (app_doll_controlled(NULL) && g_app.region) {
+        g_app.player_cx=g_app.region->center_cx;g_app.player_cz=g_app.region->center_cz;
+        qlcg_atlas_vegetation_release(&g_app.atlas);
+        g_app.view_mode=VIEW_MODE_TERRAIN;
     } else if (!g_app.region || g_app.player_cx != g_app.region->center_cx ||
                g_app.player_cz != g_app.region->center_cz) {
         app_airdrop_to_chunk(g_app.player_cx,g_app.player_cz,true);
@@ -81,6 +121,7 @@ void app_toggle_world_view(void) {
 }
 
 void app_release_world(void) {
+    app_reset_tutorial_toasts(true);
     game_build_close();
     game_doll_panel_close();
     app_doll_control_reset();
@@ -103,10 +144,12 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
     /* 采样前先有有效冰时刻，否则第一帧会出现完整冰 */
     app_ice_sync(-1);
     target->plant_calendar = &g_app.snap;
+    qlcg_terrain_edit_clock(target,g_app.clock.unix_ms);
     if(target!=old) {
         target->plant_season_forced=old->plant_season_forced;
         target->ice_time=old->ice_time;target->ice_time_valid=old->ice_time_valid;
         target->ice_forced_season=old->ice_forced_season;target->astronomy_broadcast=old->astronomy_broadcast;
+        target->spirit_walk=old->spirit_walk;
         qlcg_precip_sync(target,g_app.clock.unix_ms);
     }
     int cell = qlcg_world_cell_at_wxz(target,
@@ -126,14 +169,14 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
     g_app.region = region;
     if(target!=old) target->inventory=old->inventory;
     g_app.world=target;
+    app_doll_bind_inventory();
     g_app.player_cx = cx;
     g_app.player_cz = cz;
     qlcg_world_reveal_chunk(g_app.world, cx, cz);
     qlcg_terrain_set_season(&g_app.terrain, season);
-    qlcg_terrain_upload_region(&g_app.terrain, g_app.region, &g_app.settings);
     qlcg_terrain_place_player_at_spawn(&g_app.terrain, g_app.region, &g_app.settings);
-    /* 对齐base：flying=0，双击跳跃起飞 */
-    g_app.terrain.flying = false;
+    qlcg_terrain_upload_region(&g_app.terrain, g_app.region, &g_app.settings);
+    g_app.terrain.flying = target->spirit_walk;
     g_app.airdrop_ms = qlcg_time_ms() - t0;
     if(target!=old) {
         qlcg_atlas_release_world(&g_app.atlas);qlcg_atlas_upload_world(&g_app.atlas,target);
@@ -168,6 +211,7 @@ bool app_atlas_airdrop(double wx,double wz) {
 }
 
 static void app_replace_world(MacroWorld *world) {
+    app_reset_tutorial_toasts(true);
     game_build_close();
     game_doll_panel_close();
     app_doll_control_reset();
@@ -191,7 +235,7 @@ static void app_replace_world(MacroWorld *world) {
 bool app_rebuild_creator_world(void) {
     bool playing = g_app.screen == SCREEN_IN_GAME;
     if (!playing) app_replace_world(NULL);
-    MacroWorld *world = qlcg_world_generate(&g_app.creator_opt);
+    MacroWorld *world = playing?qlcg_world_generate(&g_app.creator_opt):qlcg_world_generate_preview(&g_app.creator_opt);
     if (!world) {
         if (!playing) qlcg_atlas_release_world(&g_app.atlas);
         return false;
@@ -203,11 +247,29 @@ bool app_rebuild_creator_world(void) {
     return true;
 }
 
+bool app_sync_creator_preview(void) {
+    WorldCreatorOptions *opt=&g_app.creator_opt;
+    MacroWorld *w=g_app.world;
+    if (!w) return app_rebuild_creator_world();
+    if ((qlcg_civ_progress(&w->opt)!=qlcg_civ_progress(opt) || w->opt.polity_depth_max!=opt->polity_depth_max) &&
+        !qlcg_world_preview_progress(w,qlcg_civ_progress(opt),opt->polity_depth_max))
+        return app_rebuild_creator_world();
+    if (w->opt.calendar_mode!=opt->calendar_mode || w->opt.calendar_linked!=opt->calendar_linked ||
+        w->opt.start_year!=opt->start_year || w->opt.start_month!=opt->start_month || w->opt.start_day!=opt->start_day)
+        app_refresh_creator_clock();
+    return true;
+}
+
 void app_refresh_creator_clock(void) {
     app_new_world_clock(&g_app.clock, &g_app.creator_opt);
-    qlcg_calendar_snapshot(&g_app.clock, 0, &g_app.snap);
+    qlcg_calendar_snapshot(&g_app.clock,creator_zone(),&g_app.snap);
     if (g_app.world) {
-        g_app.world->opt.calendar_mode = g_app.creator_opt.calendar_mode;
+        WorldCreatorOptions *opt=&g_app.world->opt;
+        opt->calendar_mode=g_app.creator_opt.calendar_mode;
+        opt->calendar_linked=g_app.creator_opt.calendar_linked;
+        opt->start_year=g_app.creator_opt.start_year;
+        opt->start_month=g_app.creator_opt.start_month;
+        opt->start_day=g_app.creator_opt.start_day;
         g_app.world->plant_calendar = &g_app.snap;
     }
     app_ice_sync(-1);
@@ -215,26 +277,37 @@ void app_refresh_creator_clock(void) {
 
 /* 正式进入当前创建或载入的世界 */
 void app_enter_world_from_creator(void) {
+    if (!qlcg_civ_era_playable(g_app.creator_opt.civ_era) ||
+        (g_app.world && !qlcg_civ_era_playable(g_app.world->opt.civ_era))) return;
     g_app.terrain.astronomy.observing = false;
     g_app.atlas.astronomy_overlay=false;
-    if (!g_app.world) app_rebuild_creator_world();
-    if (!g_app.world) return;
+    if (!app_sync_creator_preview()) return;
+    const QlcgCivGeneration *gen=&g_app.world->civ_generation;
+    if (gen->polity_roots<gen->required_roots) {
+        char message[192];
+        snprintf(message,sizeof(message),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
+        app_push_toast_k(UI_TOAST_ERROR,NULL,message);
+        return;
+    }
+    qlcg_world_finish_preview(g_app.world);
     WorldCreatorOptions *opt = &g_app.world->opt;
     ui_u8_copy(opt->world_name, sizeof(opt->world_name), g_app.creator_opt.world_name);
     ui_u8_copy(opt->ren_ming, sizeof(opt->ren_ming), g_app.creator_opt.ren_ming);
     ui_u8_copy(opt->seed_str, sizeof(opt->seed_str), g_app.creator_opt.seed_str);
     opt->creation_time_speed=g_app.creator_opt.creation_time_speed;
+    opt->doll_quality = g_app.creator_opt.doll_quality;
     app_dev_rain_layer();
     g_app.atlas.layer_panel_open = false;
     g_app.atlas.layer_dragging = false;
     g_app.atlas.layer_scroll = 0.0f;
-    app_new_world_clock(&g_app.clock, &g_app.world->opt);
-    qlcg_calendar_snapshot(&g_app.clock, 0, &g_app.snap);
-    if (g_app.world) g_app.world->plant_calendar = &g_app.snap;
-    app_ice_sync(-1);
+    app_refresh_creator_clock();
     g_app.world_menu_auto_pause = false;   /* 新建世界默认不自动暂停（同 base 默认玄虚） */
     snprintf(g_app.save_name, sizeof(g_app.save_name), "%s", g_app.world->opt.world_name);
     app_airdrop_to_chunk(g_app.world->spawn_cx, g_app.world->spawn_cz, false);
+    for (int i=0;i<g_app.world->faction_count;i++) if (g_app.world->factions[i].is_player)
+        qlcg_faction_set_name(&g_app.world->factions[i],opt->ren_ming);
+    qlcg_doll_life_clock(g_app.world,g_app.clock.unix_ms);
+    if (!app_doll_start()) {app_push_toast_k(UI_TOAST_ERROR,NULL,tr("doll.unavailable"));return;}
     qlcg_atlas_reset_view(&g_app.atlas, g_app.world, true);
     g_app.view_mode  = VIEW_MODE_ATLAS;
     g_app.screen     = SCREEN_IN_GAME;
@@ -249,20 +322,28 @@ void app_enter_world_from_creator(void) {
 /* 从存档槽载入世界 */
 bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     if (!slot || !slot->valid) return false;
+    if (!qlcg_save_version_supported(slot->disk_version)) {
+        app_push_toast_k(UI_TOAST_ERROR,NULL,tr("saves.unsupported"));return false;
+    }
     g_app.creator_opt = slot->opt;
     if (!g_app.creator_opt.world_name[0])
         ui_u8_copy(g_app.creator_opt.world_name, sizeof(g_app.creator_opt.world_name), slot->world_name);
-    MacroWorld rivers={0}; rivers.opt=g_app.creator_opt;
-    qlcg_sync_creator_dimensions(&rivers.opt); rivers.columns=rivers.opt.columns;
-    if(!qlcg_saves_read_rivers(&rivers,slot,offset,size)) {
-        app_push_toast_k(UI_TOAST_ERROR,NULL,tr("world.load.failed")); return false;
+    MacroWorld *rivers=calloc(1,sizeof(*rivers));
+    if (!rivers) return false;
+    rivers->opt=g_app.creator_opt;
+    qlcg_sync_creator_dimensions(&rivers->opt);rivers->columns=rivers->opt.columns;
+    if (!qlcg_saves_read_rivers(rivers,slot,offset,size)) {
+        qlcg_river_archive_free(rivers);free(rivers);
+        app_push_toast_k(UI_TOAST_ERROR,NULL,tr("world.load.failed"));return false;
     }
-    MacroWorld *loaded = qlcg_world_generate_with_rivers(&g_app.creator_opt,rivers.river_archive);
+    MacroWorld *loaded=qlcg_world_generate_with_rivers(&g_app.creator_opt,rivers->river_archive);
+    free(rivers);
     if (!loaded || !qlcg_saves_restore_deltas(loaded, slot, offset, size)) {
         if (loaded) qlcg_world_free(loaded);
         app_push_toast_k(UI_TOAST_ERROR, NULL, tr("world.load.failed"));
         return false;
     }
+    loaded->spirit_walk=slot->spirit_walk;
     int upgraded=qlcg_world_upgrade_terrain(loaded);
     if(upgraded<0) {
         qlcg_world_free(loaded);
@@ -270,7 +351,7 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
         return false;
     }
     char converted_id[64]={0};
-    if(upgraded||slot->disk_version!=QLCG_SAVE_VERSION) {
+    if(upgraded) {
         CalendarClock converted_clock;
         qlcg_calendar_init(&converted_clock,slot->calendar_mode,slot->year,slot->month,slot->day,slot->mystery_time_speed);
         converted_clock.unix_ms=slot->unix_ms;
@@ -310,10 +391,6 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     app_ice_sync(-1);
 
     float wx = slot->player_x, wz = slot->player_z;
-    if (slot->save_version == 2u) {
-        wx += (g_app.world->spawn_cx+0.5f)*CHUNK_SIZE;
-        wz += (g_app.world->spawn_cz+0.5f)*CHUNK_SIZE;
-    }
     app_airdrop_to_chunk((int)floorf(wx/CHUNK_SIZE), (int)floorf(wz/CHUNK_SIZE), false);
     if (!g_app.region) {
         app_release_world();
@@ -322,12 +399,19 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     g_app.terrain.x      = wx-g_app.region->center_x;
     g_app.terrain.y      = slot->player_y;
     g_app.terrain.z      = wz-g_app.region->center_z;
-    /* 地形变化后旧档位姿可能落到地面以下，读档抬回地表 */
-    float gh = qlcg_region_height_at(g_app.region, g_app.terrain.x, g_app.terrain.z);
-    if (g_app.terrain.y < gh) g_app.terrain.y = gh + 1.6f;
+    if (!slot->spirit_walk) {
+        float gh = qlcg_cave_support_at(g_app.region, g_app.terrain.x, g_app.terrain.z,
+                                        slot->player_y - 1.6f, 1.6f);
+        if (g_app.terrain.y < gh) g_app.terrain.y = gh + 1.6f;
+    }
     g_app.terrain.yaw    = slot->player_yaw;
     g_app.terrain.pitch  = slot->player_pitch;
     g_app.terrain.flying = slot->flying;
+    if (!qlcg_doll_reindex(g_app.world) || !app_doll_resume()) {app_push_toast_k(UI_TOAST_ERROR,NULL,tr("world.load.failed"));app_release_world();return false;}
+    if (slot->spirit_walk) {
+        bool allowed=g_app.world->opt.play_mode==PLAY_MODE_LEISURE || g_app.cheats_unlocked;
+        qlcg_terrain_set_spirit_walk(&g_app.terrain,g_app.region,g_app.world,&g_app.settings,allowed);
+    }
     qlcg_atlas_center_on(&g_app.atlas,g_app.world,wx,wz,true);
 
     g_app.screen     = SCREEN_IN_GAME;

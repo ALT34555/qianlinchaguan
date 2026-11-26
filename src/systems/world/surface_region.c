@@ -1,4 +1,5 @@
 #include "world_lot.h"
+#include "model/editor_buildings.h"
 /* 区域着色与植被散布 */
 #include "planet_macro.h"
 #include "world_settlement.h"
@@ -7,9 +8,13 @@
 #include "world_delta.h"
 #include "world_prop_edit.h"
 #include "surface_internal.h"
+#include "surface_foundation.h"
+#include "cave_ore.h"
+#include "cave_speleothems.h"
 #include "surface_stream.h"
 #include "hydrology_sources.h"
 #include "surface_detail.h"
+#include "world_caves.h"
 #include "climate_season.h"
 #include "ice_runtime.h"
 #include "faction_naming.h"
@@ -20,6 +25,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <limits.h>
 
 #include "model/plant_material.h"
 #include "model/plant_def.h"
@@ -93,22 +99,34 @@ static void fill_site(PlantSite *site, const RegionData *reg, const MacroWorld *
     site->material = mat;
     site->saline = salt ? 1.0f : 0.0f;
 }
-static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int row,const QlcgFarmSurface *farm) {
-    if(row==0)reg->mesh_revision++;
+typedef struct {
+    HeadwaterPlan head;
+    SurfaceFrame frame;
+    float temperature;
+    bool has_head;
+} RecolorSite;
 
-    int gw = reg->width;
-    int gh = reg->height;
-    float span = (float)(reg->width - 1) * reg->step;
-    float half = span * 0.5f;
-    int season = (season_idx >= 0 && season_idx < 4) ? season_idx : -1;
+static RecolorSite recolor_site(const RegionData *reg,const MacroWorld *w) {
+    RecolorSite site={0};
     const HeadwaterPlan *head=qlcg_headwater_plan(w,reg->site_cell);
-    SurfaceFrame frame=qlcg_surface_frame(w,reg->site_cell);
-    if(head) {
-        SurfacePoint center=qlcg_frame_local(&frame,reg->center_x,reg->center_z);
-        if(hypot(center.x-head->x,center.z-head->z)>head->radius+span)head=NULL;
-    }
-    QlcgClimateSeason climate={0};
-    if(head) qlcg_climate_season_at(w,reg->site_cell,w->plant_calendar,&climate);
+    if (!head) return site;
+    site.frame=qlcg_surface_frame(w,reg->site_cell);
+    SurfacePoint center=qlcg_frame_local(&site.frame,reg->center_x,reg->center_z);
+    float span=(reg->width-1)*reg->step;
+    if (hypot(center.x-head->x,center.z-head->z)>head->radius+span) return site;
+    site.head=*head;site.has_head=true;
+    QlcgClimateSeason climate;
+    qlcg_climate_season_at(w,reg->site_cell,w->plant_calendar,&climate);
+    site.temperature=climate.temperature;
+    return site;
+}
+
+static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int row,const QlcgFarmSurface *farm,
+                        const RecolorSite *site) {
+    if (row==0) reg->mesh_revision++;
+    int gw=reg->width,gh=reg->height;
+    float half=(reg->width-1)*reg->step*.5f;
+    int season=season_idx>=0 && season_idx<4?season_idx:-1;
 
     for (int z = row; z < row+1; z++) {
         for (int x = 0; x < gw; x++) {
@@ -165,9 +183,9 @@ static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int r
                 if(amount==255) amount=122;
                 for(int c=0;c<3;c++) col[c]=(uint8_t)((col[c]*(255-amount)+crust[c]*amount)/255);
             }
-            if(head&&h>=wl-.02f) {
-                SurfacePoint p=qlcg_frame_local(&frame,reg->center_x+x*reg->step-half,reg->center_z+z*reg->step-half);
-                qlcg_headwater_color(head,p.x,p.z,climate.temperature,col);
+            if (site->has_head && h>=wl-.02f) {
+                SurfacePoint p=qlcg_frame_local(&site->frame,reg->center_x+x*reg->step-half,reg->center_z+z*reg->step-half);
+                qlcg_headwater_color(&site->head,p.x,p.z,site->temperature,col);
             }
             if(farm->type) {
                 uint8_t cultivated[4];
@@ -183,7 +201,8 @@ static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int r
 void qlcg_region_recolor(RegionData *reg,const MacroWorld *w,int season_idx) {
     if(reg->stream){RegionStream *st=reg->stream;for(int i=0;i<st->count;i++)qlcg_region_recolor(st->slots[st->active[i]].data,w,season_idx);st->revision++;return;}
     QlcgFarmSurface farm;qlcg_farm_surface_at(&farm,w,reg->center_cx,reg->center_cz);
-    for(int row=0;row<reg->height;row++)recolor_row(reg,w,season_idx,row,&farm);
+    RecolorSite site=recolor_site(reg,w);
+    for (int row=0;row<reg->height;row++) recolor_row(reg,w,season_idx,row,&farm,&site);
 }
 
 static PropInstance *append_plant(RegionData *reg) {
@@ -226,10 +245,23 @@ PropInstance *qlcg_region_add_plant(RegionData *reg, int species, int category,
     return p;
 }
 
+PropInstance *qlcg_region_append_rock(RegionData *reg) {
+    if (reg->rock_count>=reg->rock_cap) {
+        if (reg->rock_cap>INT_MAX/2) return NULL;
+        int capacity=reg->rock_cap?reg->rock_cap*2:32;
+        PropInstance *rocks=realloc(reg->rocks,(size_t)capacity*sizeof(*rocks));
+        if (!rocks) return NULL;
+        reg->rock_cap=capacity;reg->rocks=rocks;
+    }
+    PropInstance *rock=&reg->rocks[reg->rock_count++];
+    *rock=(PropInstance){0};
+    return rock;
+}
+
 /* 岩石落点复用已有网格 */
 static void scatter_rock(RegionData *reg, int idx, float lx, float lz, float spacing,
                          float slope, int material, float patch, uint32_t seed, int season) {
-    if (reg->rock_count >= reg->rock_cap || reg->heights[idx] <= reg->water_levels[idx] + .2f)
+    if (reg->heights[idx] <= reg->water_levels[idx] + .2f)
         return;
     RockDistribution d = qlcg_rock_distribution(material,
         reg->wetness ? reg->wetness[idx] : .5f, reg->desert ? reg->desert[idx] : 0,
@@ -251,7 +283,7 @@ static void scatter_rock(RegionData *reg, int idx, float lx, float lz, float spa
 }
 
 static PropInstance *scatter_coral(RegionData *reg, int idx, float x, float z, float slope, uint32_t seed) {
-    if (reg->rock_count >= reg->rock_cap || !reg->water_kind || slope > 1.06f) return NULL;
+    if (!reg->water_kind || slope > 1.06f) return NULL;
     int kind = reg->water_kind[idx];
     bool beach = kind == WATER_KIND_DRY && reg->coast_material && reg->shore_depth &&
                  reg->coast_material[3*idx+1] >= 46 && reg->shore_depth[idx] >= -2.6f;
@@ -274,8 +306,8 @@ static PropInstance *scatter_coral(RegionData *reg, int idx, float x, float z, f
     float scale = .86f + ((shape >> 15) & 255u) * (.27f / 255.0f);
     if (beach && size == CORAL_MEDIUM) scale *= .78f;
     if (!beach) scale = fminf(scale, (depth - .12f) / height);
-    PropInstance *p = &reg->rocks[reg->rock_count++];
-    memset(p, 0, sizeof(*p));
+    PropInstance *p=qlcg_region_append_rock(reg);
+    if (!p) return NULL;
     p->x = x; p->y = bed - .018f; p->z = z;
     p->archetype = CORAL_ARCH_BASE + model;
     p->scale_y = height * scale;
@@ -289,12 +321,11 @@ static PropInstance *scatter_coral(RegionData *reg, int idx, float x, float z, f
 
 PropInstance *qlcg_region_add_rock(RegionData *reg, int rock, float x, float z,
                                    float ground, uint32_t seed, int season) {
-    if (reg->rock_count >= reg->rock_cap) return NULL;
     const RockGeometry *g = qlcg_rock_geometry(rock, ROCK_FORM_OUTCROP, season, 1);
     uint32_t shape = qlcg_hash_u32(seed ^ 0xc2b2ae35u);
     float u = (shape & 0xffffu) / 65536.0f, v = (shape >> 16) / 65536.0f;
-    PropInstance *rk = &reg->rocks[reg->rock_count++];
-    memset(rk, 0, sizeof(*rk));
+    PropInstance *rk=qlcg_region_append_rock(reg);
+    if (!rk) return NULL;
     rk->x = x; rk->z = z;
     if (g) {
         float scale = .88f + v * .24f;
@@ -322,16 +353,18 @@ PropInstance *qlcg_region_add_rock(RegionData *reg, int rock, float x, float z,
 static void scatter_flag(RegionData *reg,const MacroWorld *w) {
     const TerritoryFaction *territory=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
     if(!territory||reg->flag_count>=32) return;
+    const QlcgLot *lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
+    if(lot && lot->type==LOT_FLAG && lot->count) return;
     PropInstance *fl=&reg->flags[reg->flag_count++];
     fl->x=fl->z=0;
     QlcgSettlementPart parts[QLCG_SETTLEMENT_PARTS];
-    if(qlcg_settlement_layout(territory,parts)>0 && parts[0].scale>1) {
+    if(lot && (lot->flag_phase || lot->flag_moved)) {
+        fl->x=lot->flag_x;fl->z=lot->flag_z;
+    } else if(qlcg_settlement_layout(territory,parts)>0 && parts[0].scale>1) {
         float yaw=qlcg_settlement_yaw(territory);
         fl->x=QLCG_SETTLEMENT_PLAZA_X*cosf(yaw);
         fl->z=QLCG_SETTLEMENT_PLAZA_X*sinf(yaw);
     }
-    const QlcgLot *lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
-    if(lot && lot->flag_moved) {fl->x=lot->flag_x;fl->z=lot->flag_z;}
     fl->y=qlcg_region_height_at(reg,fl->x,fl->z);
     fl->scale_x=fl->scale_y=fl->scale_z=1;
     fl->r=(float)((territory->main_color>>16)&0xFF)/255;
@@ -345,38 +378,52 @@ static void scatter_flag(RegionData *reg,const MacroWorld *w) {
 
 /* 散布植被、岩石与旗帜 */
 typedef struct {
+    const RegionData *reg;
     QlcgClimateSeason cs;
     const TerritoryFaction *settlement;
-    const QlcgLot *lot;
+    const QlcgLot *lot,*neighbors[9];
     QlcgFarmSurface farm;
     QlcgGuildShape guild_shapes[QLCG_GUILD_BOX_MAX];
     int guild_shape_n,zone_cached,scatter_pool[96],scatter_pool_n;
     int passes,stride,rock_material,row;
-    float half;
+    float half,camp_yaw;
+    float caravan_half;
     VegetationDensity density;
 } ScatterJob;
 static bool farm_cleared(const ScatterJob *job,float x,float z,float padding) {
     return job->farm.type&&(qlcg_farm_surface_inside(&job->farm,x,z,padding)||fabsf(x)<1+padding||fabsf(z)<1+padding);
 }
 static bool structure_cleared(const ScatterJob *job,float x,float z,float pad) {
-    return job->lot?qlcg_lot_pick(job->lot,x,z,pad)>=0:qlcg_settlement_cleared(job->settlement,x,z,pad);
+    if(job->caravan_half>0) return fabsf(x)<=job->caravan_half+pad && fabsf(z)<=job->caravan_half+pad;
+    if(!job->lot) return job->settlement && qlcg_settlement_clearing(job->camp_yaw,x,z,pad);
+    if(job->lot->type==LOT_FLAG && !job->lot->count)
+        return hypotf(x-job->lot->flag_x,z-job->lot->flag_z)<1+pad;
+    if(job->lot->natural_camp) return qlcg_settlement_clearing(job->lot->camp_yaw,x,z,pad);
+    if(qlcg_lot_pick(job->lot,x,z,pad)>=0) return true;
+    if(job->lot->extra_x || job->lot->extra_z) for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
+        const QlcgLot *other=job->neighbors[(j+1)*3+i+1];
+        if(other && qlcg_lot_pick(other,x-i*32,z-j*32,pad)>=0) return true;
+    }
+    return false;
 }
 static bool plant_cleared(const ScatterJob *job,float x,float z) {
-    return farm_cleared(job,x,z,1)||structure_cleared(job,x,z,1.5f);
+    return farm_cleared(job,x,z,1)||structure_cleared(job,x,z,1.5f)||
+           qlcg_cave_portal_overlap(job->reg,x,z,1.5f);
 }
 static void clear_guild_plants(const ScatterJob *job,RegionData *reg) {
-    if(!job->farm.type&&!job->settlement&&!job->lot)return;
+    if(!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
     int count=0;
     for(int i=0;i<reg->tree_count;i++)if(!plant_cleared(job,reg->trees[i].x,reg->trees[i].z))reg->trees[count++]=reg->trees[i];
     reg->tree_count=count;
 }
 static void clear_guild_props(const ScatterJob *job,RegionData *reg) {
-    if(!job->farm.type&&!job->settlement&&!job->lot)return;
+    if(!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
     clear_guild_plants(job,reg);
     int count=0;
     for(int i=0;i<reg->rock_count;i++) {
         PropInstance *r=reg->rocks+i;
-        if(!farm_cleared(job,r->x,r->z,2)&&!structure_cleared(job,r->x,r->z,1.5f))
+        if(!farm_cleared(job,r->x,r->z,2)&&!structure_cleared(job,r->x,r->z,1.5f)&&
+           !qlcg_cave_portal_overlap(reg,r->x,r->z,2.0f))
             reg->rocks[count++]=*r;
     }
     reg->rock_count=count;
@@ -416,8 +463,16 @@ uint64_t qlcg_chunk_territory_appearance(RegionData *reg,const MacroWorld *w) {
         key=appearance_hash(key,&flag->main_color,sizeof(flag->main_color));
         key=appearance_hash(key,&flag->trim_color,sizeof(flag->trim_color));
     }
-    const QlcgLot *lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
-    if(lot) key=appearance_hash(key,&lot->revision,sizeof(lot->revision));
+    const QlcgLot *lot=qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
+    if(lot) {
+        key=appearance_hash(key,&lot->revision,sizeof(lot->revision));
+        if(lot->type==LOT_PRESET) key=appearance_hash(key,&lot->pack,sizeof(lot->pack));
+    }
+    if(lot && (lot->extra_x || lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
+        if(!x && !z) continue;
+        const QlcgLot *adj=qlcg_lot_neighbor(w,lot,reg->center_cx,reg->center_cz,x,z);
+        if(adj && adj->count) key=appearance_hash(key,&adj->revision,sizeof(adj->revision));
+    }
     refresh_site_type(reg,w,&farm);
     return key;
 }
@@ -440,7 +495,13 @@ static void scatter_begin(ScatterJob *job,RegionData *reg,const MacroWorld *w,in
     reg->grass_count = 0;
     reg->flag_count = 0;
     job->lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
+    const QlcgLot *tent=job->lot?NULL:qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
+    job->caravan_half=tent?qlcg_lot_tent_half(tent->pack):0;
+    if(job->lot && (job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
+        job->neighbors[(z+1)*3+x+1]=(x || z)?qlcg_lot_neighbor(w,job->lot,reg->center_cx,reg->center_cz,x,z):NULL;
+    }
     job->settlement=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
+    if(job->settlement) job->camp_yaw=qlcg_settlement_yaw(job->settlement);
     if(prepared_farm)job->farm=*prepared_farm;
     else qlcg_farm_surface_at(&job->farm,w,reg->center_cx,reg->center_cz);
     refresh_site_type(reg,w,&job->farm);
@@ -462,6 +523,7 @@ static void scatter_begin(ScatterJob *job,RegionData *reg,const MacroWorld *w,in
         rock_material = site_material(w, reg->site_cell, WATER_KIND_DRY, 0);
 
 
+    job->reg=reg;
     job->cs=cs;memcpy(job->guild_shapes,guild_shapes,sizeof(guild_shapes));job->guild_shape_n=guild_shape_n;
     job->zone_cached=zone_cached;job->scatter_pool_n=scatter_pool_n;
     job->passes=passes;job->stride=stride;job->rock_material=rock_material;job->half=half;job->density=density;job->row=3;
@@ -566,6 +628,7 @@ static bool scatter_step(ScatterJob *job,RegionData *reg,const MacroWorld *w,int
 
             bool farm_rock=farm_cleared(job,lx,lz,2);
             if(!markers && !farm_rock && !structure_cleared(job,lx,lz,1.5f) &&
+               !qlcg_cave_portal_overlap(reg,lx,lz,2.0f) &&
                !qlcg_headwater_excludes(w,reg->center_x+lx,reg->center_z+lz,4)) {
                 scatter_rock(reg, idx, lx, lz, stride * reg->step, slope,
                              rock_material, patch.rocks, hsh, season_idx);
@@ -686,6 +749,7 @@ static bool scatter_step(ScatterJob *job,RegionData *reg,const MacroWorld *w,int
 typedef struct {
     RegionData *reg;
     int season, form;
+    const MacroWorld *world;
 } PlantedSaplings;
 
 static void scatter_sapling(float wx, float wz, int kind, int state, void *context) {
@@ -694,7 +758,7 @@ static void scatter_sapling(float wx, float wz, int kind, int state, void *conte
     int species = kind - CHD_PROP_PLANT_BASE;
     if(kind>=CHD_PROP_ROCK_BASE) {
         int rock=kind-CHD_PROP_ROCK_BASE;
-        if(rock>=qlcg_rock_count() || reg->rock_count>=reg->rock_cap) return;
+        if(rock>=qlcg_rock_count()) return;
         float x=wx-reg->center_x,z=wz-reg->center_z;
         qlcg_region_add_rock(reg,rock,x,z,qlcg_region_height_at(reg,x,z),(uint32_t)rock+37,planted->season);
         return;
@@ -704,15 +768,22 @@ static void scatter_sapling(float wx, float wz, int kind, int state, void *conte
     float lx = wx - reg->center_x, lz = wz - reg->center_z;
     float y = qlcg_region_height_at(reg, lx, lz);
     if (!isfinite(y)) return;
-    bool withered = state == CHD_PROP_PLANTED_WITHERED;
+    const ChdPlantShape *shape=qlcg_chd_plant_shape(planted->world,wx,wz,kind);
+    bool withered = state==CHD_PROP_PLANTED_WITHERED ||
+        (shape && (shape->state==PLANT_STATE_WITHERED || shape->state==PLANT_STATE_PLANTED_WITHERED));
     int season = withered ? PD_SEASON_WINTER : planted->season;
-    int form = qlcg_plant_model_form(planted->form, 0);
+    int variant=shape?shape->variant:0;
+    int form = qlcg_plant_model_form(planted->form,variant);
     const LpGeometry *g = qlcg_plant_geometry(species, form, season);
     if (!g || g->height <= 0) return;
     float height = withered ? .84f : 1.2f;
     float width = (float)(2 * g->radius / g->height) * height;
-    PropInstance *p = qlcg_region_add_plant(reg, species, category, 0, lx, lz, y,
-                                             0, width, height, season, 0, 0);
+    if(shape) {width=shape->width;height=shape->height;}
+    const PdSpecies *sp=qlcg_pd_species(species);
+    if(category==PLANT_CAT_SHUI && sp && qlcg_pd_has_tag(sp,"fushui"))
+        y=fmaxf(y,qlcg_region_water_at(reg,lx,lz)-.01f);
+    PropInstance *p = qlcg_region_add_plant(reg,species,category,category==PLANT_CAT_SHUI,lx,lz,y,
+                                             shape?shape->yaw:0,width,height,season,variant,0);
     if (p) {
         p->edit_x = wx;
         p->edit_z = wz;
@@ -747,7 +818,7 @@ static void apply_prop_edits(RegionData *reg, const MacroWorld *w, int season_id
             reg->rocks[count++] = rock;
     }
     reg->rock_count = count;
-    PlantedSaplings planted = {reg, season_idx, settings->vegetation_form};
+    PlantedSaplings planted = {reg, season_idx, settings->vegetation_form,w};
     qlcg_chd_visit_planted(w, reg->center_cx, reg->center_cz, scatter_sapling, &planted);
 }
 
@@ -755,10 +826,13 @@ static void scatter_end(RegionData *reg,const MacroWorld *w,int season_idx,const
     scatter_flag(reg,w);
     qlcg_source_rocks(reg,w);
     apply_prop_edits(reg, w, season_idx, settings);
+    qlcg_cave_gravel_props(reg,w,season_idx);
+    qlcg_cave_speleothem_props(reg);
+    qlcg_cave_ore_props(reg,w);
     qlcg_region_build_colliders(reg, season_idx, settings->vegetation_form);
 }
 void qlcg_region_scatter_props(RegionData *reg,const MacroWorld *w,int season_idx,const GameSettings *settings) {
-    if(reg->stream){RegionStream *st=reg->stream;for(int i=0;i<st->count;i++)qlcg_region_scatter_props(st->slots[st->active[i]].data,w,season_idx,settings);st->revision++;return;}
+    if(reg->stream){RegionStream *st=reg->stream;for(int i=0;i<st->count;i++)qlcg_region_scatter_props(st->slots[st->active[i]].data,w,season_idx,settings);st->collider_dirty=true;st->revision++;return;}
     ScatterJob job;scatter_begin(&job,reg,w,season_idx,settings,false,NULL);
     while(!scatter_step(&job,reg,w,season_idx,settings,false)){}
     scatter_end(reg,w,season_idx,settings);
@@ -773,6 +847,7 @@ static RegionData *chunk_allocate(const MacroWorld *w, int center_cx, int center
     reg->width = reg->height = QLCG_CHUNK_GRID;
     reg->step = (float)TERRAIN_GRID;
 
+    reg->water_world=w;
     reg->center_cx = center_cx;
     reg->center_cz = center_cz;
     reg->center_x  = ((float)center_cx + 0.5f) * (float)QLCG_CHUNK_SIZE_M;
@@ -827,10 +902,12 @@ struct RegionBuildJob {
     int season,row,phase,color_row;
     ScatterJob scatter;
     QlcgFarmSurface farm;
+    QlcgFoundations foundations;
+    RecolorSite recolor;
     float inspect_heights[9];
     SurfaceWater center_water;
     bool is_fall,effects_allocation_failed,markers,artificial_enabled;
-    uint32_t delta,surface,territory;
+    uint32_t delta,surface,territory,caravan,ore;
 };
 RegionBuildJob *qlcg_chunk_build_begin(const MacroWorld *w,int cx,int cz,int season,const GameSettings *settings) {
     RegionBuildJob *job=calloc(1,sizeof(*job));if(!job)return NULL;
@@ -839,6 +916,8 @@ RegionBuildJob *qlcg_chunk_build_begin(const MacroWorld *w,int cx,int cz,int sea
     job->world=w;job->settings=*settings;job->season=season;
     job->artificial_enabled=w->opt.artificial_enabled;
     job->delta=w->delta_version;job->surface=w->surface_revision;job->territory=w->territory_revision;
+    job->caravan=w->caravan_revision;
+    job->ore=w->cave_deposit_revision;
     return job;
 }
 RegionBuildJob *qlcg_chunk_plants_begin(const MacroWorld *w,int cx,int cz) {
@@ -850,7 +929,8 @@ RegionBuildJob *qlcg_chunk_plants_begin(const MacroWorld *w,int cx,int cz) {
 bool qlcg_chunk_build_valid(const RegionBuildJob *j,const MacroWorld *w,int season,const GameSettings *s) {
     return j&&j->world==w&&j->season==season&&j->delta==w->delta_version&&
         j->artificial_enabled==w->opt.artificial_enabled&&
-        j->surface==w->surface_revision&&j->territory==w->territory_revision&&
+        j->surface==w->surface_revision&&j->territory==w->territory_revision&&j->caravan==w->caravan_revision&&
+        j->ore==w->cave_deposit_revision&&
         j->settings.dense_vegetation==s->dense_vegetation&&j->settings.vegetation_form==s->vegetation_form;
 }
 void qlcg_chunk_build_cancel(RegionBuildJob *job) { if(job){qlcg_region_free(job->data);free(job);} }
@@ -858,6 +938,7 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
     RegionData *reg=job->data;const MacroWorld *w=job->world;
     int season_idx=job->season;const GameSettings *settings=&job->settings;
     if(job->phase==0) {
+    if (!job->row) reg->foundation_key=qlcg_foundations_collect(w,reg->center_x,reg->center_z,true,&job->foundations);
     for (int z = job->row; z < job->row+1; z++) {
         float wz = reg->origin_z + (float)z * reg->step;
         int iz=z==1?0:(z==reg->height/2?1:(z==reg->height-2?2:-1));
@@ -866,7 +947,7 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
             int idx = z * reg->width + x;
             SurfaceWater sw;
             IceSite site;
-            qlcg_sample_surface_water(w, wx, wz, season_idx,
+            qlcg_sample_surface_water_prepared(w,&job->foundations,wx,wz,season_idx,
                                       &reg->heights[idx], &reg->water_levels[idx],
                                       &reg->temperatures[idx], &reg->wetness[idx],
                                       &reg->desert[idx], &reg->forest[idx],
@@ -879,6 +960,11 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
             }
             reg->water_levels[idx] = sw.level;
             reg->shore_depth[idx] = sw.shore_depth;
+            reg->has_source_drop |= sw.near_source_drop;
+            if(w->opt.cave_generation>=QLCG_CAVES_WATER && sw.station.source){
+                if(!reg->river_stations)reg->river_stations=calloc((size_t)reg->width*reg->height,sizeof(*reg->river_stations));
+                if(reg->river_stations)reg->river_stations[idx]=(RiverVertexFlow){sw.station,fmaxf(sw.depth,sw.channel_depth),sw.discharge};
+            }
             memcpy(reg->coast_material+idx*3,sw.coast_material,3);
             reg->flow_x[idx]     = sw.raw_vx;
             reg->flow_z[idx]     = sw.raw_vz;
@@ -923,9 +1009,11 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
 
 
         qlcg_farm_surface_at(&job->farm,w,reg->center_cx,reg->center_cz);
+        if(!job->markers && !reg->caves) reg->caves=qlcg_chunk_caves_build(w,reg,NULL);
         job->phase=job->markers?3:2;
     } else if(job->phase==2) {
-        recolor_row(reg,w,season_idx,job->color_row,&job->farm);if(++job->color_row==reg->height)job->phase=3;
+        if (!job->color_row) job->recolor=recolor_site(reg,w);
+        recolor_row(reg,w,season_idx,job->color_row,&job->farm,&job->recolor);if(++job->color_row==reg->height)job->phase=3;
     } else if(job->phase==3) {
         scatter_begin(&job->scatter,reg,w,season_idx,settings,job->markers,&job->farm);job->phase=4;
     } else if(job->phase==4) {
@@ -950,6 +1038,7 @@ RegionData *qlcg_chunk_sample(const MacroWorld *w,int cx,int cz,int season,const
 }
 void qlcg_chunk_resample(RegionData *reg,const MacroWorld *w,int season_idx,const GameSettings *settings) {
     qlcg_ice_chunk_free(reg->ice);reg->ice=NULL;
+    qlcg_chunk_caves_free(reg->caves);reg->caves=NULL;
     RegionBuildJob job={0};job.data=reg;job.world=w;job.season=season_idx;job.settings=*settings;
     while(!qlcg_chunk_build_step(&job)){}
 }

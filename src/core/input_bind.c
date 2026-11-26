@@ -9,7 +9,7 @@
 static const char *const ACTION_KEYS[ACT_COUNT] = {
     "action.0", "action.1", "action.2", "action.3", "action.4",
     "action.5", "action.6", "action.7", "action.8", "action.9",
-    "action.10"
+    "action.10", "inv.use.main", "inv.use.off", "controls.openInventory", "controls.interact"
 };
 
 const char *qlcg_action_name(int act) {
@@ -44,6 +44,10 @@ void qlcg_binds_default(QlBind *b) {
     b[ACT_UNDO].mods       = QL_MOD_CTRL;
     b[ACT_QUICKSAVE].key   = 'P';
     b[ACT_QUICKSAVE].mods  = QL_MOD_CTRL;
+    b[ACT_MAIN_HAND].key   = QL_KEY_MOUSE_LEFT;
+    b[ACT_OFF_HAND].key    = QL_KEY_MOUSE_RIGHT;
+    b[ACT_INVENTORY].key   = 'I';
+    b[ACT_INTERACT].key    = 'E';
 }
 
 const char *qlcg_bind_key_label(uint16_t vk, uint8_t mods, char *buf, int cap) {
@@ -62,6 +66,8 @@ const char *qlcg_bind_key_label(uint16_t vk, uint8_t mods, char *buf, int cap) {
     if (vk >= 'A' && vk <= 'Z')            snprintf(key, sizeof(key), "%c", (char)vk);
     else if (vk >= '0' && vk <= '9')       snprintf(key, sizeof(key), "%c", (char)vk);
     else if (vk >= QL_KEY_F1 && vk <= QL_KEY_F12)  snprintf(key, sizeof(key), "F%d", (int)(vk - QL_KEY_F1) + 1);
+    else if (vk == QL_KEY_MOUSE_LEFT)          snprintf(key, sizeof(key), "%s", tr("settings.mouse.primary"));
+    else if (vk == QL_KEY_MOUSE_RIGHT)         snprintf(key, sizeof(key), "%s", tr("settings.mouse.secondary"));
     else if (vk == QL_KEY_SPACE)               snprintf(key, sizeof(key), "%s", tr("key.space"));
     else if (vk == QL_KEY_SHIFT || vk == QL_KEY_LSHIFT || vk == QL_KEY_RSHIFT) snprintf(key, sizeof(key), "Shift");
     else if (vk == QL_KEY_CONTROL || vk == QL_KEY_LCONTROL || vk == QL_KEY_RCONTROL) snprintf(key, sizeof(key), "Ctrl");

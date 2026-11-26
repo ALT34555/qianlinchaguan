@@ -45,33 +45,33 @@ static const struct {
     {"house_0001_yard_1_stonework",2,{
         ROUND(0,0,1.15f,-.25f,.92f), ROUND(0,1.42f,.28f,-.17f,.47f)
     }},
-    {"house_0002_yard_campfire",7,{
+    {"house_0002_yard_1_campfire",7,{
         ROUND(0,0,1.34f,-.11f,.36f),
         POST(-1.39f,0,.15f,1.65f), POST(1.39f,0,.15f,1.65f),
         BOX(-1.55f,1.55f,-.06f,.06f,1.31f,1.39f),
         ROUND(-1.81f,1.37f,.27f,-.17f,.61f), ROUND(1.81f,1.31f,.27f,-.17f,.61f),
         ROUND(.09f,-1.92f,.27f,-.18f,.61f)
     }},
-    {"house_0002_yard_woodrack",4,{
+    {"house_0002_yard_1_woodrack",4,{
         BOX(-1.91f,-1.69f,-.64f,.64f,-.28f,1.97f),
         BOX(1.69f,1.91f,-.64f,.64f,-.28f,1.97f),
         BOX(-1.99f,1.99f,-.67f,.67f,.26f,1.25f),
         ROUND(0,1.82f,.34f,-.21f,.65f)
     }},
-    {"house_0002_yard_dryingrack",5,{
+    {"house_0002_yard_1_dryingrack",5,{
         BOX(-2.31f,-2.09f,-1.21f,1.23f,-.30f,2.5f),
         BOX(-.11f,.11f,-1.21f,1.23f,-.30f,2.5f),
         BOX(2.09f,2.31f,-1.21f,1.23f,-.30f,2.5f),
         BOX(-2.5f,2.5f,-.13f,.13f,.83f,1.61f),
         BOX(-2.6f,2.6f,-.08f,.08f,2.13f,2.27f)
     }},
-    {"house_0002_yard_woodtotem",6,{
+    {"house_0002_yard_1_woodtotem",6,{
         ROUND(0,0,.29f,-.35f,4.05f),
         BOX(-.95f,.95f,-.10f,.10f,3.68f,3.82f),
         ROUND(-1.4f,-1.20f,.19f,-.20f,1.40f), ROUND(1.4f,-1.20f,.19f,-.20f,1.40f),
         ROUND(-1.4f,1.21f,.19f,-.20f,1.40f), ROUND(1.4f,1.21f,.19f,-.20f,1.40f)
     }},
-    {"house_0002_yard_weaponposts",6,{
+    {"house_0002_yard_1_weaponposts",6,{
         ROUND(-1.1f,.22f,.36f,-.20f,.90f),
         ROUND(1.2f,-.3f,.42f,-.21f,.65f),
         ROUND(-.2f,-1.38f,.29f,-.20f,1.10f),
@@ -79,43 +79,43 @@ static const struct {
         BOX(-2.0f,-.48f,1.08f,2.00f,-.16f,1.55f),
         BOX(.50f,2.0f,.92f,1.95f,-.14f,1.54f)
     }},
-    {"house_0002_yard_stonework",2,{
+    {"house_0002_yard_1_stonework",2,{
         ROUND(0,0,1.24f,-.25f,.99f), ROUND(0,1.52f,.32f,-.19f,.51f)
     }},
-    {"house_0003_yard_campfire",5,{
+    {"house_0003_yard_1_campfire",5,{
         ROUND(-.06f,0,1.20f,-.11f,.29f),
         ROUND(0,-.13f,.58f,.29f,.52f),
         BOX(-.29f,.29f,-.26f,.22f,.93f,1.98f),
         ROUND(-1.81f,1.41f,.28f,-.22f,.52f), ROUND(1.71f,1.52f,.27f,-.22f,.52f)
     }},
-    {"house_0003_yard_woodrack",4,{
+    {"house_0003_yard_1_woodrack",4,{
         BOX(-.77f,.77f,-1.51f,-1.32f,-.27f,1.97f),
         BOX(-.77f,.77f,1.32f,1.51f,-.27f,1.97f),
         BOX(-.45f,.45f,-1.70f,1.70f,1.09f,1.92f),
         ROUND(0,2.42f,.34f,-.22f,.53f)
     }},
-    {"house_0003_yard_dryingrack",5,{
+    {"house_0003_yard_1_dryingrack",5,{
         BOX(-2.1f,-1.9f,-1.02f,1.04f,-.32f,2.5f),
         BOX(-.10f,.10f,-1.02f,1.04f,-.32f,2.5f),
         BOX(1.9f,2.1f,-1.02f,1.04f,-.32f,2.5f),
         BOX(-2.4f,2.4f,-.10f,.10f,.69f,1.34f),
         BOX(-2.4f,2.4f,-.06f,.06f,2.15f,2.25f)
     }},
-    {"house_0003_yard_garden_empty",6,{
+    {"house_0003_yard_1_garden_empty",6,{
         POST(-3,-3,.04f,.70f), POST(3,-3,.04f,.70f),
         POST(-3,3,.04f,.70f), POST(3,3,.04f,.70f),
         ROUND(3.25f,-.69f,.26f,0,.55f),
         BOX(2.89f,3.35f,2.5f,3.15f,-.02f,.74f)
     }},
-    {"house_0003_yard_garden_simple_1",2,{
+    {"house_0003_yard_1_garden_simple_1",2,{
         BOX(-2.95f,-2.85f,.67f,.73f,0,.40f),
         ROUND(2.5f,2.12f,.24f,.17f,.67f)
     }},
-    {"house_0003_yard_garden_simple_2",0,{{0}}},
-    {"house_0003_yard_garden_simple_3",12,{
+    {"house_0003_yard_1_garden_simple_2",0,{{0}}},
+    {"house_0003_yard_1_garden_simple_3",12,{
         TRELLIS(-1.8f), TRELLIS(0), TRELLIS(1.8f)
     }},
-    {"house_0003_yard_stonework",2,{
+    {"house_0003_yard_1_stonework",2,{
         ROUND(0,0,1.15f,-.27f,.93f), ROUND(0,1.51f,.28f,-.20f,.50f)
     }},
     {"house_0004_yard_1_campfire",4,{

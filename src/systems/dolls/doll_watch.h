@@ -9,7 +9,7 @@ typedef struct {
     bool active;
 } QlcgDollWatch;
 
-enum { QLCG_WATCH_OBSTACLES=4 };
+enum { QLCG_WATCH_OBSTACLES=32 };
 typedef struct { float x,z,half_x,half_z; } QlcgWatchObstacle;
 typedef struct {
     QlcgWatchObstacle obstacles[QLCG_WATCH_OBSTACLES];

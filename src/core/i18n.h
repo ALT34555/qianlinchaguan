@@ -36,8 +36,12 @@ const char *qlcg_t(const char *key);
 /* 按界面语言显示内置中文内容 */
 const char *qlcg_i18n_content_text(const char *text);
 const char *qlcg_i18n_name_text(const char *culture, const char *domain, const char *key);
+const char *qlcg_i18n_flag_place_name(const char *culture, uint32_t draw);
 int         qlcg_i18n_culture_count(void);
 const QlLocaleMeta *qlcg_i18n_culture_meta(int idx);
+struct JsVal;
+const struct JsVal *qlcg_i18n_name_pool(int idx,const struct JsVal **templates);
+uint32_t qlcg_i18n_name_pool_revision(void);
 
 static inline const char *tr(const char *key) {
     return qlcg_t(key);

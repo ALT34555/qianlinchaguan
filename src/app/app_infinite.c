@@ -1,7 +1,9 @@
 #include "app_state.h"
+#include "app_doll_control.h"
 #include "systems/world/world_infinite.h"
 #include "systems/world/climate_season.h"
 #include "systems/world/precip.h"
+#include "systems/world/world_delta.h"
 
 void app_infinite_step(void) {
     MacroWorld *old=g_app.world;
@@ -10,7 +12,7 @@ void app_infinite_step(void) {
     float wx=terrain?g_app.region->center_x+g_app.terrain.x:(g_app.player_cx+.5f)*CHUNK_SIZE;
     float wz=terrain?g_app.region->center_z+g_app.terrain.z:(g_app.player_cz+.5f)*CHUNK_SIZE;
     MacroWorld *next=qlcg_infinite_explore(old,&wx,&wz);
-    if(next==old) return;
+    if(next==old || (next && !terrain && app_doll_controlled(NULL))) return;
     if(!next) {
         float limit=old->circumference*.5f-CHUNK_SIZE;
         wx=qlcg_clampf(wx,-limit,limit); wz=qlcg_clampf(wz,-limit,limit);
@@ -21,6 +23,7 @@ void app_infinite_step(void) {
     int cx=(int)floorf(wx/CHUNK_SIZE),cz=(int)floorf(wz/CHUNK_SIZE);
     int cell=qlcg_world_cell_at_wxz(next,wx,wz);
     int season=qlcg_climate_season_index(next,cell,&g_app.snap);
+    qlcg_terrain_edit_clock(next,g_app.clock.unix_ms);
     qlcg_precip_sync(next,g_app.clock.unix_ms);
     RegionData *region=qlcg_region_sample(next,cx,cz,season,&g_app.settings);
     if(!region) {
@@ -30,6 +33,7 @@ void app_infinite_step(void) {
     qlcg_terrain_clear_chunks(&g_app.terrain);
     next->inventory=old->inventory;
     qlcg_region_free(g_app.region); g_app.region=region; g_app.world=next;
+    app_doll_bind_inventory();
     g_app.player_cx=cx; g_app.player_cz=cz;
     g_app.terrain.x=wx-region->center_x; g_app.terrain.z=wz-region->center_z;
     qlcg_world_reveal_chunk(next,cx,cz);

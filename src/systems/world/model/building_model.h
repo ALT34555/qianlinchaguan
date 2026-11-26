@@ -10,12 +10,15 @@ typedef struct {
     double quaternion[4];
     const char *plant_model;
     float plant_height;
+    float seat_floor;
+    float plant_root[3];  /* 架顶挂点到垄面根部的偏移 */
 } QlcgBuildingSocket;
 
 typedef struct {
     int start;
     int count;
     int side;
+    int paint;
 } QlcgBuildingDraw;
 
 typedef struct {
@@ -39,6 +42,7 @@ typedef struct {
     int kind;
     const BuildingCollider *colliders;
     int collider_count;
+    int material_price;
 } QlcgBuildingModel;
 
 enum { QLCG_BUILDING_ROOM, QLCG_BUILDING_YARD, QLCG_BUILDING_DOOR };

@@ -31,11 +31,12 @@ void ui_shadow_offset(UiContext *ui, float x, float y, float w, float h, float b
 }
 
 void ui_shadow_soft(UiContext *ui, float x, float y, float w, float h, float blur, float dy, uint32_t color) {
-    ui_shadow_offset(ui, x, y, w, h, blur, 0.0f, dy, color);
+    if (!ui->menu_outline) ui_shadow_offset(ui, x, y, w, h, blur, 0.0f, dy, color);
 }
 
 /* 浮雕：右下暗影 + 左上亮影 */
 void ui_neu(UiContext *ui, float x, float y, float w, float h, float blur, uint32_t dark, uint32_t light) {
+    if (ui->menu_outline) return;
     ui_shadow_offset(ui, x, y, w, h, blur, blur * 0.55f, blur * 0.75f, dark);
     ui_shadow_offset(ui, x, y, w, h, blur, -blur * 0.55f, -blur * 0.75f, light);
 }
@@ -54,6 +55,7 @@ void ui_panel(UiContext *ui, float x, float y, float w, float h, float blur,
               uint32_t bg, uint32_t border, uint32_t shadow) {
     if (blur > 0.0f) ui_shadow_soft(ui, x, y, w, h, blur, 2.0f, shadow);
     ui_draw_rect(ui, x, y, w, h, bg);
+    if (ui->menu_outline) border = tk_of(ui, QL_LINE);
     if (border) ui_draw_border(ui, x, y, w, h, 1.0f, border);
 }
 
@@ -108,7 +110,7 @@ float ui_ctl_height(float base_h, float font_px) {
 
 float ui_checkbox_height(const UiContext *ui) {
     float box = 20.0f * ui->met.size;
-    float lh  = ui_line_height(UI_FACE_BODY, 13.0f * ui->met.scale);
+    float lh  = ui_line_height(UI_FACE_BODY, UI_CHECKBOX_LABEL_SIZE * ui->met.scale);
     return box > lh ? box : lh;
 }
 
@@ -186,9 +188,10 @@ bool ui_btn(UiContext *ui, float x, float y, float w, float h, const char *label
             bg = tk_of(ui, QL_PRIMARY_UI);
             fg = tk_of(ui, QL_ON_PRIMARY);
             dy = -1.0f * m->hover + 1.4f * m->press;
-            ui_shadow_offset(ui, x, y + dy, w, h, 6.0f + 4.0f * m->hover, 0.6f + 1.4f * m->hover,
-                             2.0f + 2.4f * m->hover,
-                             with_alpha(tk_of(ui, QL_PRIMARY), 0.22f + 0.14f * m->hover));
+            if (!ui->menu_outline)
+                ui_shadow_offset(ui, x, y + dy, w, h, 6.0f + 4.0f * m->hover, 0.6f + 1.4f * m->hover,
+                                 2.0f + 2.4f * m->hover,
+                                 with_alpha(tk_of(ui, QL_PRIMARY), 0.22f + 0.14f * m->hover));
             ui_draw_rect(ui, x, y + dy, w, h, bg);
             ui_draw_rect(ui, x, y + dy, w, 1.0f, ui_rgba(255, 255, 255, 56));
             ui_draw_rect(ui, x, y + dy + h - 2.0f, w, 2.0f, ui_rgba(0, 0, 0, 30));
@@ -201,7 +204,6 @@ bool ui_btn(UiContext *ui, float x, float y, float w, float h, const char *label
             ui_neu(ui, x, y + dy, w, h, 4.0f + 3.0f * m->hover,
                    tk_of(ui, QL_NEU_DARK), tk_of(ui, QL_NEU_LIGHT));
             ui_draw_rect(ui, x, y + dy, w, h, bg);
-            ui_draw_border(ui, x, y + dy, w, h, 1.0f, bd);
             break;
         case BTN_DANGER:
             bg = tk_of(ui, QL_HIGHLIGHT);
@@ -215,7 +217,6 @@ bool ui_btn(UiContext *ui, float x, float y, float w, float h, const char *label
             bd = tk_of(ui, QL_LINE_SOFT);
             dy = 0.0f;
             if (m->hover > 0.01f) ui_draw_rect(ui, x, y, w, h, bg);
-            ui_draw_border(ui, x, y, w, h, 1.0f, bd);
             break;
         case BTN_SEGMENT_ON:
             bg = tk_of(ui, QL_PRIMARY_SOFT);
@@ -223,7 +224,6 @@ bool ui_btn(UiContext *ui, float x, float y, float w, float h, const char *label
             bd = tk_of(ui, QL_LINE_PRIMARY);
             dy = 0.0f;
             ui_draw_rect(ui, x, y, w, h, bg);
-            ui_draw_border(ui, x, y, w, h, 1.0f, bd);
             break;
         case BTN_QUIET:
         default:
@@ -232,9 +232,11 @@ bool ui_btn(UiContext *ui, float x, float y, float w, float h, const char *label
             if (m->hover > 0.01f) ui_draw_rect(ui, x, y, w, h, bg);
             break;
     }
+    if (ui->menu_outline) bd = tk_of(ui, hov ? QL_LINE_PRIMARY : QL_LINE);
+    if (bd) ui_draw_border(ui, x, y + dy, w, h, 1.0f, bd);
 
-    if (!ui->suppress_button_ripple && has_active_ripple(ui)) {
-        if (kind == BTN_PRIMARY || kind == BTN_GHOST || kind == BTN_DANGER) {
+    if (ui->click_indicator && !ui->suppress_button_ripple && has_active_ripple(ui)) {
+        if (ui->menu_outline || kind == BTN_PRIMARY || kind == BTN_GHOST || kind == BTN_DANGER) {
             ui_clip_push(ui, x, y + dy, w, h);
             ui_ripple_draw(ui, with_alpha(tk_of(ui, QL_ON_PRIMARY), 0.28f));
             ui_clip_pop(ui);
@@ -416,7 +418,7 @@ bool ui_checkbox(UiContext *ui, float x, float y, const char *label, bool *val) 
     float z = ui->met.size;
     float box = 20.0f * z;
     float row_h = ui_checkbox_height(ui);
-    float label_px = 13.0f * ui->met.scale;
+    float label_px = UI_CHECKBOX_LABEL_SIZE * ui->met.scale;
     int tw = ui_text_width_px(ui, UI_FACE_BODY, label_px, false, label);
     bool hov = ui_hit(ui, x, y, box + 10.0f * z + (float)tw, row_h);
     bool changed = checkbox_box(ui, x, y + (row_h - box) * 0.5f, hov, hov && ui->mouse_clicked, val);
@@ -455,7 +457,7 @@ bool ui_checkbox_row(UiContext *ui, float x, float y, float w, float h,
 
 /* 滑条：细轨道 + 主色进度 + 圆滑钮 */
 bool ui_slider_at_ex(UiContext *ui, float x, float ty, float w, float *val,
-                     float vmin, float vmax, int steps, float limit_max,
+                     float vmin, float vmax, int ticks, bool snap, float limit_max,
                      const char *const *step_labels) {
     float z  = ui->met.size;
     float th = 6.0f * z;
@@ -480,10 +482,10 @@ bool ui_slider_at_ex(UiContext *ui, float x, float ty, float w, float *val,
         }
         float t = qlcg_clampf(((float)ui->mouse_x - hx) / qlcg_maxf(hw, 1.0f), 0.0f, 1.0f);
         float nv;
-        if (steps > 1) {
+        if (snap && ticks > 1) {
             /* 步进：吸附到最近档位，不做连续取值 */
-            int idx = (int)(t * (float)(steps - 1) + 0.5f);
-            idx = qlcg_clampi(idx, 0, steps - 1);
+            int idx = (int)(t * (float)(ticks - 1) + 0.5f);
+            idx = qlcg_clampi(idx, 0, ticks - 1);
             nv = vmin + (float)idx;
         } else {
             nv = vmin + t * (vmax - vmin);
@@ -502,12 +504,12 @@ bool ui_slider_at_ex(UiContext *ui, float x, float ty, float w, float *val,
                      tk_of(ui, QL_LINE));
 
     /* 步进档位：细线上标竖点，档位名写在线下方 */
-    if (steps > 1) {
+    if (ticks > 1) {
         float sc = ui->met.scale;
         float tpx = 10.5f * sc;
-        for (int i = 0; i < steps; i++) {
-            float rx = x + w * (float)i / (float)(steps - 1);
-            ui_draw_rect(ui, rx - 0.5f * z, mid_y - 3.0f * z, 1.0f * z, 6.0f * z,
+        for (int i = 0; i < ticks; i++) {
+            float rx = x + w * (float)i / (float)(ticks - 1);
+            ui_draw_rect(ui, rx - 0.5f * z, mid_y - 3.0f * z, 1.0f * z, (snap ? 6.0f : 9.0f) * z,
                          tk_of(ui, QL_LINE));
             if (step_labels && step_labels[i] && step_labels[i][0]) {
                 float tw = (float)ui_text_width_px(ui, UI_FACE_BODY, tpx, false, step_labels[i]);
@@ -537,22 +539,20 @@ bool ui_slider_at_ex(UiContext *ui, float x, float ty, float w, float *val,
 }
 
 bool ui_slider_at(UiContext *ui, float x, float ty, float w, float *val, float vmin, float vmax) {
-    return ui_slider_at_ex(ui, x, ty, w, val, vmin, vmax, 0, vmin, NULL);
+    return ui_slider_at_ex(ui, x, ty, w, val, vmin, vmax, 0, false, vmin, NULL);
 }
 
 /* 完整滑块高：标签行+间距+轨+留白 */
-float ui_slider_height(UiContext *ui) {
-    float z  = ui->met.size;
-    float sc = ui->met.scale;
-    return ui_line_height(UI_FACE_BODY, 11.5f * sc) + 10.0f * z + 8.0f * z;
+float ui_slider_height(const UiContext *ui, float label_px) {
+    return ui_line_height(UI_FACE_BODY, label_px) + 18.0f * ui->met.size;
 }
 
 bool ui_slider_float_ex(UiContext *ui, float x, float y, float w, const char *label,
-                        float *val, float vmin, float vmax, int steps, float limit_max,
-                        const char *const *step_labels, const char *fmt_val) {
+                        float *val, float vmin, float vmax, int ticks, bool snap, float limit_max,
+                        const char *const *step_labels, const char *fmt_val, float label_px) {
     float z  = ui->met.size;
     float sc = ui->met.scale;
-    float lh = ui_line_height(UI_FACE_BODY, 11.5f * sc);
+    float lh = ui_line_height(UI_FACE_BODY, label_px);
     float vw = 0.0f;
     if (fmt_val && fmt_val[0]) {
         vw = (float)ui_text_width_px(ui, UI_FACE_MONO, 11.0f * sc, false, fmt_val) + 8.0f * z;
@@ -561,16 +561,17 @@ bool ui_slider_float_ex(UiContext *ui, float x, float y, float w, const char *la
     }
     if (label && label[0]) {
         float avail_lw = qlcg_maxf(24.0f, w - vw);
-        ui_draw_text_ellipsis(ui, UI_FACE_BODY, 11.5f * sc, false, x, y, avail_lw, 0, label,
+        ui_draw_text_ellipsis(ui, UI_FACE_BODY, label_px, false, x, y, avail_lw, 0, label,
                               tk_of(ui, QL_INK_2));
     }
-    return ui_slider_at_ex(ui, x, y + lh + 6.0f * z, w, val, vmin, vmax, steps, limit_max,
+    return ui_slider_at_ex(ui, x, y + lh + 6.0f * z, w, val, vmin, vmax, ticks, snap, limit_max,
                            step_labels);
 }
 
 bool ui_slider_float(UiContext *ui, float x, float y, float w, const char *label,
                      float *val, float vmin, float vmax, const char *fmt_val) {
-    return ui_slider_float_ex(ui, x, y, w, label, val, vmin, vmax, 0, vmin, NULL, fmt_val);
+    return ui_slider_float_ex(ui, x, y, w, label, val, vmin, vmax, 0, false, vmin, NULL, fmt_val,
+                              UI_SLIDER_LABEL_SIZE * ui->met.scale);
 }
 
 /* 折叠组标题栏（对齐创世页 地理 / 天文 */
@@ -894,7 +895,7 @@ bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, floa
     decimals = qlcg_clampi(decimals, 0, 3);
 
     float step_w = qlcg_clampf(h * 0.90f, 24.0f * z, 42.0f * z);
-    float field_w = qlcg_maxf(40.0f, w - step_w * 2.0f - 4.0f * z);
+    float field_w = step == 0 ? w : qlcg_maxf(40.0f, w - step_w * 2.0f - 4.0f * z);
     bool hov_field = ui_hit(ui, x, y, field_w, h);
     bool focused   = (ui->input_id == id);
     bool changed   = false;
@@ -904,8 +905,9 @@ bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, floa
     float sub_w = sfx[0] ? ((float)ui_text_width_px(ui, UI_FACE_MONO, sub_px, false, sfx) + 12.0f * z) : 0.0f;
     if (sub_w > 0.0f && field_w < sub_w + 48.0f * z) sub_w = 0.0f;
 
-    float ftx = x + 10.0f * z;
-    float ftw = qlcg_maxf(12.0f, field_w - sub_w - 16.0f * z);
+    float pad = (step == 0 ? 4.0f : 10.0f) * z;
+    float ftx = x + pad;
+    float ftw = step == 0 ? qlcg_maxf(1.0f, field_w - 2.0f * pad) : qlcg_maxf(12.0f, field_w - sub_w - 16.0f * z);
     UiEditField ef = { ui->input_buf, sizeof(ui->input_buf), 0, &ui->edit_field };
 
     if (focused && ui->input_sys != -1) {
@@ -985,6 +987,7 @@ bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, floa
                           tk_of(ui, QL_INK), tk_of(ui, QL_INK_3), 0, 0, NULL);
     }
 
+    if (step == 0) return changed;
     float bx_minus = x + field_w + 2.0f * z;
     float bx_plus  = bx_minus + step_w + 2.0f * z;
     float step_px = qlcg_minf(12.0f * sc, step_w * 0.52f);

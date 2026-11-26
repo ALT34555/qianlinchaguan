@@ -3,7 +3,7 @@
 #include "terrain_shaders.h"
 #include "paint_shaders.h"
 #include "paint_clouds.h"
-#include "terrain_types.h"
+#include "terrain_surface_draw.h"
 #include "terrain_visibility.h"
 #include "terrain_metrics.h"
 #include "core/math_util.h"
@@ -111,7 +111,14 @@ static GLuint paint_program(const char *vs,const char *body,bool clouds) {
     if(!strncmp(source,"#version",8)) { source=strchr(source,'\n');if(!source)return 0;source++; }
     const char *prefix="layout(location=1) out vec4 qlTerrain;\n#define main paint_material_main\n";
     const char *suffix=body==GB_SURFACE_FS_BODY?
-        "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(paintBoundaryTag,0.0,0.0,1.0);}\n":
+        "\n#undef main\nvoid main(){paint_material_main();"
+        "qlTerrain=vec4(paintBoundaryTag,0.0,uCliffMaterial==2?0.0:qlcgEditAlpha(vPos.xz),1.0);}\n":
+        body==GB_WATER_FS_BODY?
+        "\n#undef main\nvoid main(){paint_material_main();"
+        "qlTerrain=vec4(0.0,0.0,uCaveWater!=0?0.0:qlcgEditAlpha(vPos.xz),1.0);}\n":
+        body==GB_ICE_FS_BODY?
+        "\n#undef main\nvoid main(){paint_material_main();"
+        "qlTerrain=vec4(0.0,0.0,uBottom==0?qlcgEditAlpha(vPos.xz):0.0,1.0);}\n":
         body==GB_PLANT_FS_BODY?
         "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(0.0,uIsRock==0?1.0:0.0,0.0,1.0);}\n":
         "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(0.0,0.0,0.0,1.0);}\n";
@@ -199,7 +206,7 @@ static bool paint_target(PaintVisual *p,int w,int h,int samples) {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     p->depth=paint_texture(w,h,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT);
-    p->terrain=paint_texture(w,h,GL_RG8,GL_RG,GL_UNSIGNED_BYTE);
+    p->terrain=paint_texture(w,h,GL_RGBA8,GL_RGBA,GL_UNSIGNED_BYTE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glGenFramebuffers(1,&p->fbo);glBindFramebuffer(GL_FRAMEBUFFER,p->fbo);
@@ -218,7 +225,7 @@ static bool paint_target(PaintVisual *p,int w,int h,int samples) {
         glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_DEPTH_COMPONENT24,w,h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,p->ms_depth);
         glGenRenderbuffers(1,&p->ms_terrain);glBindRenderbuffer(GL_RENDERBUFFER,p->ms_terrain);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_RG8,w,h);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_RGBA8,w,h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_RENDERBUFFER,p->ms_terrain);
         glDrawBuffers(2,attachments);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) { paint_targets_free(p);return false; }
@@ -298,8 +305,7 @@ static void light_render(TerrainRenderer *tr,const RegionData *reg,const Terrain
     glUseProgram(l->terrain);
     glUniformMatrix4fv(qlcg_gl_uniform(l->terrain,"uMVP"),1,GL_FALSE,l->vp);
     glUniform3f(qlcg_gl_uniform(l->terrain,"uCamPos"),0,0,0);
-    glBindBuffer(GL_ARRAY_BUFFER,tr->terrain_vbo);
-    int md_count=0;
+    TerrainDrawBatch batch = {0};
     for(int i=0;i<reg->stream->count;i++) {
         int slot=reg->stream->active[i];const RegionData *c=reg->stream->slots[slot].data;
         TerrainChunkGPU *g=tr->chunks+slot;
@@ -309,21 +315,12 @@ static void light_render(TerrainRenderer *tr,const RegionData *reg,const Terrain
         if(g->cliff_vao&&g->cliff_vertex_count) {
             glBindVertexArray(g->cliff_vao);glDrawArrays(GL_TRIANGLES,0,g->cliff_vertex_count);
         }
-        tr->md_count[md_count]=tr->terrain_idx_count;tr->md_index[md_count]=0;
-        tr->md_base[md_count++]=g->terrain_slot*(CHUNK_CELLS+1)*(CHUNK_CELLS+1);
+        if(g->cave_vao&&g->cave_vertex_count) {
+            glBindVertexArray(g->cave_vao);glDrawArrays(GL_TRIANGLES,0,g->cave_vertex_count);
+        }
+        qlcg_terrain_queue_surface(tr,&batch,slot,false);
     }
-    glBindVertexArray(tr->terrain_vao);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,tr->terrain_ebo);
-    glBindBuffer(GL_ARRAY_BUFFER,tr->terrain_vbo);
-    if(md_count&&glMultiDrawElementsBaseVertex) {
-        glMultiDrawElementsBaseVertex(GL_TRIANGLES,tr->md_count,GL_UNSIGNED_INT,
-            (const void *const*)tr->md_index,md_count,tr->md_base);
-    } else for(int i=0;i<md_count;i++) {
-            glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(TerrainVert),
-                (void *)((size_t)tr->md_base[i]*sizeof(TerrainVert)));
-            glDrawElements(GL_TRIANGLES,tr->terrain_idx_count,GL_UNSIGNED_INT,0);
-    }
-    glBindVertexArray(tr->terrain_vao);glBindBuffer(GL_ARRAY_BUFFER,tr->terrain_vbo);
-    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(TerrainVert),0);
+    qlcg_terrain_draw_surfaces(tr,&batch,true);
     glUseProgram(l->plant);
     glUniformMatrix4fv(qlcg_gl_uniform(l->plant,"uMVP"),1,GL_FALSE,l->vp);
     glUniform3f(qlcg_gl_uniform(l->plant,"uCamPos"),0,0,0);
@@ -408,7 +405,14 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
     f->settings=s;f->sky=*sky;f->weather=*weather;
     memcpy(f->camera,camera,sizeof(f->camera));memcpy(f->vp,vp,sizeof(f->vp));
     f->fog[0]=fog_near;f->fog[1]=fog_far;f->clip_far=clip_far;f->time=time;f->underwater=underwater;
-    GLint viewport[4],output;glGetIntegerv(GL_VIEWPORT,viewport);glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
+    GLint viewport[4],output;
+    if (tr->reflection_pass) {
+        const WaterReflection *target=&tr->reflection_targets[tr->reflection_pass-1];
+        viewport[0]=viewport[1]=0;viewport[2]=target->width;viewport[3]=target->height;
+        output=(GLint)target->framebuffer;
+    } else {
+        glGetIntegerv(GL_VIEWPORT,viewport);glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
+    }
     f->width=viewport[2];f->height=viewport[3];
     f->output=output;memcpy(f->viewport,viewport,sizeof(viewport));
     if(!tr->visual&&(s->scroll_style||s->enhanced_lighting||s->decorative_clouds)) tr->visual=calloc(1,sizeof(*tr->visual));
@@ -443,6 +447,16 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
     tr->visual->frame=*f;
 }
 
+GLuint qlcg_visual_target(const TerrainRenderer *tr,const TerrainVisualFrame *frame,GLint viewport[4]) {
+    memcpy(viewport,frame->viewport,sizeof(frame->viewport));
+    if (frame->paint && tr->visual && tr->visual->paint.drawing) {
+        const PaintVisual *p=&tr->visual->paint;
+        viewport[0]=viewport[1]=0;
+        return p->ms_fbo?p->ms_fbo:p->fbo;
+    }
+    return (GLuint)frame->output;
+}
+
 void qlcg_visual_resume(TerrainRenderer *tr,const TerrainVisualFrame *f) {
     if(tr->visual) tr->visual->frame=*f;
 }
@@ -453,10 +467,10 @@ GLuint qlcg_visual_program(const TerrainRenderer *tr,GLuint native,TerrainVisual
 
 void qlcg_visual_program_init(GLuint program) {
     if(!program)return;
-    const char *names[]={"uShadowTex","uGroundTex0","uGroundTex1","uAtlas","uAstralMap","uWaterReflection0","uWaterReflection1"};
-    const int slots[]={6,0,1,0,0,4,5};
+    const char *names[]={"uShadowTex","uGroundTex0","uGroundTex1","uAtlas","uAstralMap","uWaterReflection0","uWaterReflection1","uCaveSoil"};
+    const int slots[]={6,0,1,0,0,4,5,2};
     glUseProgram(program);
-    for(int i=0;i<7;i++)glUniform1i(qlcg_gl_uniform(program,names[i]),slots[i]);
+    for(size_t i=0;i<sizeof(slots)/sizeof(slots[0]);i++)glUniform1i(qlcg_gl_uniform(program,names[i]),slots[i]);
 }
 
 void qlcg_visual_bind(TerrainRenderer *tr,GLuint program) {
@@ -471,6 +485,7 @@ void qlcg_visual_bind(TerrainRenderer *tr,GLuint program) {
         glUniform4f(qlcg_gl_uniform(program,light_uniforms[i]),p[0],p[1],p[2],p[3]);
     }
     glUniform4f(qlcg_gl_uniform(program,"uEquipmentBeam"),beam[0],beam[1],beam[2],beam[3]*visible);
+    glUniform1f(qlcg_gl_uniform(program,"uEquipmentBeamRange"),tr->equipment_beam_range>0.5f?tr->equipment_beam_range:3.0f);
     glUniform3fv(qlcg_gl_uniform(program,"uEquipmentOriginDelta"),1,tr->equipment_origin_delta);
     glUniform1f(qlcg_gl_uniform(program,"uEquipmentNightVision"),tr->equipment_night_vision*visible);
     glUniform1f(qlcg_gl_uniform(program,"uEquipmentAquaticVision"),tr->equipment_aquatic_vision*visible);

@@ -11,6 +11,7 @@ enum { QLCG_SURFACE_DIRTY_CAP = 32 };
 typedef struct {
     double x0, z0, x1, z1;
     bool wrap_x, appearance_only;
+    double line_x,line_z,dx,dz,pad;
 } QlcgSurfaceBounds;
 
 typedef struct {
@@ -25,6 +26,7 @@ typedef struct {
 
 void qlcg_world_surface_dirty(struct MacroWorld *w, uint32_t before_delta, uint32_t before_surface,
                              double x0, double z0, double x1, double z1, bool wrap_x);
+void qlcg_world_tunnel_dirty(struct MacroWorld *w,double ax,double az,double bx,double bz,double pad);
 void qlcg_world_surface_appearance(struct MacroWorld *w,uint32_t before_surface);
 int qlcg_world_surface_changes(const struct MacroWorld *w, uint32_t delta, uint32_t surface,
                                QlcgSurfaceBounds out[QLCG_SURFACE_DIRTY_CAP]);

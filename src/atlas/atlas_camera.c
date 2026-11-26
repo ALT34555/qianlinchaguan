@@ -89,7 +89,24 @@ static void globe_anchor(AtlasRenderer *ar, const MacroWorld *w, float vp_w, flo
     ar->globe_lon = atan2f(nx, nz);
 }
 
-/* 屏幕坐标转世界坐标（支持球体与平面投影） */
+static double inverse_mercator(const MacroWorld *w,double z) {
+    double merc=fmax(-.98,fmin(.98,z/(qlcg_world_depth(w)*.5)))*1.45;
+    return (2*atan(exp(merc))-1.5707963267948966)/3.141592653589793*(w->circumference*.5);
+}
+
+void qlcg_atlas_planar_bounds(const AtlasRenderer *ar,const MacroWorld *w,float width,float height,double b[4]) {
+    double scale=calc_zoom_scale(ar,w,width);
+    b[0]=ar->cam_wx-width/(2*scale);b[2]=ar->cam_wx+width/(2*scale);
+    b[1]=ar->cam_wz-height/(2*scale);b[3]=ar->cam_wz+height/(2*scale);
+    if (ar->planet_view==PLANET_VIEW_MERCATOR) {
+        b[1]=inverse_mercator(w,b[1]);b[3]=inverse_mercator(w,b[3]);
+    } else if (!qlcg_world_flat(w)) {
+        double half=qlcg_world_depth(w)*.5;
+        b[1]=fmax(b[1],-half);b[3]=fmin(b[3],half);
+    }
+}
+
+/* 屏幕坐标转世界坐标 */
 bool qlcg_atlas_screen_to_world_d(const AtlasRenderer *ar, const MacroWorld *w,
                                 float sx, float sy,
                                 float vp_x, float vp_y, float vp_w, float vp_h,
@@ -123,8 +140,7 @@ bool qlcg_atlas_screen_to_world_d(const AtlasRenderer *ar, const MacroWorld *w,
     double wz = ar->cam_wz + py / (double)zscale;
     float half_z = qlcg_world_depth(w) * 0.5f;
     if (ar->planet_view==PLANET_VIEW_MERCATOR) {
-        double merc_y=fmax(-.98,fmin(.98,wz/half_z))*1.45;
-        wz=(2*atan(exp(merc_y))-1.5707963267948966)/3.141592653589793*(w->circumference*.5);
+        wz=inverse_mercator(w,wz);
     } else if (!qlcg_world_flat(w) && (wz < -half_z || wz > half_z)) return false;
     if(qlcg_world_flat(w)) {
         double lx,lz;

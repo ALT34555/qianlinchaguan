@@ -1,5 +1,6 @@
 /* 工程增量按空间分桶，保持应用顺序 */
 #include "surface_internal.h"
+#include "local_terrain_edits.h"
 #include "world_internal.h"
 #include "surface_macro.h"
 #include "../../core/math_util.h"
@@ -105,6 +106,7 @@ static void apply_delta(const MacroWorld *w,int i,float wx,float wz,
     uint8_t origin=w->delta_origin[i];
     const SparseDeltaRecord *dr=w->deltas+i;
     bool macro=origin!=QLCG_DELTA_LOCAL;
+    if (!macro && !qlcg_local_edit_visible(w,i,wx,wz)) return;
     if (dr->type == ENG_TOOL_RIVER_DIVERT) {
         float d=macro?qlcg_eng_macro_river_distance(w,dr,wx,wz):
             dist_to_seg2d(wx,wz,dr->wx,dr->wz,dr->ex,dr->ez,NULL);

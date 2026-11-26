@@ -1,4 +1,4 @@
-/* 五气候带 256m 可平铺贴图，启动生成后只采样 */
+/* 地表与洞内的周期材质，启动时烘焙 */
 #include "ground_detail.h"
 #include "../core/math_util.h"
 #include <math.h>
@@ -82,4 +82,68 @@ void qlcg_ground_tex_build(uint8_t *rgb, int px, float span, int band, uint32_t 
             rgb[o + 2] = (uint8_t)qlcg_clampi((int)(c[2] + 0.5f), 0, 255);
         }
     }
+}
+
+/* 单片砾屑跨贴图边缘连续落印 */
+static void stamp_cave_grit(uint8_t *rgb, int px, float cx, float cz, float radius,
+                            float aspect, float angle, float pigment) {
+    float extent = 1.5f * radius, cs = cosf(angle), sn = sinf(angle);
+    for (int z = (int)floorf(cz - extent); z <= cz + extent; z++) {
+        for (int x = (int)floorf(cx - extent); x <= cx + extent; x++) {
+            float dx = x - cx, dz = z - cz;
+            float along = fabsf(cs * dx + sn * dz) / radius;
+            float across = fabsf(cs * dz - sn * dx) / (radius * aspect);
+            float edge = fmaxf(.82f * along + .35f * across, .26f * along + .88f * across);
+            if (edge >= 1.17f) continue;
+            float face = 1.0f - ss(.74f, 1.02f, edge), rim = 1.0f - ss(.93f, 1.17f, edge);
+            float grit = pigment * face - .14f * rim;
+            int wrap_x = (x % px + px) % px, wrap_z = (z % px + px) % px;
+            uint8_t *channel = rgb + 3 * ((size_t)wrap_z * px + wrap_x) + 2;
+            if (fabsf(grit) * 127 > abs((int)*channel - 128))
+                *channel = (uint8_t)lroundf(128 + 127 * qlcg_clampf(grit, -1, 1));
+        }
+    }
+}
+
+static void bake_cave_grit(uint8_t *rgb, int px, uint32_t seed) {
+    const int cells = 40;
+    float step = (float)px / cells;
+    for (int z = 0; z < cells; z++) {
+        for (int x = 0; x < cells; x++) {
+            float u = (x + .5f + .49f * phash(x, z, cells, seed + 1)) / cells;
+            float v = (z + .5f + .49f * phash(x, z, cells, seed + 2)) / cells;
+            float patch = pnoise(5 * u, 5 * v, 5, seed + 3);
+            if (phash(x, z, cells, seed) < .10f - .70f * patch) continue;
+            float size = .5f + .5f * phash(x, z, cells, seed + 4);
+            float radius = step * (.07f + .20f * size * size);
+            float aspect = .65f + .24f * phash(x, z, cells, seed + 5);
+            float angle = QLCG_PI * phash(x, z, cells, seed + 6);
+            float pigment = .28f + .76f * phash(x, z, cells, seed + 7);
+            stamp_cave_grit(rgb, px, u * px - .5f, v * px - .5f, radius, aspect, angle, pigment);
+        }
+    }
+}
+
+/* 红为散土，绿为层理，蓝为砾屑 */
+void qlcg_cave_soil_build(uint8_t *rgb, int px, uint32_t seed) {
+    if (!rgb || px <= 0) return;
+    for (int z = 0; z < px; z++) {
+        for (int x = 0; x < px; x++) {
+            float u = (x + .5f) / px, v = (z + .5f) / px;
+            float patch = pnoise(u * 5, v * 5, 5, seed);
+            float clod = pnoise(u * 21 + .65f * patch, v * 21 - .48f * patch, 21, seed + 1);
+            float grain = pnoise(u * 112, v * 112, 112, seed + 2);
+            float silt = pnoise(u * 234, v * 234, 234, seed + 3);
+            float bed = pnoise(u * 6 + .45f * clod, v * 42 + 2.1f * patch + .28f * clod, 6, seed + 4);
+            float seam = (1.0f - ss(.025f, .15f, fabsf(bed + .13f * clod))) *
+                         ss(-.52f, .28f, patch + .45f * clod);
+            float soil = .50f + .15f * patch + .18f * clod + .19f * grain + .10f * silt;
+            float wall = .52f + .10f * patch + .12f * clod + .19f * bed - .24f * seam + .11f * grain + .065f * silt;
+            uint8_t *dst = rgb + 3 * ((size_t)z * px + x);
+            dst[0] = (uint8_t)lroundf(255 * qlcg_clampf(soil, 0, 1));
+            dst[1] = (uint8_t)lroundf(255 * qlcg_clampf(wall, 0, 1));
+            dst[2] = 128;
+        }
+    }
+    bake_cave_grit(rgb, px, seed + 8);
 }

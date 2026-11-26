@@ -1,6 +1,7 @@
 #include "world_civ_growth.h"
 #include "world_civ_economy.h"
 #include "world_claims.h"
+#include "world_culture.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -39,10 +40,12 @@ static bool enqueue(CivFrontier *q, int cell) {
     return true;
 }
 
-static int periods(int before, int now, float rate, int days, int cap) {
-    if (!isfinite(rate) || rate<=0) return 0;
-    double delta=floor((double)now*rate/days)-floor((double)before*rate/days);
-    return delta>=cap?cap:delta>0?(int)delta:0;
+static int periods(double *progress,int before,int now,float rate,int days,int cap) {
+    if (!isfinite(rate) || rate<=0 || now<=before) return 0;
+    double total=*progress+((double)now-before)*rate/days;
+    double completed=floor(total+1e-9);
+    *progress=fmax(0,total-completed);
+    return completed>=cap?cap:(int)completed;
 }
 
 static struct CivGrowthCache *cache_for(MacroWorld *w) {
@@ -65,6 +68,17 @@ static struct CivGrowthCache *cache_for(MacroWorld *w) {
     return w->civ_growth;
 }
 
+static bool cover_growth_deficit(MacroWorld *w,TerritoryFaction *tf,bool expand,int day) {
+    int nf=0,nm=0;
+    bool need=expand?qlcg_civ_expand_shortfall(w,tf,&nf,&nm):qlcg_civ_upgrade_shortfall(w,tf,&nf,&nm);
+    if (!need) return false;
+    if (qlcg_civ_player_is_leader(w,tf)) {
+        qlcg_civ_request_deficit(w,tf,expand?CIV_DEFICIT_EXPAND:CIV_DEFICIT_UPGRADE,nf,nm,0,day);
+        return false;
+    }
+    return qlcg_civ_warehouse_convert_deficit(w,tf,nf,nm,0,true);
+}
+
 bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
     if (!w->civ_economy && !qlcg_civ_economy_update(w,previous_day,previous_day,false)) return false;
     bool changed=false;
@@ -73,20 +87,27 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
         TerritoryFaction *tf=&w->factions[f];
         if (!tf->active) continue;
         float efficiency=qlcg_civ_labor_efficiency(w,tf)*qlcg_civ_economy_labor_scale(w,tf);
-        int claims=periods(previous_day,current_day,w->opt.natural_expansion*efficiency,12,CIV_CLAIMS);
-        int levels=periods(previous_day,current_day,w->opt.natural_evolution*efficiency,60,4);
-        for (int step=0;step<levels && tf->level<5;step++) {
+        const QlcgCulture *culture=qlcg_culture_for_faction(w,tf);
+        float willingness=culture?.5f+culture->expansion_willingness*.01f:1.f;
+        int claims=periods(&tf->claim_progress,previous_day,current_day,w->opt.natural_expansion*efficiency*willingness,12,CIV_CLAIMS);
+        int levels=periods(&tf->upgrade_progress,previous_day,current_day,w->opt.natural_evolution*efficiency,60,4);
+        for (int step=0;step<levels && tf->level<QLCG_CIV_LEVEL_MAX;step++) {
+            int blk=qlcg_civ_economy_upgrade_block(w,tf);
+            if ((blk==CIV_BLOCK_FOOD || blk==CIV_BLOCK_MATERIALS)) cover_growth_deficit(w,tf,false,current_day);
             if (!qlcg_civ_economy_pay_upgrade(w,tf)) break;
             tf->level++;changed=true;
+            if (tf->level==4) qlcg_culture_evolve(w,tf);
         }
         if(w->chunk_claims) {
             for(int step=0;step<claims;step++) {
-                int x,z;
-                if(qlcg_civ_economy_expand_block(w,tf)!=CIV_BLOCK_NONE||
-                   !qlcg_claims_candidate(w,f,&x,&z)) break;
+                int x,z,blk=qlcg_civ_economy_expand_block(w,tf);
+                if (blk!=CIV_BLOCK_NONE && blk!=CIV_BLOCK_FOOD && blk!=CIV_BLOCK_MATERIALS) break;
+                if (!qlcg_claims_candidate(w,f,&x,&z)) break;
                 size_t count;
                 qlcg_claims_list(w,&count);
-                if(!qlcg_claims_reserve(w,count+1)||!qlcg_civ_economy_pay_expand(w,tf)) break;
+                if (!qlcg_claims_reserve(w,count+1)) break;
+                if (blk!=CIV_BLOCK_NONE && !cover_growth_deficit(w,tf,true,current_day)) break;
+                if (!qlcg_civ_economy_pay_expand(w,tf)) break;
                 if(qlcg_claims_add(w,x,z,f,QLCG_TERRITORY_CHUNK)) changed=true;
             }
             continue;
@@ -118,7 +139,11 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
                     if (enqueue(q,nb)) cache->seen[nb]=(unsigned char)(f+1);
                 } else if (owner<0 && !w->water[nb]) {
                     if (!remaining || expansion_blocked) { retry=true; continue; }
-                    if (qlcg_civ_economy_expand_block(w,tf)!=CIV_BLOCK_NONE) {
+                    int blk=qlcg_civ_economy_expand_block(w,tf);
+                    if (blk==CIV_BLOCK_FOOD || blk==CIV_BLOCK_MATERIALS) {
+                        if (cover_growth_deficit(w,tf,true,current_day)) blk=qlcg_civ_economy_expand_block(w,tf);
+                    }
+                    if (blk!=CIV_BLOCK_NONE) {
                         expansion_blocked=true;retry=true;continue;
                     }
                     if (!enqueue(q,nb)) { retry=true; continue; }

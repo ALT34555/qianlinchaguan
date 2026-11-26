@@ -8,6 +8,8 @@
 
 struct AtlasTileCache;
 struct AtlasVegetation;
+struct AtlasChunkCache;
+typedef struct {float x,y,w,h;} AtlasViewport;
 
 typedef struct {
     double wx, wz;
@@ -20,6 +22,7 @@ typedef struct {
     GLuint             data_tex0;
     GLuint             data_tex1;
     GLuint             sat_tex;
+    uint32_t           synced_jurisdiction;
     GLuint             zone_tex;      /* 气候区索引图 */
     GLuint             rain_tex;      /* 雨云图层降水纹理 */
     int                rain_tex_w, rain_tex_h;
@@ -34,6 +37,13 @@ typedef struct {
     /* 分级细节瓦片缓存（见 atlas_tiles.h） */
     struct AtlasTileCache *tiles;
     struct AtlasVegetation *vegetation;
+    struct AtlasChunkCache *chunk_labels;
+    struct AtlasPolityMarks *polity_marks;
+    int polity_depth,uploaded_polity_depth;
+    GLuint border_tex;
+    int uploaded_border_depth;
+    uint32_t border_territory_revision;
+    struct AtlasCaves *cave_marks;
     struct AtlasRiverCache *river_cache;
     bool               tiles_off;   /* 调试：关闭细节瓦片做 A/B */
 
@@ -69,6 +79,9 @@ typedef struct {
     bool               has_selection;
     int                sel_cx, sel_cz;
     ChunkInspectInfo   sel_info;
+    int32_t            sel_plane_x,sel_plane_z;
+    bool               roster_open;
+    QlcgDollRef        roster_choice;
     const MacroWorld   *hover_world;
     uint32_t           hover_delta, hover_surface, hover_territory;
     bool               hover_artificial;
@@ -92,6 +105,8 @@ bool qlcg_atlas_gpu_restore(AtlasRenderer *ar);
 bool        qlcg_atlas_init(AtlasRenderer *ar);
 void        qlcg_atlas_shutdown(AtlasRenderer *ar);
 void        qlcg_atlas_release_world(AtlasRenderer *ar);
+void qlcg_atlas_caves_release(AtlasRenderer *ar);
+void qlcg_atlas_draw_caves(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,float x,float y,float width,float height);
 void        qlcg_atlas_upload_world(AtlasRenderer *ar, const MacroWorld *w);
 void        qlcg_atlas_sync_world(AtlasRenderer *ar, const MacroWorld *w);
 void        qlcg_atlas_reset_view(AtlasRenderer *ar, const MacroWorld *w, bool focus_spawn);
@@ -122,6 +137,10 @@ const char *qlcg_atlas_filter_name(AtlasQuickFilter f);
 
 /* 相机：视口宽度对应的世界像素比 */
 float       calc_zoom_scale(const AtlasRenderer *ar, const MacroWorld *w, float vp_w);
+void qlcg_atlas_planar_bounds(const AtlasRenderer *ar,const MacroWorld *w,float width,float height,double bounds[4]);
+void qlcg_atlas_polity_marks_release(AtlasRenderer *ar);
+void qlcg_atlas_draw_polities(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport view,float opacity);
+void qlcg_atlas_chunk_labels_release(AtlasRenderer *ar);
 
 /* 等高线档位与下限，着色器同值 */
 #define QLCG_ATLAS_CONTOUR_MIN 0.02f

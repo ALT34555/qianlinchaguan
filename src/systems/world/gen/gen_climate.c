@@ -214,17 +214,18 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
 void qlcg_gen_climate(MacroWorld *w) {
     if (!w) return;
     int cols=w->columns,rows=w->rows,n=w->cell_count,c=cols>128?128:cols;
+    int coarse_rows=qlcg_world_flat(w)?c:c/2;
     ClimateField f={0};
     float *mem=NULL,*coarse=NULL,*peaks=NULL,*fraction=NULL;
     if (cols>128) {
-        int cn=c*c/2;
+        int cn=c*coarse_rows;
         mem=calloc((size_t)cn*3+rows,sizeof(float));
         if (!mem) return;
         coarse=mem; peaks=coarse+cn; fraction=peaks+cn; float *row_cos=fraction+cn;
         for (int y=0;y<rows;y++) row_cos[y]=(float)cos(PI/2-(y+.5)*PI/rows);
-        for (int y=0;y<c/2;y++) for (int x=0;x<c;x++) {
+        for (int y=0;y<coarse_rows;y++) for (int x=0;x<c;x++) {
             double sum=0,weight=0,land_weight=0,peak=0;
-            for (int sy=y*rows/(c/2);sy<(y+1)*rows/(c/2);sy++) {
+            for (int sy=y*rows/coarse_rows;sy<(y+1)*rows/coarse_rows;sy++) {
                 double a=row_cos[sy];
                 for (int sx=x*cols/c;sx<(x+1)*cols/c;sx++) {
                     double v=w->height[sy*cols+sx]; sum+=v*a; weight+=a;
@@ -234,7 +235,7 @@ void qlcg_gen_climate(MacroWorld *w) {
             int i=y*c+x; coarse[i]=(float)(sum/weight); peaks[i]=(float)peak; fraction[i]=(float)(land_weight/weight);
         }
     }
-    if (!climate_base(c,qlcg_world_flat(w)?c:c/2,&w->opt,coarse?coarse:w->height,peaks,fraction,&f)) { free(mem); return; }
+    if (!climate_base(c,coarse_rows,&w->opt,coarse?coarse:w->height,peaks,fraction,&f)) { free(mem); return; }
     for (int y=0;y<rows;y++) {
         double lat=PI/2-(y+.5)*PI/rows;
         double base=w->opt.pole_temp+(w->opt.equator_temp-w->opt.pole_temp)*pow(cos(lat),1.4);
@@ -244,14 +245,14 @@ void qlcg_gen_climate(MacroWorld *w) {
                 w->rainfall[i]=f.rainfall[i]; w->temperature[i]=f.temperature[i]; w->evaporation[i]=f.evaporation[i];
             } else {
                 double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                int near=index_at(c,c/2,(int)floor(sx+.5),(int)floor(sy+.5));
+                int near=index_at(c,coarse_rows,(int)floor(sx+.5),(int)floor(sy+.5));
                 double we=f.wind_e[near],ws=f.wind_s[near],speed=hypot(we,ws); if (!speed) speed=1;
                 double east=fmax(0,w->height[index_at(cols,rows,x+2,y)])-fmax(0,w->height[index_at(cols,rows,x-2,y)]);
                 double south=fmax(0,w->height[index_at(cols,rows,x,y+2)])-fmax(0,w->height[index_at(cols,rows,x,y-2)]);
                 double slope=(we*east+ws*south)*.25/speed;
                 double fine=clampd(1+slope/220*(slope>0?1.25:1.15*(.5+.5*f.shadow[near])),.2,3);
-                w->rainfall[i]=(float)(read_at(c,c/2,f.rainfall,sx,sy)*fine);
-                w->temperature[i]=(float)(base-fmax(0,w->height[i])*.0065+read_at(c,c/2,f.heat,sx,sy));
+                w->rainfall[i]=(float)(read_at(c,coarse_rows,f.rainfall,sx,sy)*fine);
+                w->temperature[i]=(float)(base-fmax(0,w->height[i])*.0065+read_at(c,coarse_rows,f.heat,sx,sy));
                 w->evaporation[i]=(float)clampd(650+(w->temperature[i]-5.0)*28,80,1900);
             }
         }

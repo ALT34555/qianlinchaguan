@@ -18,6 +18,7 @@ enum { QLCG_MOVE_LAYOUT_COUNT = 4, QLCG_ACTION_LAYOUT_COUNT = 3 };
 
 typedef enum { CAMERA_FIRST_PERSON, CAMERA_SHOULDER, CAMERA_THIRD_PERSON } CameraView;
 typedef enum { CHAR_STATUS_DETAILED, CHAR_STATUS_COMPACT, CHAR_STATUS_HIDDEN } CharacterStatusMode;
+typedef enum { DISPLAY_PRESET_DEFAULT, DISPLAY_PRESET_DETAILED, DISPLAY_PRESET_MINIMAL, DISPLAY_PRESET_COUNT } DisplayPreset;
 typedef enum { WINDOW_DECORATED, WINDOW_BORDERLESS, WINDOW_FULLSCREEN } WindowMode;
 typedef enum { GPU_DEFAULT, GPU_DISCRETE, GPU_INTEGRATED } RenderDevice;
 
@@ -58,7 +59,7 @@ typedef struct {
     float             safe_x;      /* 左右安全区，占宽度百分比 */
     float             safe_y;      /* 上下安全区，占高度百分比 */
     float             text_scale;  /* 文字缩放倍数 */
-    bool              reduce_motion; /* 关闭界面过渡与点击水波 */
+    bool              reduce_motion; /* 简化界面过渡效果 */
 
     /* 输入绑定；magic 标识旧存档未初始化区 */
     uint32_t          binds_magic;
@@ -102,10 +103,19 @@ typedef struct {
     float             touch_action_layout[QLCG_ACTION_LAYOUT_COUNT][3];
     CameraView          camera_view;
     CharacterStatusMode character_status;
+    bool              click_indicator;
+    bool              aim_highlight;
+    bool              damage_numbers;
+    bool              gameplay_hints;
 } GameSettings;
 
 #define QLCG_BINDS_MAGIC 0xB1AD0001u
-#define QLCG_SETTINGS_MAGIC    "QLCGST10"
+#define QLCG_SETTINGS_MAGIC    "QLCGST15"
+#define QLCG_SETTINGS_MAGIC_V14 "QLCGST14"
+#define QLCG_SETTINGS_MAGIC_V13 "QLCGST13"
+#define QLCG_SETTINGS_MAGIC_V12 "QLCGST12"
+#define QLCG_SETTINGS_MAGIC_V11 "QLCGST11"
+#define QLCG_SETTINGS_MAGIC_V10 "QLCGST10"
 #define QLCG_SETTINGS_MAGIC_V9 "QLCGSTG9"
 #define QLCG_SETTINGS_MAGIC_V8 "QLCGSTG8"
 #define QLCG_SETTINGS_MAGIC_V7 "QLCGSTG7"
@@ -125,6 +135,8 @@ VegetationDensity qlcg_vegetation_density(int level);
 /* 恢复默认但保留界面语言：语言属于使用习惯 */
 void         qlcg_reset_settings_keep_locale(GameSettings *s);
 void         qlcg_apply_graphics_preset(GameSettings *s, GraphicsPreset preset);
+void         qlcg_apply_display_preset(GameSettings *s, DisplayPreset preset);
+int          qlcg_display_preset(const GameSettings *s);
 void         qlcg_load_settings_disk(GameSettings *s);
 bool         qlcg_settings_write(const char *path, const GameSettings *s);
 bool         qlcg_save_settings_disk(const GameSettings *s);

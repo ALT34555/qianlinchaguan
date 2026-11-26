@@ -77,6 +77,8 @@ void render_screen_play_mode_select(UiContext *ui) {
         if (hov && ui->mouse_clicked) {
             g_app.creator_opt = qlcg_default_creator_options(i == 0 ? PLAY_MODE_SURVIVAL : PLAY_MODE_LEISURE,
                                                              &g_app.settings);
+            memset(g_app.creator_civ_depth, 0, sizeof(g_app.creator_civ_depth));
+            g_app.creator_clan_name[0]=0;
             g_app.creator_tab = 0;
             g_app.atlas.planet_view = PLANET_VIEW_GLOBE;
             g_app.atlas.sat_mode = false;

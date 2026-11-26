@@ -10,6 +10,8 @@ typedef struct {
 CoastSample qlcg_coast_surface(const MacroWorld *w,const SurfaceMacroContext *c,
                               double wx,double wz,double base,double natural);
 
+double qlcg_natural_detail_coast_context(const MacroWorld *w,double wx,double wz,
+                                       const SurfaceMacroContext *context,CoastSample *out);
 double qlcg_natural_detail_coast(const MacroWorld *w,double wx,double wz,CoastSample *out);
 
 #endif

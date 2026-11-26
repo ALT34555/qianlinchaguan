@@ -1,7 +1,23 @@
-/* 内置文化的置旗地命名表 */
+/* 内置置旗地地名与命名模板 */
 #include "name_catalog.h"
+#include "i18n.h"
 #include <stdio.h>
 #include <string.h>
+
+#include "flag_place_names.inc"
+
+const char *qlcg_builtin_flag_place_name(int locale, uint32_t draw) {
+    switch (locale) {
+        case QLCG_LOCALE_ZH_CN:
+            return ZH_CN_PLACES[draw % (sizeof(ZH_CN_PLACES) / sizeof(*ZH_CN_PLACES))];
+        case QLCG_LOCALE_EN:
+            return EN_PLACES[draw % (sizeof(EN_PLACES) / sizeof(*EN_PLACES))];
+        case QLCG_LOCALE_ZH_HANT:
+            return ZH_HANT_PLACES[draw % (sizeof(ZH_HANT_PLACES) / sizeof(*ZH_HANT_PLACES))];
+        default:
+            return NULL;
+    }
+}
 
 typedef struct {
     const char *pattern;
@@ -53,3 +69,4 @@ const char *qlcg_builtin_flag_text(const char *culture, const char *key) {
         return table->fallback[a];
     return NULL;
 }
+

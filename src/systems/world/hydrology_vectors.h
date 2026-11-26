@@ -10,6 +10,7 @@ typedef struct {
 } RiverVectorIndex;
 
 int qlcg_river_index_build(RiverVectorIndex *index,const RiverVectorPoint *points,int count,double pad);
+int qlcg_river_index_bin(const RiverVectorIndex *index,double x,double z,int *bx,int *bz);
 int qlcg_river_index_nearest(const RiverVectorIndex *index,const RiverVectorPoint *points,
                               double x,double z,double *distance,double *t);
 int qlcg_river_index_height(const RiverVectorIndex *index,const RiverVectorPoint *points,const float *heights,

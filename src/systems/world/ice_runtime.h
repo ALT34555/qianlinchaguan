@@ -55,7 +55,7 @@ typedef struct IceChunkData {
 
 typedef struct IceWorldState {
     IceEdit *edits;
-    uint32_t cap, count, soft_limit, overflow;
+    uint32_t cap,count,tombstones,soft_limit,overflow;
     IceThermalTransition trans[ICE_TRANS_CAP];
     uint32_t epoch;
     double   last_climate_day;

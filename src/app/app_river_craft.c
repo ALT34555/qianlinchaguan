@@ -136,6 +136,7 @@ static float craft_button_height(UiContext *ui) {
 static UiRect craft_rect(UiContext *ui) {
     float z=ui->met.size;
     float top=ui->safe_y_px+game_top_bar_height(ui)+game_atlas_tools_height(ui)+12*z;
+    top=fmaxf(top,game_character_chat_top(ui)+12*z);
     float content=32*z+3*(craft_button_height(ui)+5*z)+2*(12*ui->met.scale*1.6f+5*z)+12*z;
     float available=fmaxf(1,ui->win_h-ui->safe_edges[3]-game_atlas_detail_height(ui)-12*z-top);
     return (UiRect){ui->safe_x_px+12*z,top,

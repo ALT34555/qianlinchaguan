@@ -1,9 +1,11 @@
 /* 应用状态实例 */
 #include "app/app_state.h"
 #include "app/app_doll_control.h"
+#include "systems/world/world_infinite.h"
 #include "core/dev_tools.h"
 #include "ui/ui_input.h"
 #include "platform/android/bridge.h"
+#include "terrain3d/terrain_tools.h"
 
 AppState g_app;
 
@@ -45,6 +47,7 @@ void app_sync_layout_axes(void) {
     g_app.ui.safe_x_pct = g_app.settings.safe_x;
     g_app.ui.safe_y_pct = g_app.settings.safe_y;
     g_app.ui.reduce_motion = g_app.settings.reduce_motion;
+    ui_set_click_indicator(&g_app.ui, g_app.settings.click_indicator);
 }
 
 /* 该按键事件是否命中此动作（含修饰键要求） */
@@ -56,6 +59,11 @@ bool app_action_match(int act, unsigned int vk) {
     if ((b->mods & QL_MOD_CTRL)  && !qlcg_platform_key_down(QL_KEY_CONTROL)) return false;
     if ((b->mods & QL_MOD_SHIFT) && !qlcg_platform_key_down(QL_KEY_SHIFT)) return false;
     if ((b->mods & QL_MOD_ALT)   && !qlcg_platform_key_down(QL_KEY_MENU)) return false;
+    if (act >= ACT_MAIN_HAND && vk != QL_KEY_MOUSE_LEFT && vk != QL_KEY_MOUSE_RIGHT) {
+        if (!(b->mods & QL_MOD_CTRL) && qlcg_platform_key_down(QL_KEY_CONTROL)) return false;
+        if (!(b->mods & QL_MOD_SHIFT) && qlcg_platform_key_down(QL_KEY_SHIFT)) return false;
+        if (!(b->mods & QL_MOD_ALT) && qlcg_platform_key_down(QL_KEY_MENU)) return false;
+    }
     return true;
 }
 
@@ -91,6 +99,12 @@ static bool s_key_down[256];
 
 void app_key_track(unsigned int vk, bool down) {
     if (vk < 256u) s_key_down[vk] = down;
+    if (!down && g_app.terrain.tool_key_down) {
+        uint16_t key = qlcg_norm_key((uint16_t)vk);
+        for (int hand = 0; hand < 2; hand++)
+            if (qlcg_norm_key(g_app.settings.binds[ACT_MAIN_HAND + hand].key) == key)
+                g_app.terrain.tool_key_down &= ~(1u << hand);
+    }
     if (down && vk >= 0x20u) {
         QLCG_DEV_INPUT_LOG("[in] track %u\n", vk);
     }
@@ -98,6 +112,7 @@ void app_key_track(unsigned int vk, bool down) {
 
 void app_key_track_clear(void) {
     memset(s_key_down, 0, sizeof(s_key_down));
+    qlcg_terrain_tools_cancel(&g_app.terrain);
 }
 
 bool app_key_down(unsigned int vk) {
@@ -234,7 +249,13 @@ static void app_save_position(float *px, float *py, float *pz) {
 
 /* 统一保存入口：成功清零自动存档计时 */
 static bool save_current(int slot_kind, const char *slot_name, bool notify) {
-    if (!g_app.world) return false;
+    if (!g_app.world || g_app.screen == SCREEN_WORLD_CREATOR) return false;
+    app_doll_sync_pose();
+    MacroWorld *active=g_app.world;
+    qlcg_doll_life_clock(active,qlcg_doll_settled_time(active,g_app.clock.unix_ms));
+    if (active->planes) for (size_t i=0;i<active->planes->count;i++)
+        qlcg_doll_life_clock(active->planes->items[i],qlcg_doll_settled_time(active->planes->items[i],g_app.clock.unix_ms));
+    app_doll_check_host();
     float px = 0.0f, py = 0.0f, pz = 0.0f;
     app_save_position(&px, &py, &pz);
     float yaw=g_app.terrain.yaw,pitch=g_app.terrain.pitch;
@@ -245,11 +266,14 @@ static bool save_current(int slot_kind, const char *slot_name, bool notify) {
     char msg[256]={0};
     char id[64] = { 0 };
     int used = -1;
-    bool ok = world && qlcg_saves_write_slot_named(world, &g_app.clock, &g_app.atlas.display,
+    bool editing=game_build_editing();
+    bool swapped=editing && game_build_swap_saved();
+    bool ok = (!editing || swapped) && world && qlcg_saves_write_slot_named(world, &g_app.clock, &g_app.atlas.display,
                                           px, py, pz, yaw, pitch,
                                           flying, g_app.world_menu_auto_pause,
                                           g_app.current_save_id, g_app.save_name, slot_kind, slot_name,
                                           id, sizeof(id), &used, msg, sizeof(msg));
+    if (swapped && !game_build_swap_saved()) ok=false;
     if (controlled) app_doll_save_end();
     if (ok) {
         ui_u8_copy(g_app.current_save_id, sizeof(g_app.current_save_id), id);

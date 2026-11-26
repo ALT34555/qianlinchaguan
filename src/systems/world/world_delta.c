@@ -2,7 +2,14 @@
 #include "world_prop_edit.h"
 #include "planet_macro.h"
 #include "surface_internal.h"
+#include "local_terrain_edits.h"
+#include "world_claims.h"
+#include "world_town.h"
+#include "world_infinite.h"
+#include "world_lot.h"
+#include "model/plant_material.h"
 #include "core/binary.h"
+#include "core/math_util.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -10,17 +17,35 @@
 
 enum { SIDE=CHUNK_CELLS, CELLS=SIDE*SIDE, MAX_BLOCKS=MAX_CHUNK_DELTAS, MAX_STROKE_BLOCKS=100 };
 typedef struct { int16_t height,water; uint8_t material; int8_t forest; } Sample;
-typedef struct { uint16_t x,z; int32_t kind; uint8_t state; } Prop;
+enum { PROP_PERMANENT, PROP_HARVESTED, PROP_LEGACY, PROP_CUT_PLANTED };
+typedef struct { uint16_t x,z; int32_t kind; uint8_t state,renewal; ChdPlantShape shape; uint32_t expires; } Prop;
 typedef struct {
     int x,z;
     Sample samples[CELLS];
+    uint32_t expires[CELLS], next_expiry;
     Prop *props;
     unsigned count,capacity,workbenches;
 } Block;
 typedef struct ChunkDeltaTable {
     Block **blocks,**index;
     unsigned count,capacity,index_capacity;
+    uint32_t next_expiry;
+    bool dates_pending;
 } ChunkDeltaTable;
+
+static bool occupied(Sample s) {
+    return s.height || s.water || s.material || s.forest;
+}
+
+static unsigned sample_count(const Block *b) {
+    unsigned count=0;
+    for (int i=0;i<CELLS;i++) count+=occupied(b->samples[i]);
+    return count;
+}
+
+static void keep_earlier(uint32_t *earliest,uint32_t date) {
+    if (date && (!*earliest || date<*earliest)) *earliest=date;
+}
 
 static unsigned key_hash(int x,int z) {
     uint32_t h=(uint32_t)x*0x9e3779b1u^(uint32_t)z*0x85ebca77u;
@@ -68,6 +93,14 @@ static bool reserve_blocks(ChunkDeltaTable **owner,unsigned extra) {
         }
     }
     return true;
+}
+
+static void rebuild_index(ChunkDeltaTable *t) {
+    memset(t->index,0,t->index_capacity*sizeof(*t->index));
+    for (unsigned i=0;i<t->count;i++) {
+        Block *b=t->blocks[i];
+        *index_slot(t,b->x,b->z)=b;
+    }
 }
 
 static void insert_block(ChunkDeltaTable *t,Block *b) {
@@ -125,6 +158,92 @@ static int canonical_x(const MacroWorld *w,int cx) {
 }
 static Block *world_block(const MacroWorld *w,int cx,int cz) {
     return find_block(w->chunk_deltas,canonical_x(w,cx),cz);
+}
+
+uint32_t qlcg_terrain_edit_day(double unix_ms) {
+    double day=floor(unix_ms/86400000.0);
+    if (!(day>INT32_MIN && day<INT32_MAX-QLCG_TERRAIN_KEEP_DAYS)) return 0;
+    return (uint32_t)((int64_t)day-INT32_MIN);
+}
+
+bool qlcg_terrain_claimed(const MacroWorld *w,int cx,int cz) {
+    if (w->chunk_claims) return qlcg_district_owner(w,cx,cz)>=0;
+    if (!w->claim_faction || w->cell_count<=0 || w->circumference<=0) return false;
+    int cell=qlcg_world_cell_at_wxz(w,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE);
+    int id=w->claim_faction[cell];
+    return id>=0 && id<w->faction_count && w->factions[id].active;
+}
+
+static void schedule_block(ChunkDeltaTable *t,Block *b,uint32_t date) {
+    keep_earlier(&b->next_expiry,date);
+    keep_earlier(&t->next_expiry,date);
+}
+
+static bool plant_kind(int kind) {
+    return kind>=CHD_PROP_PLANT_BASE && kind<CHD_PROP_ROCK_BASE;
+}
+
+static bool natural_plant(const Prop *p) {
+    return plant_kind(p->kind) && (p->state==CHD_PROP_REMOVED || p->state==CHD_PROP_WITHERED);
+}
+
+static bool planted_base(const Prop *p) {
+    return plant_kind(p->kind) && p->state>=CHD_PROP_PLANTED;
+}
+
+static void clear_renewal(Prop *p) {
+    p->renewal=PROP_PERMANENT;p->expires=0;
+}
+
+static int renewal_days(int kind) {
+    switch(qlcg_plant_species_category(kind-CHD_PROP_PLANT_BASE)) {
+    case PLANT_CAT_SHU: return 900;
+    case PLANT_CAT_GUAN: return 500;
+    case PLANT_CAT_CAO: case PLANT_CAT_TENG: return 400;
+    default: return 0;
+    }
+}
+
+static uint32_t renewal_date(const MacroWorld *w,const Block *b,const Prop *p,int days) {
+    uint32_t hash=key_hash(b->x,b->z)^(uint32_t)p->x*0x9e3779b9u^(uint32_t)p->z*0x85ebca77u;
+    hash^=(uint32_t)p->kind*0xc2b2ae35u^w->opt.seed^w->terrain_edit_day;
+    int sum=0;
+    for(unsigned i=0;i<3;i++) {
+        uint32_t bytes=qlcg_hash_u32(hash+i*0x9e3779b9u);
+        for(int j=0;j<4;j++){sum+=(int)(bytes&255u);bytes>>=8;}
+    }
+    int noise=(sum-1530)*30;
+    unsigned delay=(unsigned)(days+(noise+(noise<0?-128:128))/256);
+    return UINT32_MAX-w->terrain_edit_day<delay?UINT32_MAX:w->terrain_edit_day+delay;
+}
+
+static void resolve_renewal(MacroWorld *w,const Block *b,Prop *p,bool claimed) {
+    if(p->renewal==PROP_LEGACY) {
+        qlcg_plant_material_init();
+        bool construction=p->state!=CHD_PROP_WITHERED && (claimed || qlcg_lot_local(w,b->x,b->z));
+        p->renewal=construction?PROP_PERMANENT:PROP_HARVESTED;
+    }
+    if((p->renewal==PROP_HARVESTED || p->renewal==PROP_CUT_PLANTED) && !p->expires) {
+        int days=renewal_days(p->kind);
+        if(days) p->expires=renewal_date(w,b,p,days);
+        else clear_renewal(p);
+    }
+}
+
+static void mark_harvest(MacroWorld *w,Block *b,Prop *p,uint8_t renewal) {
+    p->renewal=renewal;p->expires=0;
+    if(w->terrain_edit_day) {
+        resolve_renewal(w,b,p,false);
+        schedule_block(w->chunk_deltas,b,p->expires);
+    } else w->chunk_deltas->dates_pending=true;
+}
+
+static uint32_t edit_expiry(MacroWorld *w,Block *b) {
+    if (!w->terrain_edit_day) {
+        w->chunk_deltas->dates_pending=true;
+        return 0;
+    }
+    return qlcg_terrain_claimed(w,b->x,b->z)?0:w->terrain_edit_day+QLCG_TERRAIN_KEEP_DAYS;
 }
 
 static bool reserve_stroke(MacroWorld *w,int x0,int z0,int x1,int z1) {
@@ -185,26 +304,145 @@ static void dirty_lot(MacroWorld *w,int cx,int cz) {
     uint32_t prior=w->surface_revision++;
     qlcg_world_surface_dirty(w,w->delta_version,prior,cx*32.0-2,cz*32.0-2,cx*32.0+34,cz*32.0+34,!qlcg_world_flat(w));
 }
+
+static void expire_blocks(MacroWorld *w) {
+    ChunkDeltaTable *t=w->chunk_deltas;
+    uint32_t day=w->terrain_edit_day;
+    if (!t || (!t->dates_pending && (!t->next_expiry || t->next_expiry>day))) return;
+    unsigned kept=0;
+    bool reclaimed_terrain=false;
+    t->next_expiry=0;
+    for (unsigned k=0;k<t->count;k++) {
+        Block *b=t->blocks[k];
+        if (t->dates_pending || (b->next_expiry && b->next_expiry<=day)) {
+            bool changed=false;
+            bool claimed=qlcg_terrain_claimed(w,b->x,b->z);
+            uint32_t default_expiry=claimed?0:day+QLCG_TERRAIN_KEEP_DAYS;
+            b->next_expiry=0;
+            for (int i=0;i<CELLS;i++) if (occupied(b->samples[i])) {
+                uint32_t date=default_expiry && b->expires[i]?b->expires[i]:default_expiry;
+                if (date && date<=day) {
+                    b->samples[i]=(Sample){0};
+                    date=0;
+                    changed=true;
+                    reclaimed_terrain=true;
+                }
+                b->expires[i]=date;
+                keep_earlier(&b->next_expiry,date);
+            }
+            unsigned props=0;
+            b->workbenches=0;
+            for (unsigned i=0;i<b->count;i++) {
+                Prop prop=b->props[i];
+                resolve_renewal(w,b,&prop,claimed);
+                if (prop.expires && prop.expires<=day) {
+                    changed=true;
+                    if(!planted_base(&prop))continue;
+                    clear_renewal(&prop);
+                }
+                keep_earlier(&b->next_expiry,prop.expires);
+                b->props[props++]=prop;
+                b->workbenches+=prop.kind==CHD_PROP_WORKBENCH;
+            }
+            b->count=props;
+            if(!props && b->props) {
+                free(b->props);b->props=NULL;b->capacity=0;
+            }
+            if (changed) {
+                dirty_lot(w,b->x,b->z);
+            }
+            if (!b->count && !sample_count(b)) {
+                free(b);
+                continue;
+            }
+        }
+        t->blocks[kept++]=b;
+        keep_earlier(&t->next_expiry,b->next_expiry);
+    }
+    t->dates_pending=false;
+    if (kept!=t->count) {
+        t->count=kept;
+        if (kept) rebuild_index(t);
+        else qlcg_chd_free(w);
+    }
+    if (reclaimed_terrain) w->chunk_expiry_revision++;
+}
+
+void qlcg_terrain_edit_clock(MacroWorld *w,double unix_ms) {
+    uint32_t day=qlcg_terrain_edit_day(unix_ms);
+    if (!w || !day) return;
+    w->terrain_edit_day=day;
+    expire_blocks(w);
+    qlcg_local_edits_expire(w);
+}
+
+void qlcg_terrain_edit_clock_all(MacroWorld *w,double unix_ms) {
+    if (!w || !w->planes) qlcg_terrain_edit_clock(w,unix_ms);
+    else for (size_t i=0;i<w->planes->count;i++) qlcg_terrain_edit_clock(w->planes->items[i],unix_ms);
+}
+
+void qlcg_terrain_edit_claim(MacroWorld *w,int cx,int cz,bool claimed,uint32_t day) {
+    qlcg_local_edits_claim(w,cx,cz,claimed,day);
+    Block *b=world_block(w,cx,cz);
+    if (!b) return;
+    uint32_t date=!claimed && day?day+QLCG_TERRAIN_KEEP_DAYS:0;
+    if (!claimed && !day) w->chunk_deltas->dates_pending=true;
+    b->next_expiry=0;
+    for (int i=0;i<CELLS;i++) if (occupied(b->samples[i])) b->expires[i]=date;
+    for (unsigned i=0;i<b->count;i++) schedule_block(w->chunk_deltas,b,b->props[i].expires);
+    schedule_block(w->chunk_deltas,b,date);
+}
 void qlcg_chd_lot_reset(MacroWorld *w,int cx,int cz) {
     Block *b=world_block(w,cx,cz);
     if(!b) return;
+    ChunkDeltaTable *t=w->chunk_deltas;
+    unsigned index=block_index(t,b->x,b->z);
     free(b->props);
-    *b=(Block){.x=b->x,.z=b->z};
+    free(b);
+    t->count--;
+    memmove(t->blocks+index,t->blocks+index+1,(t->count-index)*sizeof(*t->blocks));
+    if (t->count) rebuild_index(t);
+    else qlcg_chd_free(w);
+    w->chunk_expiry_revision++;
+    dirty_lot(w,cx,cz);
+}
+void qlcg_chd_lot_clear_workbenches(MacroWorld *w,int cx,int cz) {
+    Block *b=world_block(w,cx,cz);
+    if (!b || !b->workbenches) return;
+    if (b->workbenches==b->count && !sample_count(b)) {
+        qlcg_chd_lot_reset(w,cx,cz);
+        return;
+    }
+    unsigned remaining=0;
+    for (unsigned i=0;i<b->count;i++) if (b->props[i].kind!=CHD_PROP_WORKBENCH) b->props[remaining++]=b->props[i];
+    b->count=remaining;
+    b->workbenches=0;
     dirty_lot(w,cx,cz);
 }
 bool qlcg_chd_lot_swap(MacroWorld *w,int cx,int cz,ChdLotSnapshot *snapshot) {
-    Block *b=ensure_block(&w->chunk_deltas,canonical_x(w,cx),cz);
-    if(!b || !snapshot) return false;
+    if(!snapshot) return false;
+    Block *b=world_block(w,cx,cz);
+    if(!b) {
+        if(!snapshot->block.count && !memcmp(snapshot->block.samples,(Sample[CELLS]){0},sizeof(snapshot->block.samples))) return true;
+        b=ensure_block(&w->chunk_deltas,canonical_x(w,cx),cz);
+        if(!b) return false;
+    }
     Block old=*b;*b=snapshot->block;snapshot->block=old;
-    dirty_lot(w,cx,cz);return true;
+    schedule_block(w->chunk_deltas,b,b->next_expiry);
+    for(unsigned i=0;i<b->count;i++) if(b->props[i].renewal && !b->props[i].expires)
+        w->chunk_deltas->dates_pending=true;
+    dirty_lot(w,cx,cz);
+    if(w->terrain_edit_day)expire_blocks(w);
+    return true;
 }
-bool qlcg_chd_lot_brush(MacroWorld *w,const RegionData *chunk,const ChdLotBrush *brush) {
+bool qlcg_chd_lot_apply(MacroWorld *w,const RegionData *chunk,const ChdLotBrush *brush,bool *modified) {
+    *modified=false;
     if(!w || !chunk || !chunk->heights || !brush || brush->radius<=0 || brush->radius>16 ||
        brush->material<0 || brush->material>6) return false;
     int cx=chunk->center_cx,cz=chunk->center_cz;
     Block *b=ensure_block(&w->chunk_deltas,canonical_x(w,cx),cz);
     if(!b) return false;
-    float target=qlcg_region_height_at(chunk,brush->tool==LOT_FLAT?0:brush->x,brush->tool==LOT_FLAT?0:brush->z);
+    float target=brush->fixed_target?brush->target:qlcg_region_height_at(chunk,brush->tool==LOT_FLAT?0:brush->x,brush->tool==LOT_FLAT?0:brush->z);
     bool changed=false;
     for(int iz=0;iz<SIDE;iz++) for(int ix=0;ix<SIDE;ix++) {
         float x=ix*2.f-16,z=iz*2.f-16;
@@ -215,7 +453,11 @@ bool qlcg_chd_lot_brush(MacroWorld *w,const RegionData *chunk,const ChdLotBrush 
         if(brush->tool==LOT_FLAT) weight=1;
         if(weight<=0) continue;
         Sample *s=b->samples+iz*SIDE+ix,old=*s;
-        float edge=fminf(16-fabsf(x),16-fabsf(z));
+        float edge=32;
+        if(!(brush->joined_edges&1)) edge=fminf(edge,16+x);
+        if(!(brush->joined_edges&2)) edge=fminf(edge,16-x);
+        if(!(brush->joined_edges&4)) edge=fminf(edge,16+z);
+        if(!(brush->joined_edges&8)) edge=fminf(edge,16-z);
         float h=qlcg_region_height_at(chunk,x,z),amount=brush->strength*weight;
         float dh=0;
         switch(brush->tool) {
@@ -229,21 +471,35 @@ bool qlcg_chd_lot_brush(MacroWorld *w,const RegionData *chunk,const ChdLotBrush 
         case LOT_RECT: case LOT_FLAT: dh=(target-h)*weight;break;
         case LOT_POND:
             dh=-amount*2;
-            if(edge>=2) s->water=(int16_t)limited((int)s->height-(int)lroundf(amount*35),INT16_MIN,INT16_MAX);
+            if (edge>=2) {
+                s->water=(int16_t)limited((int)s->height-(int)lroundf(amount*35),INT16_MIN,INT16_MAX);
+                if (!s->water) s->water=1;
+            }
             break;
         case LOT_FILL: s->water=0;dh=amount;break;
         case LOT_PAINT: s->material=(uint8_t)brush->material;break;
         case LOT_GRASS: case LOT_PATH: s->forest=(int8_t)limited(s->forest+(brush->tool==LOT_GRASS?25:-25),-100,100);break;
         }
         if(isfinite(dh)) s->height=(int16_t)limited(s->height+(int)lroundf(dh*100*fminf(1,edge*.25f)),INT16_MIN,INT16_MAX);
-        changed|=memcmp(s,&old,sizeof(old))!=0;
+        if (memcmp(s,&old,sizeof(old))) {
+            uint32_t date=occupied(*s)?edit_expiry(w,b):0;
+            b->expires[iz*SIDE+ix]=date;
+            schedule_block(w->chunk_deltas,b,date);
+            changed=true;
+        }
     }
     if(changed) dirty_lot(w,cx,cz);
-    return changed;
+    *modified=changed;
+    return true;
 }
-typedef struct { int32_t height,water; } LakeChange;
+bool qlcg_chd_lot_brush(MacroWorld *w,const RegionData *chunk,const ChdLotBrush *brush) {
+    bool changed;
+    return qlcg_chd_lot_apply(w,chunk,brush,&changed) && changed;
+}
+typedef struct { int32_t height,water; uint32_t before_expiry,after_expiry; } LakeChange;
 struct ChdLakeStroke {
     int x,z,width,rows;
+    uint32_t expiry_revision;
     LakeChange changes[];
 };
 typedef struct { float ax,az,bx,bz,radius,meander; int water_cm; } Channel;
@@ -257,6 +513,7 @@ static bool edit_grid(MacroWorld *w,float x,float z,float radius,int height_cm,i
     int x1=lake?x0+lake->width-1:(int)ceil(((double)x+radius)/2);
     int z1=lake?z0+lake->rows-1:(int)ceil(((double)z+radius)/2);
     if(!reserve_stroke(w,x0,z0,x1,z1)) return false;
+    if (lake) lake->expiry_revision=w->chunk_expiry_revision;
     bool changed=false;
     for(int gz=z0;gz<=z1;gz++) for(int gx=x0;gx<=x1;gx++) {
         double dx=gx*2.0-x,dz=gz*2.0-z;
@@ -275,7 +532,8 @@ static bool edit_grid(MacroWorld *w,float x,float z,float radius,int height_cm,i
         if(weight<=0 && !in_cell) continue;
         int cx=block_coord(gx),cz=block_coord(gz);
         Block *b=world_block(w,cx,cz);
-        Sample *s=&b->samples[(gz-cz*SIDE)*SIDE+gx-cx*SIDE];
+        int index=(gz-cz*SIDE)*SIDE+gx-cx*SIDE;
+        Sample *s=&b->samples[index];
         Sample next=*s;
         if(weight>0) next.height=(int16_t)limited(s->height+(int)lround(weight*height_cm),INT16_MIN,INT16_MAX);
         if(in_cell) {
@@ -289,8 +547,16 @@ static bool edit_grid(MacroWorld *w,float x,float z,float radius,int height_cm,i
             LakeChange *change=&lake->changes[(gz-z0)*lake->width+gx-x0];
             change->height=next.height-s->height;
             change->water=next.water-s->water;
+            change->before_expiry=b->expires[index];
         }
-        if(memcmp(s,&next,sizeof(next))) { *s=next;changed=true; }
+        if (memcmp(s,&next,sizeof(next))) {
+            *s=next;
+            uint32_t date=occupied(next)?edit_expiry(w,b):0;
+            b->expires[index]=date;
+            schedule_block(w->chunk_deltas,b,date);
+            if (lake) lake->changes[(gz-z0)*lake->width+gx-x0].after_expiry=date;
+            changed=true;
+        }
     }
     if(changed) {
         uint32_t prior=w->surface_revision++;
@@ -330,19 +596,26 @@ ChdLakeStroke *qlcg_chd_channel(MacroWorld *w,float ax,float az,float bx,float b
     free(stroke);return NULL;
 }
 void qlcg_chd_undo_lake(MacroWorld *w,const ChdLakeStroke *stroke) {
+    if (stroke->expiry_revision!=w->chunk_expiry_revision) return;
     for(int z=0;z<stroke->rows;z++) for(int x=0;x<stroke->width;x++) {
         LakeChange change=stroke->changes[z*stroke->width+x];
         if(!change.height && !change.water) continue;
         int gx=stroke->x+x,gz=stroke->z+z,cx=block_coord(gx),cz=block_coord(gz);
         Block *b=world_block(w,cx,cz);
         if(!b) continue;
-        Sample *s=&b->samples[(gz-cz*SIDE)*SIDE+gx-cx*SIDE];
+        int index=(gz-cz*SIDE)*SIDE+gx-cx*SIDE;
+        Sample *s=&b->samples[index];
         s->height=(int16_t)limited(s->height-change.height,INT16_MIN,INT16_MAX);
         s->water=(int16_t)limited(s->water-change.water,INT16_MIN,INT16_MAX);
+        if (b->expires[index]==change.after_expiry && !qlcg_terrain_claimed(w,b->x,b->z)) {
+            b->expires[index]=change.before_expiry;
+            schedule_block(w->chunk_deltas,b,change.before_expiry);
+        }
     }
     uint32_t prior=w->surface_revision++;
     qlcg_world_surface_dirty(w,w->delta_version,prior,stroke->x*2.0-2,stroke->z*2.0-2,
         (stroke->x+stroke->width)*2.0,(stroke->z+stroke->rows)*2.0,!qlcg_world_flat(w));
+    if (w->terrain_edit_day) expire_blocks(w);
 }
 void qlcg_chd_sample(const MacroWorld *w,float x,float z,float *height,float *water,float *forest) {
     if(!w->chunk_deltas || !coordinates(x,z)) return;
@@ -388,23 +661,27 @@ static Prop prop_key(float x,float z,int kind,int *cx,int *cz) {
     *cx=(int)floor(px/3200.0);*cz=(int)floor(pz/3200.0);
     return (Prop){(uint16_t)(px-3200.0*(*cx)),(uint16_t)(pz-3200.0*(*cz)),kind,0};
 }
-static int raw_state(const MacroWorld *w,float x,float z,int kind) {
-    if(!w || !w->chunk_deltas || !coordinates(x,z)) return 0;
+static const Prop *raw_prop(const MacroWorld *w,float x,float z,int kind) {
+    if(!w || !w->chunk_deltas || !coordinates(x,z)) return NULL;
     int cx,cz;
     Prop p=prop_key(x,z,kind,&cx,&cz);
     const Block *b=world_block(w,cx,cz);
     int i=prop_index(b,&p);
-    return i<0?0:b->props[i].state;
+    return i<0?NULL:b->props+i;
 }
-static int planted_state(int state) {
-    if(state<CHD_PROP_PLANTED) return 0;
-    return state>=CHD_PROP_REPLANTED?state-2:state;
+static int planted_state(const Prop *p) {
+    if(!p || p->state<CHD_PROP_PLANTED || p->renewal==PROP_CUT_PLANTED) return 0;
+    if(p->renewal==PROP_HARVESTED)return CHD_PROP_PLANTED_WITHERED;
+    return p->state>=CHD_PROP_REPLANTED?p->state-2:p->state;
 }
 int qlcg_chd_planted_state(const MacroWorld *w,float x,float z,int kind) {
-    return planted_state(raw_state(w,x,z,kind));
+    return planted_state(raw_prop(w,x,z,kind));
 }
 int qlcg_chd_prop_state(const MacroWorld *w,float x,float z,int kind) {
-    int state=raw_state(w,x,z,kind);
+    const Prop *p=raw_prop(w,x,z,kind);
+    if(!p)return 0;
+    int state=p->state;
+    if(p->renewal==PROP_CUT_PLANTED)return CHD_PROP_REMOVED;
     if(state>=CHD_PROP_REPLANTED) return CHD_PROP_REMOVED;
     if(state==CHD_PROP_PLANTED) return 0;
     return state==CHD_PROP_PLANTED_WITHERED?CHD_PROP_WITHERED:state;
@@ -414,8 +691,8 @@ void qlcg_chd_visit_planted(const MacroWorld *w,int cx,int cz,ChdPropVisit visit
     if(!b || !visit) return;
     for(unsigned i=0;i<b->count;i++) {
         const Prop *p=&b->props[i];
-        if(p->state>=CHD_PROP_PLANTED && p->kind!=CHD_PROP_WORKBENCH) {
-            int visible=planted_state(p->state);
+        int visible=planted_state(p);
+        if(visible && p->kind!=CHD_PROP_WORKBENCH) {
             visit((float)(cx*32.0+p->x*.01),(float)(cz*32.0+p->z*.01),p->kind,visible,context);
         }
     }
@@ -433,19 +710,38 @@ void qlcg_chd_visit_workbenches(const MacroWorld *w,int cx,int cz,ChdPropVisit v
             visit((float)(cx*32.0+p->x*.01),(float)(cz*32.0+p->z*.01),p->kind,p->state,context);
     }
 }
-static bool change_prop(MacroWorld *w,float x,float z,int kind,int state) {
+static bool dirty_prop(MacroWorld *w,float x,float z) {
+    uint32_t prior=w->surface_revision++;
+    qlcg_world_surface_dirty(w,w->delta_version,prior,x-2,z-2,x+2,z+2,!qlcg_world_flat(w));
+    return true;
+}
+static bool change_prop(MacroWorld *w,float x,float z,int kind,int state,bool harvest) {
     if(!w || !coordinates(x,z) || kind<=0) return false;
     int cx,cz;
     Prop p=prop_key(x,z,kind,&cx,&cz);
     Block *b=state?ensure_block(&w->chunk_deltas,canonical_x(w,cx),cz):world_block(w,cx,cz);
     if(!b) return false;
     int i=prop_index(b,&p);
+    bool harvested=harvest && renewal_days(kind);
     if(i>=0) {
-        int old=b->props[i].state;
+        Prop *previous=b->props+i;
+        int old=previous->state;
         if(state==CHD_PROP_PLANTED) {
-            if(old!=CHD_PROP_REMOVED) return false;
-            state=CHD_PROP_REPLANTED;
+            if(previous->renewal==PROP_CUT_PLANTED) {
+                state=old>=CHD_PROP_REPLANTED?CHD_PROP_REPLANTED:CHD_PROP_PLANTED;
+                previous->shape=(ChdPlantShape){0};
+            } else {
+                if(old!=CHD_PROP_REMOVED) return false;
+                state=CHD_PROP_REPLANTED;
+            }
         } else if(old>=CHD_PROP_PLANTED) {
+            if(harvested && planted_base(previous)) {
+                int visible=planted_state(previous);
+                if(!visible || (state==CHD_PROP_WITHERED && visible==CHD_PROP_PLANTED_WITHERED))return false;
+                mark_harvest(w,b,previous,state==CHD_PROP_REMOVED?PROP_CUT_PLANTED:PROP_HARVESTED);
+                return dirty_prop(w,x,z);
+            }
+            harvested=false;
             if(state==CHD_PROP_REMOVED) state=old>=CHD_PROP_REPLANTED?CHD_PROP_REMOVED:0;
             else if(state==CHD_PROP_WITHERED)
                 state=old>=CHD_PROP_REPLANTED?CHD_PROP_REPLANTED_WITHERED:CHD_PROP_PLANTED_WITHERED;
@@ -456,8 +752,9 @@ static bool change_prop(MacroWorld *w,float x,float z,int kind,int state) {
         b->count--;
         memmove(b->props+i,b->props+i+1,(b->count-i)*sizeof(p));
     } else if(i>=0) {
-        if(b->props[i].state==state) return false;
+        if(b->props[i].state==state && (harvest || b->props[i].renewal==PROP_PERMANENT)) return false;
         b->props[i].state=(uint8_t)state;
+        if(state<CHD_PROP_PLANTED) b->props[i].shape=(ChdPlantShape){0};
     } else {
         if(b->count>=UINT16_MAX) return false;
         if(b->count==b->capacity) {
@@ -470,38 +767,80 @@ static bool change_prop(MacroWorld *w,float x,float z,int kind,int state) {
         memmove(b->props+i+1,b->props+i,(b->count-i)*sizeof(p));
         p.state=(uint8_t)state;b->props[i]=p;b->count++;
     }
-    uint32_t prior=w->surface_revision++;
-    qlcg_world_surface_dirty(w,w->delta_version,prior,x-2,z-2,x+2,z+2,!qlcg_world_flat(w));
-    return true;
+    if(state) {
+        Prop *p=b->props+i;
+        clear_renewal(p);
+        if(harvested && natural_plant(p))mark_harvest(w,b,p,PROP_HARVESTED);
+    }
+    return dirty_prop(w,x,z);
 }
 
 bool qlcg_chd_set_prop(MacroWorld *w,float x,float z,int kind,int state) {
-    return kind!=CHD_PROP_WORKBENCH && state>=0 && state<=2 && change_prop(w,x,z,kind,state);
+    return kind!=CHD_PROP_WORKBENCH && state>=0 && state<=2 && change_prop(w,x,z,kind,state,false);
+}
+bool qlcg_chd_harvest_prop(MacroWorld *w,float x,float z,int kind,int state) {
+    return plant_kind(kind) &&
+        (state==CHD_PROP_REMOVED || state==CHD_PROP_WITHERED) && change_prop(w,x,z,kind,state,true);
 }
 bool qlcg_chd_plant(MacroWorld *w,float x,float z,int kind) {
-    return kind!=CHD_PROP_WORKBENCH && change_prop(w,x,z,kind,CHD_PROP_PLANTED);
+    if(kind==CHD_PROP_WORKBENCH || !change_prop(w,x,z,kind,CHD_PROP_PLANTED,false))return false;
+    int cx,cz;
+    Prop key=prop_key(x,z,kind,&cx,&cz);
+    Block *b=world_block(w,cx,cz);
+    int i=prop_index(b,&key);
+    while(i>0 && b->props[i-1].x==key.x && b->props[i-1].z==key.z)i--;
+    for(;i>=0 && (unsigned)i<b->count && b->props[i].x==key.x && b->props[i].z==key.z;) {
+        Prop *p=b->props+i;
+        if(p->renewal!=PROP_CUT_PLANTED){i++;continue;}
+        if(p->state>=CHD_PROP_REPLANTED) {
+            p->state=CHD_PROP_REMOVED;p->shape=(ChdPlantShape){0};
+            clear_renewal(p);i++;
+        } else {
+            b->count--;
+            memmove(p,p+1,(b->count-i)*sizeof(*p));
+        }
+    }
+    return true;
+}
+static Prop *placed_prop(const MacroWorld *w,float x,float z,int kind) {
+    if(!w || !coordinates(x,z)) return NULL;
+    int cx,cz;Prop key=prop_key(x,z,kind,&cx,&cz);
+    Block *b=world_block(w,cx,cz);
+    int i=prop_index(b,&key);
+    return i>=0 && b->props[i].state>=CHD_PROP_PLANTED?b->props+i:NULL;
+}
+static bool shape_valid(const ChdPlantShape *shape) {
+    return shape->width>0 && shape->width<=1000 && shape->height>0 && shape->height<=1000 &&
+        isfinite(shape->yaw) && shape->variant<3 && shape->state<=PLANT_STATE_PLANTED_WITHERED;
+}
+bool qlcg_chd_place_plant(MacroWorld *w,float x,float z,int kind,const ChdPlantShape *shape) {
+    if(!shape || !shape_valid(shape) || kind<CHD_PROP_PLANT_BASE || kind>=CHD_PROP_ROCK_BASE ||
+       !qlcg_chd_plant(w,x,z,kind)) return false;
+    placed_prop(w,x,z,kind)->shape=*shape;
+    return true;
+}
+const ChdPlantShape *qlcg_chd_plant_shape(const MacroWorld *w,float x,float z,int kind) {
+    const Prop *p=placed_prop(w,x,z,kind);
+    return p && p->shape.height>0?&p->shape:NULL;
 }
 bool qlcg_chd_place_workbench(MacroWorld *w,float x,float z) {
     int cx,cz;
     if(!coordinates(x,z)) return false;
     Prop key=prop_key(x,z,CHD_PROP_WORKBENCH,&cx,&cz);
-    if(key.x%200!=100 || key.z%200!=100 || !change_prop(w,x,z,CHD_PROP_WORKBENCH,CHD_PROP_PLANTED)) return false;
+    if(key.x%200!=100 || key.z%200!=100 || !change_prop(w,x,z,CHD_PROP_WORKBENCH,CHD_PROP_PLANTED,false)) return false;
     world_block(w,cx,cz)->workbenches++;
     return true;
-}
-static bool occupied(Sample s) {
-    return s.height || s.water || s.material || s.forest;
-}
-static unsigned sample_count(const Block *b) {
-    unsigned count=0;
-    for(int i=0;i<CELLS;i++) count+=occupied(b->samples[i]);
-    return count;
 }
 static int signed_bits(uint32_t n,int bits) {
     return (n & (1u<<(bits-1)))?(int)n-(1<<bits):(int)n;
 }
+static void shape_codec(QlCodec *io,ChdPlantShape *s) {
+    s->width=qlcg_io_f32(io,s->width);s->height=qlcg_io_f32(io,s->height);s->yaw=qlcg_io_f32(io,s->yaw);
+    s->variant=(uint8_t)qlcg_io_uint(io,s->variant,1);s->state=(uint8_t)qlcg_io_uint(io,s->state,1);
+    if(!shape_valid(s)) io->ok=false;
+}
 bool qlcg_chd_write(FILE *file,const MacroWorld *w) {
-    long begin=qlcg_section_begin(file,"CHD1");
+    long begin=qlcg_section_begin_ver(file,"CHD1",4);
     if(begin<0) return false;
     QlCodec io=qlcg_codec(file,false,QLCG_FILE_LIMIT);
     const ChunkDeltaTable *t=w->chunk_deltas;
@@ -513,18 +852,29 @@ bool qlcg_chd_write(FILE *file,const MacroWorld *w) {
         const Block *b=t->blocks[k];
         unsigned count=sample_count(b);
         if(!count && !b->count) continue;
+        uint32_t common=b->count?b->props[0].expires:0;
+        for (unsigned i=0;i<CELLS && count;i++) if (occupied(b->samples[i])) { common=b->expires[i]; break; }
         qlcg_io_i32(&io,b->x);qlcg_io_i32(&io,b->z);
-        qlcg_io_uint(&io,count,2);qlcg_io_uint(&io,b->count,2);
+        qlcg_io_uint(&io,count|(common?0x8000u:0),2);qlcg_io_uint(&io,b->count,2);
+        if (common) qlcg_io_uint(&io,common,4);
         for(unsigned i=0;i<CELLS;i++) if(occupied(b->samples[i])) {
             Sample s=b->samples[i];
-            qlcg_io_uint(&io,i,1);qlcg_io_uint(&io,(uint16_t)s.height,2);
-            qlcg_io_uint(&io,(uint16_t)s.water,2);qlcg_io_uint(&io,s.material,1);
-            qlcg_io_uint(&io,(uint8_t)s.forest,1);
+            unsigned fields=(s.height?1:0)|(s.water?2:0)|(s.material?4:0)|(s.forest?8:0);
+            uint32_t expires=b->expires[i];
+            qlcg_io_uint(&io,i,1);qlcg_io_uint(&io,fields|(expires!=common?16:0),1);
+            if (s.height) qlcg_io_uint(&io,(uint16_t)s.height,2);
+            if (s.water) qlcg_io_uint(&io,(uint16_t)s.water,2);
+            if (s.material) qlcg_io_uint(&io,s.material,1);
+            if (s.forest) qlcg_io_uint(&io,(uint8_t)s.forest,1);
+            if (expires!=common) qlcg_io_uint(&io,expires,4);
         }
         for(unsigned i=0;i<b->count;i++) {
             Prop p=b->props[i];
             qlcg_io_uint(&io,p.x,2);qlcg_io_uint(&io,p.z,2);
-            qlcg_io_i32(&io,p.kind);qlcg_io_uint(&io,p.state,1);
+            qlcg_io_i32(&io,p.kind);
+            qlcg_io_uint(&io,p.state|(p.renewal<<4)|(p.shape.height>0?128:0)|(p.expires!=common?64:0),1);
+            if(p.shape.height>0) shape_codec(&io,&p.shape);
+            if (p.expires!=common) qlcg_io_uint(&io,p.expires,4);
         }
     }
     return io.ok && qlcg_section_finish(file,begin);
@@ -559,7 +909,7 @@ static bool merge_props(Block *b,Prop *incoming,unsigned count,bool prefer_incom
     return true;
 }
 
-static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming) {
+static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming,uint32_t version,uint32_t common) {
     if(!count) return true;
     Prop *props=calloc(count,sizeof(*props));
     if(!props) return false;
@@ -567,7 +917,22 @@ static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming)
         props[i].x=(uint16_t)qlcg_io_uint(io,0,2);
         props[i].z=(uint16_t)qlcg_io_uint(io,0,2);
         props[i].kind=qlcg_io_i32(io,0);
-        props[i].state=(uint8_t)qlcg_io_uint(io,0,1);
+        uint8_t flags=(uint8_t)qlcg_io_uint(io,0,1);
+        props[i].state=flags&(version==1?127:version==2?63:15);
+        if(flags&128) {
+            if(props[i].state<CHD_PROP_PLANTED || props[i].kind<CHD_PROP_PLANT_BASE || props[i].kind>=CHD_PROP_ROCK_BASE) io->ok=false;
+            shape_codec(io,&props[i].shape);
+        }
+        uint32_t date=version>=2 && (flags&64)?(uint32_t)qlcg_io_uint(io,0,4):common;
+        if(version>=3) {
+            props[i].renewal=(flags>>4)&3;
+            props[i].expires=date;
+            bool natural=natural_plant(props+i),planted=version>=4 && planted_base(props+i);
+            if((props[i].renewal==PROP_LEGACY && !natural) ||
+               (props[i].renewal==PROP_HARVESTED && !natural && !planted) ||
+               (props[i].renewal==PROP_CUT_PLANTED && !planted) ||
+               (date && props[i].renewal!=PROP_HARVESTED && props[i].renewal!=PROP_CUT_PLANTED))io->ok=false;
+        } else if(natural_plant(props+i))props[i].renewal=PROP_LEGACY;
         if(props[i].x>=3200 || props[i].z>=3200 || props[i].kind<=0 ||
            !props[i].state || props[i].state>CHD_PROP_REPLANTED_WITHERED) io->ok=false;
         if(props[i].kind==CHD_PROP_WORKBENCH) {
@@ -583,17 +948,22 @@ static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming)
 }
 bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
     long end;
-    if(!qlcg_section_open(file,"CHD1",limit,&end)) return false;
+    uint32_t version;
+    if(!qlcg_section_open_ver(file,"CHD1",limit,4,&version,&end)) return false;
+    bool dated=version>=2;
     QlCodec io=qlcg_codec(file,true,end-ftell(file));
     unsigned count=(unsigned)qlcg_io_uint(&io,0,4);
-    if(!io.ok || count>MAX_BLOCKS || count>(io.limit-io.bytes)/19) return false;
+    unsigned sample_bytes=dated?3:7;
+    if(!io.ok || count>MAX_BLOCKS || count>(io.limit-io.bytes)/(12+sample_bytes)) return false;
     ChunkDeltaTable *t=NULL;
     int prev_x=0,prev_z=0;
     for(unsigned k=0;k<count && io.ok;k++) {
         int x=qlcg_io_i32(&io,0),z=qlcg_io_i32(&io,0);
         unsigned n=(unsigned)qlcg_io_uint(&io,0,2),props=(unsigned)qlcg_io_uint(&io,0,2);
+        uint32_t common=0;
+        if (dated && (n&0x8000u)) { n&=0x7fffu; common=(uint32_t)qlcg_io_uint(&io,0,4); }
         if((k && (z<prev_z || (z==prev_z && x<=prev_x))) || n>CELLS ||
-            (!n && !props) || !io.ok || n*7u+props*9u>io.limit-io.bytes) { io.ok=false;break; }
+            (!n && !props) || !io.ok || n*sample_bytes+props*9u>io.limit-io.bytes) { io.ok=false;break; }
         prev_x=x;prev_z=z;
         int key=w?canonical_x(w,x):x;
         Block *b=w?ensure_block(&t,key,z):NULL;
@@ -601,12 +971,14 @@ bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
         int previous=-1;
         for(unsigned j=0;j<n && io.ok;j++) {
             int i=(int)qlcg_io_uint(&io,0,1);
-            Sample s;
-            s.height=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
-            s.water=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
-            s.material=(uint8_t)qlcg_io_uint(&io,0,1);
-            s.forest=(int8_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,1),8);
-            if(i<=previous || !occupied(s) || s.material>6 || s.forest < -100 || s.forest>100) io.ok=false;
+            unsigned fields=dated?(unsigned)qlcg_io_uint(&io,0,1):15;
+            Sample s={0};
+            if (fields&1) s.height=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
+            if (fields&2) s.water=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
+            if (fields&4) s.material=(uint8_t)qlcg_io_uint(&io,0,1);
+            if (fields&8) s.forest=(int8_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,1),8);
+            uint32_t date=fields&16?(uint32_t)qlcg_io_uint(&io,0,4):common;
+            if(i<=previous || fields>31 || !occupied(s) || s.material>6 || s.forest < -100 || s.forest>100) io.ok=false;
             previous=i;
             if(b) {
                 Sample *dest=b->samples+i;
@@ -614,11 +986,15 @@ bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
                 dest->forest=(int8_t)limited(dest->forest+s.forest,-100,100);
                 if (s.water && (x==key || !dest->water)) dest->water=s.water;
                 if (s.material && (x==key || !dest->material)) dest->material=s.material;
+                if (date>b->expires[i]) b->expires[i]=date;
             }
         }
-        if(io.ok) io.ok=read_props(&io,b,props,x==key);
+        if(io.ok) io.ok=read_props(&io,b,props,x==key,version,common);
     }
     if(!io.ok || io.bytes!=io.limit) { release_table(t);return false; }
-    if(w) install_table(w,t);
+    if(w) {
+        if (t) t->dates_pending=true;
+        install_table(w,t);
+    }
     return true;
 }

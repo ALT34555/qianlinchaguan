@@ -7,6 +7,7 @@
 typedef struct {
     QlLocaleMeta meta;
     char name_fallback[32];
+    JsVal *manifest;
     JsVal *ui;
     JsVal *flags;
     JsVal *people;

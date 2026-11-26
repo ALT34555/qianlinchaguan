@@ -6,27 +6,26 @@
 
 UiRect game_atlas_panel_bounds(UiContext *ui) {
     float z   = ui->met.size;
-    float sx  = ui->safe_x_px;
+    float right = (float)ui->win_w - ui->safe_edges[2];
     float top=ui->safe_y_px+game_top_bar_height(ui)+game_atlas_tools_height(ui);
-    top=fmaxf(top,game_character_chat_top(ui));
     float det = game_atlas_detail_height(ui);
     /* 宽 min(260z,42vw)，贴右上 0 */
     float w = qlcg_minf(260.0f * z, (float)ui->win_w * 0.42f);
     float h = (float)ui->win_h - top - ui->safe_edges[3] - det;
     if (h < 80.0f * z) h = 80.0f * z;
-    UiRect r = { (float)ui->win_w - sx - w, top, w, h };
+    UiRect r = { right - w, top, w, h };
     return r;
 }
 
 bool game_atlas_over_ui(UiContext *ui) {
     UiRect r = game_atlas_panel_bounds(ui);
-    float  top = game_top_bar_height(ui) + game_atlas_tools_height(ui);
+    float  top = ui->safe_y_px+game_top_bar_height(ui)+game_atlas_tools_height(ui);
     float  det = game_atlas_detail_height(ui);
-    return game_scene_over_ui(ui) || game_civilization_over_ui(ui) || app_river_craft_over_ui(ui) || ui_toast_over_ui(ui, &g_app.toasts) ||
+    return game_scene_over_ui(ui) || game_atlas_roster_hit(ui) || game_civilization_over_ui(ui) || app_river_craft_over_ui(ui) || ui_toast_over_ui(ui, &g_app.toasts) ||
            g_app.atlas.layer_dragging || ui->drag_slider_id >= 0 ||
            (g_app.atlas.layer_panel_open && ui_hit(ui, r.x, r.y, r.w, r.h)) ||
            ui_hit(ui, 0, 0, (float)ui->win_w, top) ||
-           ui_hit(ui, 0, (float)ui->win_h - det, (float)ui->win_w, det);
+           ui_hit(ui, 0, (float)ui->win_h - det-ui->safe_edges[3], (float)ui->win_w, det+ui->safe_edges[3]);
 }
 
 AtlasPanelLayout atlas_panel_layout(UiContext *ui, const AtlasDisplayState *display, UiRect r) {
@@ -42,7 +41,8 @@ AtlasPanelLayout atlas_panel_layout(UiContext *ui, const AtlasDisplayState *disp
     layout.name_w = layout.list.x + layout.list.w - layout.check_x - layout.check_h - 8*z;
     for (int i = 0; i < LAYER_ID_COUNT; i++) {
         bool slider = qlcg_atlas_layer_has_opacity(display->layers[i].id);
-        layout.row_top[i + 1] = layout.row_top[i] + layout.row_step + (slider ? 18*z : 0);
+        float extra = display->layers[i].id==LAYER_CIVILIZATION ? ui_slider_height(ui,11.f*ui->met.scale)+6*z : 0;
+        layout.row_top[i + 1] = layout.row_top[i] + layout.row_step + (slider ? 18*z : 0) + extra;
     }
     return layout;
 }
@@ -160,6 +160,16 @@ void atlas_layer_panel(UiContext *ui, AtlasRenderer *ar, UiRect r, bool creator)
             if (track_w < 20.0f * z) track_w = 20.0f * z;
             ui_slider_at(ui, check_x, slider_y,
                          track_w, &layer->opacity, 0.0f, 1.0f);
+            if (layer->id==LAYER_CIVILIZATION) {
+                float depth=(float)ar->display.border_depth;
+                char value[12];
+                snprintf(value,sizeof(value),"%u / %d",(unsigned)ar->display.border_depth,QLCG_POLITY_DEPTH_MAX);
+                ui->mouse_down=down && in_list && !ar->layer_dragging && visible &&
+                               (ui->drag_slider_id<0 || ui->drag_slider_id==ui->slider_seq);
+                if (ui_slider_float_ex(ui,check_x,slider_y+18*z,track_w,tr("layer.borderDepth"),
+                                       &depth,1,QLCG_POLITY_DEPTH_MAX,QLCG_POLITY_DEPTH_MAX,true,QLCG_POLITY_DEPTH_MAX,NULL,value,font))
+                    ar->display.border_depth=(uint8_t)depth;
+            }
         }
     }
     ui_clip_pop(ui);

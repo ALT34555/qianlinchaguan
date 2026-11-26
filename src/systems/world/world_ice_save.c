@@ -309,7 +309,7 @@ static bool read_body(FILE *file, const IceSaveHeader *h, IceWorldState *st) {
         free(st->edits);
         st->edits = NULL;
         st->cap = 0;
-        st->count = 0;
+        st->count = st->tombstones = 0;
         st->edit_revision++;
     } else if (ok && count) {
         uint32_t cap = table_cap_for(count);
@@ -330,6 +330,7 @@ static bool read_body(FILE *file, const IceSaveHeader *h, IceWorldState *st) {
                     st->edits = tab;
                     st->cap = cap;
                     st->count = count;
+                    st->tombstones=0;
                     st->edit_revision++;
                 } else {
                     free(tab);

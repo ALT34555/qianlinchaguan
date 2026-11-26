@@ -7,11 +7,16 @@
 
 #include "../core/config.h"
 #include "../systems/world/planet_macro.h"
+#include "../systems/world/cave_works.h"
+#include "../systems/world/world_caves.h"
+#include "../systems/dolls/doll_combat.h"
+#include "../systems/world/world_settlement.h"
 #include "../ui/ui_core.h"
 #include "../systems/world/surface_stream.h"
 #include "../systems/world/model/plant_def.h"
 #include "../systems/world/model/plant_forms.h"
 #include "../systems/world/model/rock_def.h"
+#include "../systems/world/model/rock_material.h"
 #include "../systems/world/model/shore_models.h"
 
 /* 准星射线检视结果 */
@@ -22,14 +27,17 @@ typedef enum {
     AIM_HIT_PLANT,
     AIM_HIT_ROCK,
     AIM_HIT_FLAG,
-    AIM_HIT_DOLL
+    AIM_HIT_DOLL,
+    AIM_HIT_WORKBENCH,
+    AIM_HIT_SEAT,
+    AIM_HIT_ORE,
+    AIM_HIT_TORCH,
+    AIM_HIT_SPELEOTHEM
 } AimHitKind;
 
-typedef struct {
-    uint32_t id;
-    int32_t plane_x,plane_z;
-    char camp_uid[17];
-} TerrainDollRef;
+#define QLCG_RETICLE_REACH 6.0f
+
+typedef QlcgDollRef TerrainDollRef;
 
 typedef struct {
     AimHitKind kind;
@@ -37,6 +45,7 @@ typedef struct {
     float      wx, wz;
     float      dist_m;
     TerrainDollRef doll;
+    QlcgDollHitPart doll_part;
     char       title[64];
     char       detail1[96];
     char       detail2[96];
@@ -44,15 +53,47 @@ typedef struct {
 
 typedef struct {
     AimHitKind kind;
-    float wx, wz;
-    float distance;
+    float wx, wy, wz;
+    float ray[3];
+    float surface_normal[3];
+    float distance, size;
     int prop_kind, category, state;
     TerrainDollRef doll;
+    QlcgDollHitPart doll_part;
+    float model_origin[3];
+    int model_key;
+    uint32_t ore_cave;
+    float ore_anchor_x,ore_anchor_z;
+    uint8_t ore_segment,ore_element;
+    QlcgSeatMount seat;
 } TerrainToolHit;
 
+typedef struct {
+    QlcgSeatMount mount;
+    QlcgDollSeat pose;
+    float return_dx,return_dz,return_floor;
+    bool anchored;
+} TerrainPlayerSeat;
+
+typedef struct {
+    TerrainToolHit target;
+    InventoryItem item;
+    float elapsed, duration;
+    bool active, completed;
+} TerrainToolWork;
+
+typedef struct {
+    bool active,foreground;
+    float origin[3],view_origin[3],height;
+    double now;
+} TerrainHeldTorch;
+
 struct TerrainRenderer;
+bool qlcg_terrain_bed_target(const struct TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,float reach,TerrainToolHit *hit);
 bool qlcg_terrain_tool_target(const struct TerrainRenderer *tr, const RegionData *reg,
                               const MacroWorld *w, float reach, TerrainToolHit *hit);
+bool qlcg_terrain_strike_target(const struct TerrainRenderer *tr,const RegionData *reg,
+                                const MacroWorld *w,float reach,TerrainToolHit *hit);
 
 /* 单个物种的植物批次：一份网格 + 一组实例 */
 #define QLCG_PLANT_FORM_SLOTS (PLANT_HANGING_FORM * 2)
@@ -118,7 +159,7 @@ typedef struct {
 } PropFadeEnt;
 
 bool qlcg_plant_batch_setup(PlantBatch *b, int species, int form, int season);
-#define QLCG_MAX_ROCK_BATCH (ROCK_CATALOG_CAPACITY + CORAL_MODEL_COUNT * SHORE_FORM_COUNT * CORAL_PALETTE_COUNT)
+#define QLCG_MAX_ROCK_BATCH (ROCK_CATALOG_CAPACITY + CORAL_MODEL_COUNT * SHORE_FORM_COUNT * CORAL_PALETTE_COUNT + ROCK_ORE_COUNT + ROCK_SPELEOTHEM_COUNT)
 bool qlcg_rock_batch_setup(PlantBatch *b, int index, int form, int season, int chunk);
 struct TerrainRenderer;
 void qlcg_rock_batches_clear(struct TerrainRenderer *tr);
@@ -140,12 +181,37 @@ typedef struct {
 void qlcg_plant_batches_clear(TerrainRenderer *tr);
 
 typedef struct {
+    float x,y,z,dx,dz;
+    float half_width,drop,strength;
+} TerrainWaterImpact;
+
+enum { TERRAIN_STREAM_IMPACTS=3 };
+
+typedef struct {
+    struct {
+        GLuint vao,vbo;
+        uint32_t mesh,ice,water,surface,delta;
+        int stream_count,river_count,count;
+        TerrainWaterImpact stream_impacts[TERRAIN_STREAM_IMPACTS];
+        TerrainWaterImpact curtain_impacts[QLCG_CAVE_CHUNK_MAX];
+        float widths[QLCG_CAVE_CHUNK_MAX];
+        bool ready,caves;
+    } falls;
     GLuint water_vao, water_vbo, water_ebo;
+    GLuint cave_water_vao,cave_water_vbo;
+    int cave_water_vertices;
+    uint32_t cave_water_revision,cave_water_surface,cave_water_delta,river_revision;
+    bool cave_water_ready;
     GLuint cliff_vao, cliff_vbo;
     int cliff_vertex_count;
-    float fall_emitters[4][4];
+    GLuint cave_vao, cave_vbo;
+    int cave_vertex_count;
+    GLuint cutout_ebo;
+    int cutout_idx_count;
+    bool has_cutout;
+    TerrainWaterImpact fall_emitters[4];
     WaterMirrorPatch water_patches[WATER_MIRROR_TYPES];
-    int    water_idx_count;
+    int    water_idx_count,stream_base_count;
     GLuint ice_ebo;
     int    ice_idx_count;
     uint64_t serial;
@@ -154,7 +220,10 @@ typedef struct {
     int    terrain_slot;
     TerrainBounds bounds;
     bool   cliff_detail;
+    bool   cave_deferred;
+    bool   cave_visible;
     bool   terrain_ready;    /* 地形顶点已写入共享缓冲 */
+    bool   paint_dirty;
 } TerrainChunkGPU;
 
 /* 浮冰与裂纹的固定实例池 */
@@ -215,20 +284,40 @@ typedef struct {
     float eye_off;   /* 眼高偏移 */
 } PlayerMotionDebug;
 
+typedef enum {
+    TERRAIN_EDIT_NONE, TERRAIN_EDIT_ROUND, TERRAIN_EDIT_BOX,
+    TERRAIN_EDIT_CHANNEL, TERRAIN_EDIT_BENT_CHANNEL
+} TerrainEditShape;
+
+typedef struct {
+    TerrainEditShape shape;
+    double x0,z0,x1,z1;
+    double limits[4];
+    float radius,bend;
+    bool clipped;
+} TerrainEditArea;
+
 struct TerrainRenderer {
     TerrainDollRef controlled_doll;
     float controlled_doll_height;
+    float last_fog_far, last_frustum[6][4], last_frustum_ox, last_frustum_oz;
+    bool last_view_valid;
     int lot_light_count;
+    TerrainHeldTorch held_torch;
     float lot_lights[4][4];
     float frame_camera[3], camera_reticle[2], equipment_origin_delta[3];
-    bool camera_reticle_visible, external_camera, build_camera;
+    bool camera_reticle_visible, external_camera, build_camera, camera_reticle_on_flag;
     float build_ortho;
-    int lot_grid_cx,lot_grid_cz,lot_grid_detail;
+    const TerrainEditArea *build_edit_area;
+    int lot_grid_cx,lot_grid_cz,lot_grid_width,lot_grid_depth,lot_grid_detail;
     GLuint tool_program, tool_vao, tool_vbo;
     unsigned tool_sprite_mask;
     double tool_swing_ms[2];
     InventoryItem tool_swing_item[2];
+    TerrainToolWork tool_work[2];
+    unsigned tool_key_pressed, tool_key_down;
     struct TerrainVisual *visual;
+    struct TerrainOutline *outline;
     struct TerrainGrass *grass;
     bool hide_guild_grass;
     struct TerrainSettlementCache *settlements;
@@ -241,6 +330,7 @@ struct TerrainRenderer {
     struct TerrainMeshJob *mesh_job;
     struct PaintSurfaceCache *paint_surface_cache;
     uint64_t mesh_version;
+    uint64_t cave_uploads;
     struct TerrainPropCache *prop_cache;
     float props_x, props_z;
     /* 玩家相机与物理状态 */
@@ -250,6 +340,7 @@ struct TerrainRenderer {
     bool  flying;
     bool  in_water;
     bool  on_ground;
+    TerrainPlayerSeat seat;
     bool  blocked_forward;
     int   plant_contacts;
     BlockFeedback block_feedback;
@@ -274,9 +365,10 @@ struct TerrainRenderer {
     GLsizei *md_count;      /* 每帧可见块 */
     GLvoid **md_index;
     GLint   *md_base;
+    uint16_t cutout_slots[QLCG_STREAM_CAP];
 
     /* 水体与冰壳 VAO/VBO */
-    GLuint water_prog;
+    GLuint water_prog, waterfall_prog, water_mist_prog;
     int    water_idx_count;
 
     /* 硬件实例化：植被、山石与领地旗帜 */
@@ -336,11 +428,27 @@ struct TerrainRenderer {
     bool frame_has_astronomy;
     int reflection_pass;
     float equipment_beam[4], equipment_night_vision, equipment_aquatic_vision;
+    float equipment_wear_fraction[INV_SLOT_ACCESSORY_3+1];
+    float camera_cave_darkness, equipment_beam_range;
+    const struct MacroWorld *cave_observed_world;
+    uint64_t cave_observed_stream;
+    double cave_observed_x,cave_observed_z;
+    float cave_observed_y;
+    uint32_t cave_observed_surface,cave_observed_topology;
     float reflection_plane;
     GLuint weather_vao, weather_vbo;
+    struct {
+        GLuint texture;
+        bool valid, active;
+        int cx,cz;
+        uint64_t serial[25];
+        uint32_t revision[25];
+        float minimum;
+    } rain_roof;
 
     /* 地面材质纹理：五个气候带各一张 256m 周期图 */
     GLuint ground_tex[QLCG_GROUND_BAND_N];
+    GLuint cave_soil_tex;
     double anchor_x, anchor_z;      /* 宏观格锚点，顶点坐标基准 */
     int    anchor_cell_x, anchor_cell_z;
 
@@ -349,14 +457,17 @@ struct TerrainRenderer {
     const WeatherProfile *cur_weather;
     WeatherVisual         weather_visual;
     AimProbeResult        aim;
+    TerrainToolHit        aim_target;
     struct {
         const RegionData *region;
         const MacroWorld *world;
         float pose[5];
         uint64_t stream,mesh,props,dolls;
         uint32_t delta,surface,territory,region_revision;
-        int measurement,locale;
-        bool valid,inspecting;
+        int measurement,locale,season;
+        uint32_t water_revision;
+        double water_minute;
+        bool valid,inspecting,highlight;
     } probe_cache;
 
     /* 3D 自由自然工程笔刷与样条河流改道 */
@@ -364,6 +475,12 @@ struct TerrainRenderer {
     float                 brush_radius;
     bool                  has_hover;
     float                 hover_lx, hover_ly, hover_lz;
+    CavePoint             tunnel_points[CAVE_ROUTE_POINTS];
+    int                   tunnel_count;
+    CaveRoute             tunnel_preview;
+    CaveWorkResult        tunnel_check;
+    bool                  tunnel_preview_visible;
+    float                 tunnel_mvp[16];
     float                 river_pts_x[16];
     float                 river_pts_z[16];
     int                   river_pt_count;
@@ -379,20 +496,24 @@ struct TerrainRenderer {
     float                 wind_strength;
     float                 rain_override;
     float                 precip_intensity;  /* 降水强度 0..1 */
+    bool                  cave_weather_sheltered;
     double                weather_unix_ms;   /* 天气采样时刻 */
     uint32_t              props_weather_stamp; /* 分钟+强制天气，驱动风等级刷新 */
     double                upload_ms;
     TerrainChunkGPU       *chunks;
     RegionStream          *bound_stream;
-    PropInstance         *probe_plants;
-    int                   probe_plant_count;
+    float                 probe_plant_radius;
+    unsigned              synced_unloads;
     uint64_t              props_revision;
+    uint32_t              props_caravan_revision;
     uint64_t              props_mesh_version;
     double                props_ms;
     int                   props_distance;
     int                   props_form;
 };
 
+const PlantBatch *qlcg_terrain_plant_batch(const TerrainRenderer *tr,int key);
+bool qlcg_terrain_plant_rendered(const TerrainRenderer *tr,const RegionData *reg,const RegionData *chunk,int index);
 void qlcg_terrain_prepare_frame(TerrainRenderer *tr, RegionData *reg, const GameSettings *s);
 void qlcg_terrain_require_ground(RegionData *reg, float x, float z);
 void qlcg_terrain_gpu_release(TerrainRenderer *tr);
@@ -424,7 +545,12 @@ void qlcg_terrain_stream_update(TerrainRenderer *tr, RegionData *reg, const Game
 /* 植被季节：0 春 1 夏 2 秋 3 冬 */
 void qlcg_terrain_set_season(TerrainRenderer *tr, int season_idx);
 void qlcg_terrain_place_player_at_spawn(TerrainRenderer *tr, const RegionData *reg, const GameSettings *s);
-void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const MacroWorld *w,
+bool qlcg_terrain_seat_offer(const TerrainRenderer *tr,const RegionData *reg,QlcgSeatMount *seat);
+bool qlcg_terrain_sit(TerrainRenderer *tr,const RegionData *reg,const GameSettings *s,QlcgDollBody body);
+void qlcg_terrain_stand(TerrainRenderer *tr,const RegionData *reg,const GameSettings *s);
+void qlcg_terrain_set_spirit_walk(TerrainRenderer *tr,RegionData *reg,MacroWorld *w,
+                                  const GameSettings *s,bool enabled);
+void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, MacroWorld *w,
                                 const GameSettings *s, const CalendarClock *clk,
                                 const PlayerInput *in, float dt);
 bool qlcg_terrain_view_camera(const TerrainRenderer *tr,const RegionData *reg,

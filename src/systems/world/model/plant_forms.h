@@ -45,5 +45,6 @@ int qlcg_plant_read_release(const char *id, int season, int form, LpGeometry *ou
 int qlcg_plant_build_source(const char *id, int season, int form, LpGeometry *out);
 int qlcg_plant_build(const char *id, int season, int form, LpGeometry *out);
 int qlcg_plant_build_growth(const char *id, int stage, int form, LpGeometry *out);
+int qlcg_plant_build_farm(const char *id, int stage, int season, int form, LpGeometry *out);
 
 #endif

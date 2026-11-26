@@ -153,7 +153,7 @@ static void visit_chunk(const RegionData *c, float x, float z, float half, IceQu
         int ids[]={iz*c->width+ix,iz*c->width+ix+1,(iz+1)*c->width+ix,(iz+1)*c->width+ix+1};
         int wet=0; bool frozen=false;
         for (int i=0;i<4;i++) {
-            wet+=c->water_levels[ids[i]]>c->heights[ids[i]]+.02f;
+            wet+=qlcg_chunk_water_vertex(c,ix+(i&1),iz+(i>>1))>c->heights[ids[i]]+.02f;
             frozen=frozen || c->ice_coverage[ids[i]]>=.5f;
         }
         if (wet<2 || !frozen) continue;

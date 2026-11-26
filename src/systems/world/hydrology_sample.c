@@ -26,8 +26,13 @@ void qlcg_hydrology_sample(const MacroWorld *w,const int corners[4],float wx,flo
     qlcg_river_surface_with_widths(w,wx,wz,natural,&widths,&river);
     qlcg_oxbow_surface(w,wx,wz,&river);
     if(!river.fresh) qlcg_source_surface_network(w,sources,wx,wz,natural,&river);
+    nw->near_source_drop=river.near_source_drop;
     nw->shore_level=river.has_bank_level?river.bank_level:
         (sea?0.0f:(lf&&lf->lake?lf->level:-1e9f));
+    if(river.decorative || river.kind==WATER_KIND_RIVER || river.kind==WATER_KIND_FALL){
+        nw->station=river.station;
+        if(nw->station.source>0)nw->station.cell=cell;
+    }
     nw->level=river.level; nw->cut=natural-river.height;
     nw->ve=river.east; nw->vn=river.north;
     nw->discharge=river.discharge; nw->width_m=river.width;

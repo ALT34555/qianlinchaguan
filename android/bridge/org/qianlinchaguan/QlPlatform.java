@@ -75,15 +75,22 @@ public final class QlPlatform {
         try { fonts.put(id,Typeface.createFromFile(path)); return true; } catch(RuntimeException error) { return false; }
     }
     public static synchronized void clearFonts() { fonts.clear(); }
-    public static synchronized Bitmap text(String text,String family,int px,boolean bold) {
+    private static Paint textPaint(String family,int px,boolean bold) {
         if(family.equals("Consolas")) family="monospace";
         if(family.equals("Microsoft YaHei UI")) family="sans-serif";
         Typeface base=fonts.get(family);
         if(base==null) base=Typeface.create(family,Typeface.NORMAL);
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG); paint.setTypeface(Typeface.create(base,bold?Typeface.BOLD:Typeface.NORMAL));
-        paint.setTextSize(px); paint.setColor(Color.WHITE);
+        paint.setTextSize(Math.max(6,Math.min(160,px))); paint.setColor(Color.WHITE);
+        return paint;
+    }
+    public static synchronized int textWidth(String text,String family,int px,boolean bold) {
+        return (int)Math.ceil(textPaint(family,px,bold).measureText(text))+4;
+    }
+    public static synchronized Bitmap text(String text,String family,int px,boolean bold) {
+        Paint paint=textPaint(family,px,bold);
         Paint.FontMetrics metrics=paint.getFontMetrics();
-        int width=Math.max(4,Math.min(1020,(int)Math.ceil(paint.measureText(text))+4));
+        int width=Math.max(4,Math.min(2040,(int)Math.ceil(paint.measureText(text))+4));
         int height=Math.max(4,Math.min(216,(int)Math.ceil(metrics.descent-metrics.ascent)+2));
         Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         new Canvas(bitmap).drawText(text,1,1-metrics.ascent,paint); return bitmap;

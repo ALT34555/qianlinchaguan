@@ -33,6 +33,9 @@ void ui_clip_push(UiContext *ui, float x, float y, float w, float h);
 void ui_clip_pop(UiContext *ui);
 
 /* 组件高度测算（随字号自动撑高） */
+#define UI_CHECKBOX_LABEL_SIZE 13.0f
+#define UI_SLIDER_LABEL_SIZE 11.5f
+
 float ui_ctl_height(float base_h, float font_px);
 float ui_checkbox_height(const UiContext *ui);
 float ui_select_height(const UiContext *ui, float base_h);
@@ -55,13 +58,13 @@ bool ui_slider_float(UiContext *ui, float x, float y, float w, const char *label
 /* 只画轨道与滑钮，ty 为轨道顶边；带拖动锁 */
 bool ui_slider_at(UiContext *ui, float x, float ty, float w, float *val, float vmin, float vmax);
 bool ui_slider_at_ex(UiContext *ui, float x, float ty, float w, float *val,
-                     float vmin, float vmax, int steps, float limit_max,
+                     float vmin, float vmax, int ticks, bool snap, float limit_max,
                      const char *const *step_labels);
 bool ui_slider_float_ex(UiContext *ui, float x, float y, float w, const char *label,
-                        float *val, float vmin, float vmax, int steps, float limit_max,
-                        const char *const *step_labels, const char *fmt_val);
+                        float *val, float vmin, float vmax, int ticks, bool snap, float limit_max,
+                        const char *const *step_labels, const char *fmt_val, float label_px);
 /* 一个完整滑块占的高度，供流程布局推进 */
-float ui_slider_height(UiContext *ui);
+float ui_slider_height(const UiContext *ui, float label_px);
 bool ui_fold_header(UiContext *ui, float x, float y, float w, const char *title, bool *expanded);
 void ui_draw_crosshair(UiContext *ui, CrosshairStyle style);
 void ui_draw_crosshair_at(UiContext *ui,CrosshairStyle style,float cx,float cy);
@@ -78,7 +81,7 @@ int  ui_select_popup(UiContext *ui);
 bool ui_height_input(UiContext *ui, uint32_t id, float x, float y, float w, float h,
                      MeasurementSystem sys, int *height_cm, int min_cm, int max_cm);
 
-/* 浮点数字输入框：键盘+步进，带范围和小数位 */
+/* 数字输入框：步长为零时仅用键盘 */
 bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, float h,
                      float *value, float min_value, float max_value, float step,
                      int decimals, const char *suffix);

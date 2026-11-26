@@ -1,5 +1,5 @@
 #include "doll_dialogue.h"
-#include "doll_sim.h"
+#include <string.h>
 
 static bool matches_state(QlcgDollTrigger trigger,int state,bool field_contact) {
     switch(trigger) {
@@ -12,28 +12,40 @@ static bool matches_state(QlcgDollTrigger trigger,int state,bool field_contact) 
         case DOLL_TALK_RETURN: return state==DOLL_STATE_RETURN;
         case DOLL_TALK_FIELD: return state==DOLL_STATE_PROTECT&&field_contact;
         case DOLL_TALK_PATROL: return state==DOLL_STATE_PATROL;
+        case DOLL_TALK_IDLE: return state==DOLL_STATE_IDLE;
+        case DOLL_TALK_RUN: return state==DOLL_STATE_RUN;
+        case DOLL_TALK_SIGNAL: return state==DOLL_STATE_SIGNAL;
+        case DOLL_TALK_SURVEY: return state==DOLL_STATE_SURVEY;
+        case DOLL_TALK_GUARD: return state==DOLL_STATE_GUARD;
+        case DOLL_TALK_CRAFT: return state==DOLL_STATE_CRAFT;
     }
     return false;
 }
 
-bool qlcg_doll_dialogue_step(QlcgDollConversation *c,const QlcgDollType *type,QlcgDollDayKind day,
-                             int state,bool field_contact,float distance_sq,float elapsed,QlcgDollSpeech *speech) {
+bool qlcg_doll_dialogue_step(QlcgDollConversation *c,const QlcgDollType *type,const char *language,QlcgDollDayKind day,
+                            int state,bool field_contact,float distance_sq,float elapsed,QlcgDollSpeech *speech) {
+    if (!type || distance_sq>65*65) {*c=(QlcgDollConversation){0};return false;}
+    if (type->dialogue_language[0]) language=type->dialogue_language;
     const QlcgDollDialogues *set=qlcg_doll_dialogues(type);
-    unsigned matches=0;
-    int first=-1;
+    uint32_t matches=0;
+    int localized=-1,generic=-1;
     for(int i=0;i<set->count;i++) {
         const QlcgDollDialogueRule *rule=set->rules+i;
-        unsigned bit=1u<<i;
+        bool tagged=rule->language[0]!=0;
+        if(tagged && (!language || strcmp(rule->language,language))) continue;
+        uint32_t bit=UINT32_C(1)<<i;
         float radius=rule->radius+((c->matches&bit)?1.0f:0.0f);
         if(distance_sq>radius*radius||(rule->day!=DOLL_DAY_COUNT&&rule->day!=(int)day)||
            !matches_state(rule->trigger,state,field_contact)) continue;
         matches|=bit;
-        if(first<0) first=i;
+        if(tagged) {if(localized<0) localized=i;}
+        else if(generic<0) generic=i;
     }
-    unsigned entered=matches&~c->matches;
+    int first=localized>=0?localized:generic;
+    uint32_t entered=matches&~c->matches;
     c->matches=matches;
     if(first<0) { c->next_line=0;return false; }
-    if(entered&(1u<<first)) {
+    if(entered&(UINT32_C(1)<<first)) {
         c->rule=first;c->next_line=0;c->remaining=0;
     } else {
         if(c->rule!=first) c->next_line=0;
@@ -44,6 +56,7 @@ bool qlcg_doll_dialogue_step(QlcgDollConversation *c,const QlcgDollType *type,Ql
     const QlcgDollDialogueRule *rule=set->rules+first;
     speech->speaker=rule->speaker[0]?rule->speaker:type->name;
     speech->text=rule->lines[c->next_line++];
+    speech->language=rule->language;
     if(c->next_line==rule->line_count) c->next_line=0;
     c->remaining=rule->interval;
     return true;

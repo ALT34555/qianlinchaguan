@@ -217,13 +217,13 @@ static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
             float aridity = w->rainfall[i] / fmaxf(150.0f, w->evaporation[i]);
             int claim = w->claim_type[i];
             int owner = w->claim_faction[i];
-            bool needs_name = claim == 2 && owner >= 0 && owner < w->faction_count &&
+            bool needs_name = !w->chunk_claims && claim == 2 && owner >= 0 && owner < w->faction_count &&
                               !w->factions[owner].auto_name[0];
             int type = qlcg_classify_chunk(
                 is_wat, is_riv, false, w->wetland_flag[i] != 0,
                 w->saline[i] != 0, h, t, aridity, relief, slope, relative, w->chunk_claims||needs_name ? 0 : claim
             );
-            w->chunk_type[i] = (int16_t)(needs_name&&!w->chunk_claims ? 9001 : type);
+            w->chunk_type[i] = (int16_t)(needs_name ? 9001 : type);
             if (needs_name) qlcg_faction_generate_name(&w->factions[owner], type, &w->opt);
 
             float sh = qlcg_clampf(0.76f + (-dx * 16.0f - dz * 12.0f), 0.46f, 1.24f);
@@ -274,6 +274,7 @@ void qlcg_world_rebuild_atlas_fields(MacroWorld *w) {
     double t0=qlcg_now_ms();
     begin_rebuild(w);
     rebuild_cells(w,(MacroCellRect){0,0,w->columns,w->rows});
+    qlcg_faction_fill_missing_names(w);
     build_river_segments(w,true);
     qlcg_eng_atlas_rivers(w);
     w->prep_ms = qlcg_now_ms() - t0;

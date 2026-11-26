@@ -1,6 +1,7 @@
 /* 冻结阵营名称、文化与领地 */
 #include "world_faction_save.h"
 #include "world_claims.h"
+#include "world_culture.h"
 #include "faction_naming.h"
 #include <string.h>
 #include <math.h>
@@ -90,6 +91,7 @@ bool qlcg_factions_read_lim(FILE *file, MacroWorld *world, long limit) {
         qlcg_faction_name_leader(f);
     }
     world->faction_count = (int)factions;
+    qlcg_world_seed_cultures(world);
     world->last_civ_day = header.last_civ_day;
     ++world->territory_revision;
     return qlcg_claims_migrate(world);

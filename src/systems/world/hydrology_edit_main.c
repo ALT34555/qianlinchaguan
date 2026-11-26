@@ -107,7 +107,7 @@ static int prepare_main_edit(MacroWorld *w,const RiverEdit *edit,HydrologyMainEd
         if(hypot(a->x-b->x,a->z-b->z)>.01||fabs(a->level-level)>.002) status=RIVER_EDIT_ENDPOINT;
     }
     if(!status) status=qlcg_river_edit_validate(c->points,c->count);
-    old->profile_building=1;
+    old->pin_count++;
     RiverDetailCandidates candidates={0};
     if(!status&&!qlcg_river_detail_candidates(w,c->cell,&candidates)) status=RIVER_EDIT_MEMORY;
     for(int i=0;!status&&i<candidates.count;i++) {
@@ -128,7 +128,7 @@ static int prepare_main_edit(MacroWorld *w,const RiverEdit *edit,HydrologyMainEd
         qlcg_river_preview_swap(w,previous);
     }
     if(!status&&!qlcg_river_curve_record(w,c,record)) status=RIVER_EDIT_MEMORY;
-    if(status) { old->profile_building=0; qlcg_river_curve_free(c); return status; }
+    if(status) { old->pin_count--; qlcg_river_curve_free(c); return status; }
     transaction->before=old; transaction->after=c;
     return RIVER_EDIT_OK;
 }
@@ -136,7 +136,7 @@ static int prepare_main_edit(MacroWorld *w,const RiverEdit *edit,HydrologyMainEd
 static void finish_main_edit(MacroWorld *w,HydrologyMainEdit *transaction,int status) {
     RiverCurve *old=transaction->before;
     RiverCurve *candidate=transaction->after;
-    old->profile_building=0; qlcg_river_curve_free(candidate);
+    old->pin_count--; qlcg_river_curve_free(candidate);
     if(!status) w->surface_revision++;
     memset(transaction,0,sizeof(*transaction));
 }

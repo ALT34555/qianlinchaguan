@@ -1,4 +1,5 @@
 #include "ui_core.h"
+#include "ui_inventory_art.h"
 #include "ui_sprite.h"
 #include "../core/math_util.h"
 #include "platform/platform.h"
@@ -205,11 +206,14 @@ bool ui_init(UiContext *ui, int w, int h) {
 }
 
 /* 释放 UI 资源 */
+static void clear_text_slots(UiContext *ui) {
+    for (int i=0;i<UI_CACHE_SLOTS;i++) free(ui->slots[i].text);
+    memset(ui->slots,0,sizeof(ui->slots));
+}
+
 void ui_gpu_release(UiContext *ui) {
     if (ui->atlas_tex) qlcg_gl_delete_textures(1, &ui->atlas_tex);
-    if (ui->inventory_tex) qlcg_gl_delete_textures(1, &ui->inventory_tex);
-    ui->inventory_tex = 0;
-    ui->inventory_tex_tried = false;
+    ui_inventory_art_release();
     ui_sprite_release();
     ui_backdrop_release(ui);
     if (ui->vbo) qlcg_gl_delete_buffers(1, &ui->vbo);
@@ -217,7 +221,7 @@ void ui_gpu_release(UiContext *ui) {
     if (ui->prog) qlcg_gl_delete_program(ui->prog);
     ui->prog=ui->vao=ui->vbo=ui->atlas_tex=ui->cur_sprite_tex=0;
     ui->has_teacup=false; ui->vert_count=0;
-    memset(ui->slots,0,sizeof(ui->slots));
+    clear_text_slots(ui);
 }
 void ui_shutdown(UiContext *ui) {
     ui_gpu_release(ui);
@@ -541,6 +545,9 @@ void ui_set_font_family(UiContext *ui, const wchar_t *display,
     if (display && display[0]) swprintf(ui->family_display, 64, L"%ls", display);
     if (body    && body[0])    swprintf(ui->family_body, 64, L"%ls", body);
     if (mono    && mono[0])    swprintf(ui->family_mono, 64, L"%ls", mono);
+    ui_flush(ui);
+    clear_text_slots(ui);
+    memset(ui->glyph_widths,0,sizeof(ui->glyph_widths));
     qlcg_platform_font_rebuild(ui);
     ui->shelf_x = 4;
     ui->shelf_y = ui->has_teacup ? (ui->cup_h + 12) : 4;
@@ -564,25 +571,44 @@ static void legacy_font_map(const UiContext *ui, UiFontId id, int *face, int *px
     }
 }
 
-/* 查找或烘焙 UTF-8 文本到共享图集 */
-static UiTextSlot *get_text_slot(UiContext *ui, int face, int px, bool bold, const char *text) {
-    if (!text || !text[0]) return NULL;
-    uint32_t h = qlcg_hash_str(text) ^ ((uint32_t)face * 0x9E3779B9u)
-               ^ ((uint32_t)px * 0x85EBCA6Bu) ^ (bold ? 0xC2B2AE35u : 0u);
-    int idx = (int)(h % UI_CACHE_SLOTS);
-    for (int probe = 0; probe < 8; probe++) {
-        int slot_i = (idx + probe) % UI_CACHE_SLOTS;
-        UiTextSlot *s = &ui->slots[slot_i];
-        if (s->used && s->hash == h && s->face == face && s->px == px && s->bold == bold &&
-            strcmp(s->text, text) == 0) {
-            s->last_frame = ui->frame_idx;
+static uint32_t text_hash(int face,int px,bool bold,const char *text) {
+    return qlcg_hash_str(text) ^ ((uint32_t)face*0x9E3779B9u) ^
+           ((uint32_t)px*0x85EBCA6Bu) ^ (bold?0xC2B2AE35u:0u);
+}
+
+static UiTextSlot *find_text_slot(UiContext *ui,int face,int px,bool bold,const char *text,
+                                  uint32_t hash,UiTextSlot **replacement) {
+    UiTextSlot *oldest=NULL;
+    for (unsigned probe=0;probe<8;probe++) {
+        UiTextSlot *s=&ui->slots[(hash+probe)%UI_CACHE_SLOTS];
+        if (s->used && s->hash==hash && s->face==face && s->px==px && s->bold==bold &&
+            strcmp(s->text,text)==0) {
+            s->last_frame=ui->frame_idx;
             return s;
         }
+        if (!oldest || (oldest->used && (!s->used ||
+            ui->frame_idx-s->last_frame>ui->frame_idx-oldest->last_frame))) oldest=s;
     }
+    if (replacement) *replacement=oldest;
+    return NULL;
+}
 
-    int tw = 0, th = 0;
-    uint8_t *upload = NULL;
-    if (!qlcg_platform_text_raster(ui, face, px, bold, text, &upload, &tw, &th)) return NULL;
+static UiTextSlot *get_text_slot(UiContext *ui,int face,int px,bool bold,const char *text) {
+    if (!text || !text[0]) return NULL;
+    uint32_t h=text_hash(face,px,bold,text);
+    UiTextSlot *target=NULL;
+    UiTextSlot *hit=find_text_slot(ui,face,px,bold,text,h,&target);
+    if (hit) return hit;
+    size_t size=strlen(text)+1;
+    char *key=malloc(size);
+    if (!key) return NULL;
+    memcpy(key,text,size);
+    int tw=0,th=0;
+    uint8_t *upload=NULL;
+    if (!qlcg_platform_text_raster(ui,face,px,bold,text,&upload,&tw,&th)) {
+        free(key);
+        return NULL;
+    }
 
     if (ui->shelf_x + tw + 2 >= UI_ATLAS_W) {
         ui->shelf_x = 4;
@@ -591,7 +617,7 @@ static UiTextSlot *get_text_slot(UiContext *ui, int face, int px, bool bold, con
     }
     if (ui->shelf_y + th + 2 >= UI_ATLAS_H) {
         ui_flush(ui);
-        memset(ui->slots, 0, sizeof(ui->slots));
+        clear_text_slots(ui);
         ui->shelf_x = 4;
         ui->shelf_y = ui->has_teacup ? (ui->cup_h + 12) : 4;
         ui->shelf_row_h = 0;
@@ -601,13 +627,13 @@ static UiTextSlot *get_text_slot(UiContext *ui, int face, int px, bool bold, con
     glTexSubImage2D(GL_TEXTURE_2D, 0, ui->shelf_x, ui->shelf_y, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, upload);
     free(upload);
 
-    UiTextSlot *target = &ui->slots[idx];
+    free(target->text);
+    target->text = key;
     target->used = true;
     target->hash = h;
     target->face = face;
     target->px   = px;
     target->bold = bold;
-    snprintf(target->text, sizeof(target->text), "%s", text);
     target->ax = ui->shelf_x;
     target->ay = ui->shelf_y;
     target->aw = tw;
@@ -624,8 +650,11 @@ static UiTextSlot *get_text_slot(UiContext *ui, int face, int px, bool bold, con
 }
 
 int ui_text_width_px(UiContext *ui, UiFaceKind face, float px, bool bold, const char *text) {
-    UiTextSlot *s = get_text_slot(ui, (int)face, (int)(px + 0.5f), bold, text);
-    return s ? s->aw : 0;
+    if (!text || !text[0]) return 0;
+    int size=(int)(px+.5f);
+    UiTextSlot *s=find_text_slot(ui,face,size,bold,text,text_hash(face,size,bold,text),NULL);
+    if (s && s->aw<UI_ATLAS_W-8) return s->aw;
+    return qlcg_platform_text_width(ui,face,size,bold,text);
 }
 
 int ui_text_width(UiContext *ui, UiFontId font, const char *text) {
@@ -635,10 +664,7 @@ int ui_text_width(UiContext *ui, UiFontId font, const char *text) {
     return ui_text_width_px(ui, (UiFaceKind)face, (float)px, bold, text);
 }
 
-void ui_draw_text_px(UiContext *ui, UiFaceKind face, float px, bool bold, float x, float y,
-                     const char *text, uint32_t color) {
-    UiTextSlot *s = get_text_slot(ui, (int)face, (int)(px + 0.5f), bold, text);
-    if (!s) return;
+static void draw_text_slot(UiContext *ui,const UiTextSlot *s,float x,float y,uint32_t color) {
     float rx = floorf(x);
     float ry = floorf(y);
     float bottom = ry + (float)s->ah;
@@ -656,6 +682,12 @@ void ui_draw_text_px(UiContext *ui, UiFaceKind face, float px, bool bold, float 
               s->u0, s->v0, s->u1, s->v1, top_color, bottom_color, 1.0f);
 }
 
+void ui_draw_text_px(UiContext *ui,UiFaceKind face,float px,bool bold,float x,float y,
+                     const char *text,uint32_t color) {
+    UiTextSlot *s=get_text_slot(ui,face,(int)(px+.5f),bold,text);
+    if (s) draw_text_slot(ui,s,x,y,color);
+}
+
 void ui_draw_text(UiContext *ui, UiFontId font, float x, float y, const char *text, uint32_t color) {
     int face, px;
     bool bold;
@@ -665,14 +697,14 @@ void ui_draw_text(UiContext *ui, UiFontId font, float x, float y, const char *te
 
 void ui_draw_text_px_center(UiContext *ui, UiFaceKind face, float px, bool bold, float cx, float y,
                             const char *text, uint32_t color) {
-    int w = ui_text_width_px(ui, face, px, bold, text);
-    ui_draw_text_px(ui, face, px, bold, cx - (float)w * 0.5f, y, text, color);
+    UiTextSlot *s=get_text_slot(ui,face,(int)(px+.5f),bold,text);
+    if (s) draw_text_slot(ui,s,cx-s->aw*.5f,y,color);
 }
 
 void ui_draw_text_px_right(UiContext *ui, UiFaceKind face, float px, bool bold, float rx, float y,
                            const char *text, uint32_t color) {
-    int w = ui_text_width_px(ui, face, px, bold, text);
-    ui_draw_text_px(ui, face, px, bold, rx - (float)w, y, text, color);
+    UiTextSlot *s=get_text_slot(ui,face,(int)(px+.5f),bold,text);
+    if (s) draw_text_slot(ui,s,rx-s->aw,y,color);
 }
 
 float ui_line_height(UiFaceKind face, float px) {
@@ -712,12 +744,33 @@ void ui_draw_premult_sprite(UiContext *ui,float x,float y,float w,float h,
 /* PNG 原尺寸上传为纹理，不缩放 */
 
 
-/* 内部折行实现：draw=false 仅统计行数 */
+static int glyph_bytes(const char *p) {
+    unsigned char lead=(unsigned char)*p;
+    int step=lead<0xc0?1:lead<0xe0?2:lead<0xf0?3:lead<0xf8?4:1;
+    for (int i=1;i<step;i++) if (((unsigned char)p[i]&0xc0)!=0x80) return 1;
+    return step;
+}
+
+static int glyph_width(UiContext *ui,int face,int px,bool bold,const char *p,int step) {
+    uint32_t bytes=0;
+    char glyph[5]={0};
+    memcpy(glyph,p,(size_t)step);
+    for (int i=0;i<step;i++) bytes|=(uint32_t)(unsigned char)p[i]<<(8*i);
+    unsigned hash=qlcg_hash_u32(bytes^(uint32_t)px*0x85ebca6bu^(uint32_t)(face*2+bold));
+    UiGlyphWidth *g=&ui->glyph_widths[hash%UI_GLYPH_WIDTH_SLOTS];
+    if (g->bytes!=bytes || g->face!=face || g->px!=px || g->bold!=bold) {
+        int width=qlcg_platform_text_width(ui,face,px,bold,glyph);
+        *g=(UiGlyphWidth){bytes,face,px,width>=4?width-4:1,bold};
+    }
+    return g->width;
+}
 static int text_wrapped_impl(UiContext *ui, UiFaceKind face, float px, bool bold,
                              float x, float y, float max_w, float line_h,
                              const char *text, uint32_t color, bool draw) {
     if (!text || !text[0] || max_w <= 0.0f) return 0;
-    char line[256];
+    char line[UI_TEXT_BYTES+1];
+    max_w=fminf(max_w,UI_ATLAS_W-12);
+    int size=(int)(px+.5f);
     int lines = 0;
     const char *p = text;
     float cy = y;
@@ -726,21 +779,18 @@ static int text_wrapped_impl(UiContext *ui, UiFaceKind face, float px, bool bold
         int space_len = -1;
         const char *space_p = NULL;
         float wid = 0.0f;
+        bool newline=false;
         line[0] = '\0';
         while (*p) {
             unsigned char c = (unsigned char)*p;
             if (c == '\n') {
+                newline=true;
                 p++;
                 break;
             }
-            int step = 1;
-            if ((c & 0xE0) == 0xC0) step = 2;
-            else if ((c & 0xF0) == 0xE0) step = 3;
-            else if ((c & 0xF8) == 0xF0) step = 4;
-            char glyph[5] = {0};
-            memcpy(glyph, p, (size_t)step);
-            /* 扣除图集单字槽 3px 边距误差 */
-            float gw = qlcg_maxf(1.0f, (float)ui_text_width_px(ui, face, px, bold, glyph) - 3.0f);
+            int step=glyph_bytes(p);
+            if (len+step>UI_TEXT_BYTES) break;
+            float gw=(float)glyph_width(ui,face,size,bold,p,step);
             if (wid + gw > max_w && len > 0) {
                 /* 英文单词跨行时回退到最近空格 */
                 if (step == 1 && isalnum(c) && space_len > 0 && space_p) {
@@ -750,7 +800,8 @@ static int text_wrapped_impl(UiContext *ui, UiFaceKind face, float px, bool bold
                 }
                 break;
             }
-            for (int i = 0; i < step && len < 250; i++) line[len++] = p[i];
+            memcpy(line+len,p,(size_t)step);
+            len+=step;
             line[len] = '\0';
             wid += gw;
             p += step;
@@ -759,7 +810,7 @@ static int text_wrapped_impl(UiContext *ui, UiFaceKind face, float px, bool bold
                 space_p   = p;
             }
         }
-        if (len > 0 || *p == '\0') {
+        if (len > 0 || newline || *p == '\0') {
             if (draw && len > 0) {
                 ui_draw_text_px(ui, face, px, bold, x, cy, line, color);
             }
@@ -797,32 +848,22 @@ void ui_draw_text_ellipsis(UiContext *ui, UiFaceKind face, float px, bool bold,
         else ui_draw_text_px(ui, face, px, bold, x, y, text, color);
         return;
     }
-    char buf[256];
-    int len = 0;
-    const char *p = text;
-    float dots_w = (float)ui_text_width_px(ui, face, px, bold, "…");
-    float limit = qlcg_maxf(0.0f, max_w - dots_w);
-    float wid = 0.0f;
-    while (*p && len < 248) {
-        unsigned char c = (unsigned char)*p;
-        int step = 1;
-        if ((c & 0xE0) == 0xC0) step = 2;
-        else if ((c & 0xF0) == 0xE0) step = 3;
-        else if ((c & 0xF8) == 0xF0) step = 4;
-        char glyph[5] = {0};
-        memcpy(glyph, p, (size_t)step);
-        float gw = qlcg_maxf(1.0f, (float)ui_text_width_px(ui, face, px, bold, glyph) - 3.0f);
-        if (wid + gw > limit && len > 0) break;
-        if (wid + gw > max_w) break;
-        for (int i = 0; i < step && len < 248; i++) buf[len++] = p[i];
-        wid += gw;
-        p += step;
+    char buf[UI_TEXT_BYTES+1];
+    const char *p=text;
+    int len=0,size=(int)(px+.5f);
+    float dots_w=(float)ui_text_width_px(ui,face,px,bold,"…");
+    if (dots_w>max_w) return;
+    float limit=max_w-dots_w,wid=0;
+    while (*p) {
+        int step=glyph_bytes(p);
+        float gw=(float)glyph_width(ui,face,size,bold,p,step);
+        if (wid+gw>limit || len+step>UI_TEXT_BYTES-3) break;
+        memcpy(buf+len,p,(size_t)step);
+        len+=step;
+        wid+=gw;
+        p+=step;
     }
-    if (len > 0 && limit > 2.0f) {
-        memcpy(buf + len, "\xE2\x80\xA6", 4);
-    } else {
-        buf[len] = '\0';
-    }
+    memcpy(buf+len,"…",4);
     if (!buf[0]) return;
     if (align == 1) ui_draw_text_px_center(ui, face, px, bold, x + max_w * 0.5f, y, buf, color);
     else if (align == 2) ui_draw_text_px_right(ui, face, px, bold, x + max_w, y, buf, color);
@@ -891,9 +932,14 @@ UiMotion *ui_motion_step(UiContext *ui, uint32_t id, bool hovered, bool pressed,
     return m;
 }
 
+void ui_set_click_indicator(UiContext *ui, bool enabled) {
+    if (ui->click_indicator && !enabled) memset(ui->ripples, 0, sizeof(ui->ripples));
+    ui->click_indicator = enabled;
+}
+
 /* 压入一枚水波 */
 void ui_ripple_push(UiContext *ui, float x, float y, float radius) {
-    if (ui->reduce_motion) return;
+    if (!ui->click_indicator) return;
     for (int i = 0; i < UI_RIPPLE_SLOTS; i++) {
         if (!ui->ripples[i].active) {
             ui->ripples[i].active = true;

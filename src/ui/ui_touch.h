@@ -55,6 +55,7 @@ float ui_touch_item_base(const UiContext *ui, int item);
 /* 每帧重算位置可见性；lay 见 settings */
 void ui_touch_begin(UiTouch *t, UiContext *ui, bool enabled, float opacity,
                     const GameSettings *settings);
+void ui_touch_keep_stick_visible(UiTouch *t, const UiContext *ui, float left);
 /* 按下：返回 true 表示接住，app 略 */
 bool ui_touch_down(UiTouch *t, UiContext *ui, int pointer, float x, float y);
 void ui_touch_move(UiTouch *t, UiContext *ui, int pointer, float x, float y);

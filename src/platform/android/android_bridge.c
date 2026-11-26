@@ -15,7 +15,7 @@
 static JavaVM *vm;
 static jclass platform_class;
 static jobject activity_ref;
-static jmethodID text_method,image_method,png_method,font_method,clear_method,import_method,export_method,poll_method;
+static jmethodID text_method,width_method,image_method,png_method,font_method,clear_method,import_method,export_method,poll_method;
 struct QlTextBackend { int ready; };
 typedef struct { JNIEnv *env; bool attached; } BridgeEnv;
 static BridgeEnv bridge_env(void) {
@@ -67,6 +67,7 @@ JNIEXPORT jboolean JNICALL Java_org_qianlinchaguan_QlPlatform_bind(JNIEnv *env,j
     if(activity_ref) (*env)->DeleteGlobalRef(env,activity_ref);
     platform_class=(*env)->NewGlobalRef(env,cls); activity_ref=(*env)->NewGlobalRef(env,activity);
     text_method=(*env)->GetStaticMethodID(env,cls,"text","(Ljava/lang/String;Ljava/lang/String;IZ)Landroid/graphics/Bitmap;");
+    width_method=(*env)->GetStaticMethodID(env,cls,"textWidth","(Ljava/lang/String;Ljava/lang/String;IZ)I");
     image_method=(*env)->GetStaticMethodID(env,cls,"image","(Ljava/lang/String;)Landroid/graphics/Bitmap;");
     png_method=(*env)->GetStaticMethodID(env,cls,"png","(Ljava/lang/String;[III)Z");
     font_method=(*env)->GetStaticMethodID(env,cls,"addFont","(Ljava/lang/String;Ljava/lang/String;)Z");
@@ -98,13 +99,28 @@ bool qlcg_platform_font_init(UiContext *ui) {
     return ui->text_backend!=NULL;
 }
 void qlcg_platform_font_shutdown(UiContext *ui) { free(ui->text_backend); ui->text_backend=NULL; }
-void qlcg_platform_font_rebuild(UiContext *ui) { for(int i=0;i<UI_CACHE_SLOTS;i++) ui->slots[i].used=false; }
+void qlcg_platform_font_rebuild(UiContext *ui) { (void)ui; }
+static jstring java_font(JNIEnv *env,const UiContext *ui,int face) {
+    char family[256];
+    const wchar_t *name=face==UI_FACE_MONO?ui->family_mono:face==UI_FACE_DISPLAY?ui->family_display:ui->family_body;
+    return qlcg_wide_to_utf8(name,family,sizeof(family))?java_string(env,family):NULL;
+}
+int qlcg_platform_text_width(UiContext *ui,int face,int px,bool bold,const char *text) {
+    BridgeEnv call=bridge_env();
+    if (!call.env) return 0;
+    JNIEnv *env=call.env;
+    jstring t=java_string(env,text),f=java_font(env,ui,face);
+    int width=t&&f?(*env)->CallStaticIntMethod(env,platform_class,width_method,t,f,px,bold):0;
+    if (!bridge_ok(env)) width=0;
+    if (t) (*env)->DeleteLocalRef(env,t);
+    if (f) (*env)->DeleteLocalRef(env,f);
+    bridge_done(call);
+    return width;
+}
 bool qlcg_platform_text_raster(UiContext *ui,int face,int px,bool bold,const char *text,uint8_t **pixels,int *width,int *height) {
     *pixels=NULL; BridgeEnv call=bridge_env(); if(!call.env) return false;
-    JNIEnv *env=call.env; char family[256];
-    const wchar_t *name=face==FONT_MONO?ui->family_mono:face<=FONT_SUBTITLE?ui->family_display:ui->family_body;
-    if(!qlcg_wide_to_utf8(name,family,sizeof(family))) { bridge_done(call); return false; }
-    jstring t=java_string(env,text),f=java_string(env,family); jobject bitmap=NULL;
+    JNIEnv *env=call.env;
+    jstring t=java_string(env,text),f=java_font(env,ui,face); jobject bitmap=NULL;
     if(t && f) bitmap=(*env)->CallStaticObjectMethod(env,platform_class,text_method,t,f,px,bold);
     bool ok=bridge_ok(env) && bitmap_pixels(env,bitmap,pixels,width,height,false);
     if(t) (*env)->DeleteLocalRef(env,t); if(f) (*env)->DeleteLocalRef(env,f); bridge_done(call); return ok;

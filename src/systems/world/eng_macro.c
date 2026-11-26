@@ -3,6 +3,7 @@
 #include "world_internal.h"
 #include "world_surface_dirty.h"
 #include "surface_internal.h"
+#include "local_terrain_edits.h"
 #include "../../core/math_util.h"
 #include <string.h>
 
@@ -15,11 +16,14 @@ void qlcg_eng_append_delta(MacroWorld *w, SparseDeltaRecord delta, uint8_t origi
     int i=w->delta_count++;
     w->deltas[i]=delta;
     w->delta_origin[i]=origin;
+    w->delta_expires[i]=0;
+    if (origin==QLCG_DELTA_LOCAL) qlcg_local_edits_appended(w,i);
 }
 
 bool qlcg_eng_remove_local_deltas(MacroWorld *w, int first, int end) {
     if (!w || first<0 || first>=end || end>w->delta_count) return false;
     for (int i=first;i<end;i++) if (w->delta_origin[i]!=QLCG_DELTA_LOCAL) return false;
+    qlcg_local_edits_remove(w,first,end);
     size_t tail=(size_t)(w->delta_count-end);
     memmove(w->deltas+first,w->deltas+end,tail*sizeof(*w->deltas));
     memmove(w->delta_origin+first,w->delta_origin+end,tail);
@@ -70,6 +74,9 @@ bool qlcg_eng_install_saved_deltas(MacroWorld *w, const SparseDeltaRecord *recor
         w->delta_origin[i]=origins[i];
     }
     w->delta_count=count;
+    qlcg_local_edits_free(w);
+    w->delta_dates_pending=true;
+    w->delta_reclaim_revision++;
     w->delta_version++;
     return true;
 }
@@ -212,7 +219,7 @@ void qlcg_eng_restore_macro_deltas(MacroWorld *w) {
 
 EngResult qlcg_eng_macro_brush(MacroWorld *w, EngToolType tool, float wx, float wz, float radius) {
     if (!w || !isfinite(wx) || !isfinite(wz) || !isfinite(radius) || radius<=0 ||
-        tool<=ENG_TOOL_NONE || tool>=ENG_TOOL_COUNT || tool==ENG_TOOL_RIVER_DIVERT)
+        tool<=ENG_TOOL_NONE || tool>=ENG_TOOL_COUNT || tool==ENG_TOOL_RIVER_DIVERT || tool==ENG_TOOL_TUNNEL)
         return ENG_NO_CHANGE;
     if (!qlcg_eng_has_delta_capacity(w,1)) return ENG_CAPACITY;
     float dh=tool==ENG_TOOL_DEMOLISH?-95:tool==ENG_TOOL_RAISE_MOUNT?145:tool==ENG_TOOL_DIG_LAKE?-110:0;

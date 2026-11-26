@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "hydrology_lakes.h"
 #include "surface_macro.h"
+#include "world_caves.h"
 
 typedef struct {
     int cell;
@@ -208,6 +209,8 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
     double best=INFINITY,height=natural;
     int cell=qlcg_world_cell_at_wxz(w,wx,wz);
     const JunctionSlot *join=lake||sea?NULL:qlcg_river_junction_at(w,cell);
+    JunctionSlot junction;
+    if (join) {junction=*join;join=&junction;}
     Point join_point={0};
     double weight=0,first=-INFINITY,second=-INFINITY,core=-INFINITY;
     int winner=-1;
@@ -222,21 +225,22 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         int i=ready?list.edges[k]:(k?w->neighbors[cell*8+k-1]:cell);
         if (!(qlcg_river_main_width(w,i)>0) || w->receiver[i]<0) continue;
         RiverCurve *c=qlcg_river_curve_at(w,i); if (!c || !in_detail_bounds(c,wx,wz)) continue;
+        c->pin_count++;
         Point p=qlcg_frame_local(&c->frame,wx,wz);
         double distance,t;
         int near=qlcg_river_index_nearest(&c->spatial,c->points,p.x,p.z,&distance,&t);
-        if (near<0) continue;
+        if (near<0) goto release_curve;
         CurvePoint *a=&c->points[near],*b=&c->points[near+1];
         double radius=qlcg_mixd(a->width,b->width,t);
         int legacy=qlcg_river_curve_is_legacy(c);
         int fixed=qlcg_river_archive_terrain(w)>=9&&c->edit_mode==RIVER_CURVE_NATURAL&&!lake&&!sea;
-        if (distance>radius+(legacy?512:fixed?256:48)) continue;
+        if (distance>radius+(legacy?512:fixed?256:48)) goto release_curve;
         if ((lake||sea) && isfinite(c->inlet.arc) && c->inlet.arc==0 &&
-            (!c->outlet.kind || c->outlet.arc>=c->points[c->count-1].arc)) continue;
-        if (lake && c->outlet.kind && c->outlet.arc>=c->points[c->count-1].arc && !c->inlet.kind) continue;
+            (!c->outlet.kind || c->outlet.arc>=c->points[c->count-1].arc)) goto release_curve;
+        if (lake && c->outlet.kind && c->outlet.arc>=c->points[c->count-1].arc && !c->inlet.kind) goto release_curve;
         double arc=qlcg_mixd(a->arc,b->arc,t),level=out->level,depth=qlcg_river_curve_depth(c,arc);
         if (!lake && !sea) {
-            if (!qlcg_river_ensure_profile(w,c)) continue;
+            if (!qlcg_river_ensure_profile(w,c)) goto release_curve;
             level=qlcg_river_curve_level(c,arc);
         }
         radius=qlcg_river_curve_head_width(c,arc,radius);
@@ -250,7 +254,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
                 water_blend=fmax(water_blend,1-qlcg_smooth01d(fabs(arc-c->inlet.arc)/fmax(1,c->inlet.blend)));
             if (c->outlet.kind==out->kind && isfinite(c->outlet.arc) && fabs(c->outlet.level-out->level)<.02)
                 water_blend=fmax(water_blend,1-qlcg_smooth01d(fabs(c->outlet.arc-arc)/fmax(1,c->outlet.blend)));
-            if (water_blend<=0) continue;
+            if (water_blend<=0) goto release_curve;
             level=out->level;
         }
         double vx=b->x-a->x,vz=b->z-a->z,span=hypot(vx,vz);
@@ -292,7 +296,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         } else {
             if(!qlcg_river_bank_section_span(w->opt.seed,i,qlcg_river_curve_profile_arc(c,arc),side*distance,radius,depth,level,ground,curvature,bank_span,&bed,&wet)) {
                 if(headreach&&ground>natural) { bed=ground;wet=0; }
-                else continue;
+                else goto release_curve;
             }
         }
         if(!lake && !sea && !legacy) {
@@ -304,12 +308,12 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         }
         if((legacy||headreach||fixed)&&distance<best) height=qlcg_mixd(natural,bed,water_blend);
         else height=fmin(height,qlcg_mixd(natural,bed,water_blend));
-        if (lake || sea) continue;
+        if (lake || sea) goto release_curve;
         if(!wet && (!out->has_bank_level || level-bed>out->bank_level-height)) {
             out->bank_level=(float)fmin(level,bed);
             out->has_bank_level=1;
         }
-        if (!wet || distance>=best) continue;
+        if (!wet || distance>=best) goto release_curve;
         best=distance;
         winner=i;
         out->level=(float)(out->kind==WATER_KIND_SEA?fmax(out->level,level):level);
@@ -325,8 +329,11 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         out->bank_distance=(float)fmax(0.0,radius-distance);
         out->lateral=(float)qlcg_clampd(distance/fmax(1e-6,radius),0.0,1.0);
         out->discharge=(float)w->flow[i];
+        if(w->opt.cave_generation>=QLCG_CAVES_LANDFORMS)out->station=(RiverStation){i,QLCG_RIVER_STATION_MACRO,(float)arc};
         out->channel_depth=w->river_level && isfinite(w->river_level[i])?(float)depth:0;
         out->grade=(float)fmax(fall_grade,fmax(0,(qlcg_river_curve_level(c,arc-24)-qlcg_river_curve_level(c,arc+24))/48));
+    release_curve:
+        c->pin_count--;
     }
     if (weight>0 && isfinite(second)) {
         double band=fmin(42,fmax(6,.16*bank.radius));
@@ -344,6 +351,8 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
                 out->east=(float)join->plan.east;
                 out->north=(float)-join->plan.south;
                 out->discharge=(float)w->flow[bank.cell];
+                if(w->opt.cave_generation>=QLCG_CAVES_LANDFORMS)
+                    out->station=(RiverStation){bank.cell,QLCG_RIVER_STATION_MACRO,(float)bank.arc};
                 out->width=(float)(bank.radius*2);
                 out->lateral=1;
             }

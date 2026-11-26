@@ -2,7 +2,7 @@
 #include "app/app_state.h"
 #include "app/app_doll_control.h"
 #include "hud_layout.h"
-#include "ui/ui_sprite.h"
+#include "terrain_tunnel.h"
 #include "ui/ui_scroll.h"
 #include <stdio.h>
 
@@ -97,7 +97,6 @@ void game_esc_menu(UiContext *ui) {
 
     float z  = ui->met.size;
     float sc = ui->met.scale;
-    float sx = ui->safe_x_px;
     float sy = ui->safe_y_px;
 
     /* 无全屏遮罩：抽屉自带玻璃底，画面保持可见 */
@@ -109,24 +108,20 @@ void game_esc_menu(UiContext *ui) {
     if (ui->reduce_motion) anim = 1.0f;
     else                   anim = qlcg_minf(1.0f, anim + ui->dt * 3.6f);
     float ease = 1.0f - (1.0f - anim) * (1.0f - anim) * (1.0f - anim);
-    float dx = (float)ui->win_w - sx - dw + dw * (1.0f - ease);
+    float dx = (float)ui->win_w - ui->safe_edges[2] - dw + dw * (1.0f - ease);
 
-    /* 抽屉：玻璃底 + 左缘亮线 + 投影 12% */
-    ui_shadow_soft(ui, dx, dy, dw, dh, 28.0f * z, 0.0f,
-                   with_alpha(tk_of(ui, QL_SHADOW_LG), 0.12f));
+    /* 抽屉玻璃底和实线外框 */
     ui_draw_rect_glass(ui, dx, dy, dw, dh, tk_of(ui, QL_AERO_TINT));
     ui_draw_rect_grad(ui, dx, dy, dw, dh * 0.64f, ui_rgba(255, 255, 255, 158),
                       ui_rgba(255, 255, 255, 10));
     ui_draw_rect_grad(ui, dx, dy + dh * 0.64f, dw, dh * 0.36f, ui_rgba(255, 255, 255, 10),
                       ui_rgba(255, 255, 255, 51));
-    ui_draw_rect(ui, dx, dy, 1.0f, dh, tk_of(ui, QL_AERO_LINE));
-    ui_draw_rect(ui, dx, dy, dw, 1.0f, tk_of(ui, QL_AERO_LINE));
+    ui_draw_border(ui, dx, dy, dw, dh, 1.0f, tk_of(ui, QL_LINE));
 
     float pad = 24.0f * z;
     float ix  = dx + pad;
     float iw  = dw - pad * 2.0f;
-    /* 内容起点：顶栏下 + 26px（对齐 base） */
-    float content_top = game_character_chat_top(ui) + 12.0f * z;
+    float content_top = sy + game_top_bar_height(ui) + 26.0f * z;
     float view_h = dh - (content_top - dy) - 24.0f * z;
     if (view_h < 120.0f) view_h = 120.0f;
     float sc_off = ui_scroll_begin(ui, 0x5A7A01u, dx, content_top, dw, view_h);
@@ -144,14 +139,9 @@ void game_esc_menu(UiContext *ui) {
     float btn_h  = btn_px * 1.62f + 20.0f * z + 2.0f * z;
     float gap    = 8.0f * z;
 
-    if (g_app.world) {
+    if (app_doll_controlled(NULL)) {
         bool open_bag = ui_btn(ui, ix, y, iw, btn_h, tr("controls.openInventory"),
                                BTN_GHOST, false, btn_px, false);
-        const SpriteDef *bag = ui_sprite_by_name("btn-inventory");
-        float icon = qlcg_minf(30*z, btn_h*.65f);
-        if (bag)
-            ui_sprite_icon4(ui, bag, ix+10*z, y+(btn_h-icon)*.5f, icon,
-                            tk_of(ui,QL_SURFACE), tk_of(ui,QL_PRIMARY_UI), tk_of(ui,QL_ACCENT_UI));
         y += btn_h + gap;
         if (open_bag) {
             ui_pointer_consume(ui);
@@ -163,6 +153,12 @@ void game_esc_menu(UiContext *ui) {
         }
     }
     if (app_doll_controlled(NULL)) {
+        if (ui_btn(ui,ix,y,iw,btn_h,tr("doll.hostStatus"),BTN_GHOST,false,btn_px,false)) {
+            game_doll_panel_self();ui_pointer_consume(ui);
+        }
+        y+=btn_h+gap;
+    }
+    if (app_doll_controlled(NULL) && g_app.world->opt.play_mode==PLAY_MODE_LEISURE) {
         if (ui_btn(ui,ix,y,iw,btn_h,tr("doll.release"),BTN_GHOST,false,btn_px,false)) {
             if (app_doll_release()) g_app.esc_paused=false;
             else app_push_toast_k(UI_TOAST_WARNING,NULL,tr("doll.unavailable"));
@@ -200,7 +196,8 @@ void game_esc_menu(UiContext *ui) {
     y += btn_h + gap;
 
     if (ui_btn(ui, ix, y, iw, btn_h, tr("game.pause.settings"), BTN_GHOST, false, btn_px, false)) {
-        /* 不切页：设置以抽屉叠在场景上，游戏画面保持可见 */
+        app_text_focus_clear();
+        ui_pointer_consume(ui);
         g_app.settings_in_drawer    = true;
         g_app.settings_back_to_game = true;
         g_app.set_tab               = SET_TAB_PROFILE;
@@ -209,6 +206,12 @@ void game_esc_menu(UiContext *ui) {
 
     /* 「回到舆图」只在 3D 视图出现（对齐 base） */
     if (g_app.view_mode == VIEW_MODE_TERRAIN) {
+        if (g_app.world && g_app.world->opt.play_mode==PLAY_MODE_LEISURE) {
+            if (ui_btn(ui,ix,y,iw,btn_h,tr("tunnel.title"),BTN_GHOST,false,btn_px,false)) {
+                game_tunnel_begin();ui_pointer_consume(ui);
+            }
+            y+=btn_h+gap;
+        }
         if (ui_btn(ui, ix, y, iw, btn_h, tr("game.pause.map"), BTN_GHOST, false, btn_px, false)) {
             app_toggle_world_view();
             g_app.esc_paused = false;

@@ -21,6 +21,7 @@ typedef struct {
     int branches;
 } ShuShape;
 
+double qlcg_pa_shu_trunk_depth(double radius);
 ShuSeason qlcg_pa_shu_season(const PdDef *def, int season, double winter_leaf, int cold, int heat);
 void qlcg_pa_shu_broadleaf(LpBuilder *b, const PdDef *def, int season, int form,
                            const ShuProfile *profile, const ShuShape *shape, PaFruitBuilder draw_fruit);

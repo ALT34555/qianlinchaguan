@@ -28,6 +28,7 @@ void qlcg_visual_begin(TerrainRenderer *tr, const RegionData *reg,
     const GameSettings *s, const SkyClimate *sky, const WeatherProfile *weather,
     const float *camera, const float *vp, float fog_near, float fog_far,
     float clip_far, float time, bool underwater, TerrainVisualFrame *frame);
+GLuint qlcg_visual_target(const TerrainRenderer *tr,const TerrainVisualFrame *frame,GLint viewport[4]);
 void qlcg_visual_resume(TerrainRenderer *tr, const TerrainVisualFrame *frame);
 GLuint qlcg_visual_program(const TerrainRenderer *tr, GLuint native, TerrainVisualPass pass);
 void qlcg_visual_program_init(GLuint program);

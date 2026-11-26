@@ -85,6 +85,8 @@ void qlcg_source_surface_network(const MacroWorld *w,const SourceRiverNetwork *n
         radius=qlcg_source_receiver_width(n,1,e->source,arc,radius);
         double water=qlcg_source_profile_value(&e->profile,arc,&grade,&fall);
         if(!isfinite(water)) continue;
+        if(distance<=radius+3 && (fall || grade>.20 || a->fall>0))
+            out->near_source_drop=true;
         double depth=mix(a->depth,b->depth,t);
         double mouth_distance=hypot(p.x-e->join_x,p.z-e->join_z);
         JunctionRelief relief={0};
@@ -143,6 +145,7 @@ void qlcg_source_surface_network(const MacroWorld *w,const SourceRiverNetwork *n
             channel_source=e->source;
             best=distance/fmax(.1,radius);
             source_water(out,height,water,radius*2,n->sources[e->source].discharge,fall?WATER_KIND_FALL:WATER_KIND_RIVER);
+            out->station=(RiverStation){n->cell,e->source+1,(float)arc};
             out->grade=(float)grade; out->channel_depth=(float)depth;
             if(qlcg_river_archive_terrain(w)>=10&&fall&&grade>.7)out->waterfall_rock=1;
             SurfacePoint da=point_direction(w,e,near),db=point_direction(w,e,near+1);

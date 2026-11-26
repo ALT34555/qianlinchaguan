@@ -95,7 +95,7 @@ static WatchPoint next_waypoint(const QlcgDollWatchContext *c,WatchPoint start,W
             if(direct)*direct=steps==0;
         } else if(direct) *direct=false;
     }
-    return direct && !isfinite(best)?corner_detour(c,start,goal):next;
+    return !isfinite(best)?corner_detour(c,start,goal):next;
 }
 
 bool qlcg_doll_detour(const QlcgDollWatchContext *c,float x,float z,float goal_x,float goal_z,

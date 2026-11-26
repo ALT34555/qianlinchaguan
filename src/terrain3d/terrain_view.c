@@ -6,6 +6,7 @@
 #include "terrain_tools.h"
 #include "terrain_farms.h"
 #include "terrain_visual.h"
+#include "terrain_outline.h"
 #include "water_reflection.h"
 #include "terrain_types.h"
 #include "terrain_visibility.h"
@@ -19,6 +20,8 @@
 #include <math.h>
 
 #include "terrain_shaders.h"
+#include "terrain_waterfall_shaders.h"
+#include "terrain_water_mist_shaders.h"
 #include "../systems/world/model/plant_material.h"
 #include "../systems/world/model/rock_material.h"
 #include "../systems/world/model/cliff_rock.h"
@@ -62,22 +65,6 @@ static void setup_instanced_vao(GLuint *vao, GLuint *vbo, GLuint *ebo, GLuint *i
     glVertexAttribDivisor(5, 1);
 }
 
-void qlcg_batch_vao(const PlantBatch *b,GLuint vao,GLuint instance) {
-    const GLint sizes[5]={3,3,3,1,1};
-    const size_t offsets[5]={0,3*sizeof(float),6*sizeof(float),9*sizeof(float),10*sizeof(float)};
-    glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,b->vbo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b->ebo);
-    for(int i=0;i<5;i++) {
-        glEnableVertexAttribArray(i);glVertexAttribDivisor(i,0);
-        glVertexAttribPointer(i,sizes[i],GL_FLOAT,GL_FALSE,sizeof(PlantVertex),(void*)offsets[i]);
-    }
-    const size_t inst_offsets[4]={0,offsetof(PlantInstGPU,rot),offsetof(PlantInstGPU,scale),offsetof(PlantInstGPU,level)};
-    glBindBuffer(GL_ARRAY_BUFFER,instance);
-    for(int i=0;i<4;i++) {
-        glEnableVertexAttribArray(5+i);glVertexAttribDivisor(5+i,1);
-        glVertexAttribPointer(5+i,i?1:3,GL_FLOAT,GL_FALSE,sizeof(PlantInstGPU),(void*)inst_offsets[i]);
-    }
-}
 void qlcg_far_vao(GLuint vao,GLuint mesh,GLuint indices,GLuint instance) {
     glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,mesh);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices);
@@ -168,184 +155,9 @@ static void setup_flag_vao(TerrainRenderer *tr, const FlagMesh *mesh) {
 }
 
 
-/* 构建或复用某物种的网格批次 */
-bool qlcg_plant_batch_setup(PlantBatch *b, int species, int form, int season) {
-    if (b->vao && b->species == species && b->form == form && b->season == season) return true;
-    const LpGeometry *g = qlcg_plant_geometry(species, form, season);
-    if (!g || g->vertex_count <= 0 || g->index_count <= 0) return false;
-
-    int vcnt = g->vertex_count;
-    PlantVertex *verts = (PlantVertex *)malloc((size_t)vcnt * sizeof(PlantVertex));
-    if (!verts) return false;
-
-    if (b->vao) {
-        qlcg_gl_delete_vertex_arrays(1, &b->vao);
-        qlcg_gl_delete_buffers(1, &b->vbo);
-        qlcg_gl_delete_buffers(1, &b->ebo);
-        qlcg_gl_delete_buffers(1, &b->inst_vbo);
-        qlcg_batch_cpu_free(b);
-        memset(b, 0, sizeof(*b));
-    }
-
-    b->height=(float)g->height;b->radius=(float)g->radius;b->low_y=1e30f;b->high_y=-1e30f;
-    for(int i=0;i<vcnt;i++)b->radius=fmaxf(b->radius,hypotf(g->positions[i*3],g->positions[i*3+2]));
-    for(int i=0;i<vcnt;i++){b->low_y=fminf(b->low_y,g->positions[i*3+1]);b->high_y=fmaxf(b->high_y,g->positions[i*3+1]);}
-    b->wind_pad=(float)g->height*.247f;
-    float maxh = (float)g->height;
-    if (maxh < 0.01f) maxh = 0.01f;
-    for (int i = 0; i < vcnt; i++) {
-        verts[i].px = g->positions[i * 3 + 0];
-        verts[i].py = g->positions[i * 3 + 1];
-        verts[i].pz = g->positions[i * 3 + 2];
-        verts[i].nx = g->normals[i * 3 + 0];
-        verts[i].ny = g->normals[i * 3 + 1];
-        verts[i].nz = g->normals[i * 3 + 2];
-        verts[i].cr = (float)g->colors[i * 3 + 0] / 255.0f;
-        verts[i].cg = (float)g->colors[i * 3 + 1] / 255.0f;
-        verts[i].cb = (float)g->colors[i * 3 + 2] / 255.0f;
-        verts[i].part = (float)g->wind_parts[i];
-        verts[i].h = qlcg_clampf(g->positions[i * 3 + 1] / maxh, 0.0f, 1.0f);
-    }
-
-    int cap = 2048;
-    glGenVertexArrays(1, &b->vao);
-    glGenBuffers(1, &b->vbo);
-    glGenBuffers(1, &b->ebo);
-    glGenBuffers(1, &b->inst_vbo);
-    glBindVertexArray(b->vao);
-    glBindBuffer(GL_ARRAY_BUFFER, b->vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vcnt * (int)sizeof(PlantVertex)), verts, GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, b->ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(g->index_count * (int)sizeof(uint32_t)), g->indices, GL_STATIC_DRAW);
-    free(verts);
-
-    qlcg_batch_vao(b,b->vao,b->inst_vbo);
-    glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)((size_t)cap*sizeof(PlantInstGPU)),NULL,GL_DYNAMIC_DRAW);
-    glBindVertexArray(0);
-
-    b->species = species;
-    b->form = form;
-    b->season = season;
-    b->category = qlcg_plant_species_category(species);
-    b->idx_count = g->index_count;
-    b->inst_cap = cap;
-    b->inst_count = 0;
-    return true;
-}
-
-/* 实例缓冲按需扩容 */
-void qlcg_plant_batch_instances(PlantBatch *b, const PlantInstGPU *inst, int count) {
-    if (!b->vao) return;
-    if(count<=0){b->inst_count=0;return;}
-    if(b->all_instances&&b->cached_count==count&&!memcmp(b->all_instances,inst,(size_t)count*sizeof(*inst))){b->inst_count=count;return;}
-    if(count>b->cpu_capacity) {
-        int capacity=count+count/2+32;
-        void *all=malloc((size_t)capacity*sizeof(*inst)),*visible=malloc((size_t)capacity*sizeof(*inst));
-        if(!all||!visible){free(all);free(visible);return;}
-        qlcg_batch_cpu_free(b);b->all_instances=all;b->visible_instances=visible;b->cpu_capacity=capacity;
-    }
-    memcpy(b->all_instances,inst,(size_t)count*sizeof(*inst));b->inst_count=count;b->cached_count=count;b->content_version++;
-}
-
-
-/* 构建或复用某岩石的网格批次 */
-bool qlcg_rock_batch_setup(PlantBatch *b, int index, int form, int season, int chunk) {
-    if (b->vao && b->species == index && b->form == form && b->season == season) return true;
-    const RockGeometry *g = qlcg_rock_geometry(index, form, season, chunk);
-    if (!g || g->vertex_count <= 0 || g->index_count <= 0) return false;
-
-    int vcnt = g->vertex_count;
-    PlantVertex *verts = malloc((size_t)vcnt * sizeof(*verts));
-    if (!verts) return false;
-    if (b->vao) {
-        qlcg_gl_delete_vertex_arrays(1, &b->vao);
-        qlcg_gl_delete_buffers(1, &b->vbo);
-        qlcg_gl_delete_buffers(1, &b->ebo);
-        qlcg_gl_delete_buffers(1, &b->inst_vbo);
-        qlcg_batch_cpu_free(b);
-        memset(b, 0, sizeof(*b));
-    }
-
-    for (int i = 0; i < vcnt; i++) {
-        verts[i].px = g->positions[i * 3 + 0];
-        verts[i].py = g->positions[i * 3 + 1];
-        verts[i].pz = g->positions[i * 3 + 2];
-        verts[i].nx = g->normals[i * 3 + 0];
-        verts[i].ny = g->normals[i * 3 + 1];
-        verts[i].nz = g->normals[i * 3 + 2];
-        verts[i].cr = (float)g->colors[i * 3 + 0] / 255.0f;
-        verts[i].cg = (float)g->colors[i * 3 + 1] / 255.0f;
-        verts[i].cb = (float)g->colors[i * 3 + 2] / 255.0f;
-        verts[i].part = 0.0f;   /* 岩石不随风摆动 */
-        verts[i].h = 0.0f;
-    }
-
-    int cap = 1024;
-    glGenVertexArrays(1, &b->vao);
-    glGenBuffers(1, &b->vbo);
-    glGenBuffers(1, &b->ebo);
-    glGenBuffers(1, &b->inst_vbo);
-    glBindVertexArray(b->vao);
-    glBindBuffer(GL_ARRAY_BUFFER, b->vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vcnt * (int)sizeof(PlantVertex)), verts, GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, b->ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(g->index_count * (int)sizeof(uint32_t)), g->indices, GL_STATIC_DRAW);
-    free(verts);
-
-    qlcg_batch_vao(b,b->vao,b->inst_vbo);
-    glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)((size_t)cap*sizeof(PlantInstGPU)),NULL,GL_DYNAMIC_DRAW);
-    glBindVertexArray(0);
-
-    b->height=(float)g->height;b->radius=(float)g->radius;b->low_y=1e30f;b->high_y=-1e30f;
-    for(int i=0;i<vcnt;i++)b->radius=fmaxf(b->radius,hypotf(g->positions[i*3],g->positions[i*3+2]));
-    for(int i=0;i<vcnt;i++){b->low_y=fminf(b->low_y,g->positions[i*3+1]);b->high_y=fmaxf(b->high_y,g->positions[i*3+1]);}
-    b->wind_pad=0;
-    b->species = index;
-    b->form = form;
-    b->season = season;
-    b->idx_count = g->index_count;
-    b->inst_cap = cap;
-    b->inst_count = 0;
-    return true;
-}
-
-/* 释放全部岩石批次 */
-void qlcg_rock_batches_clear(TerrainRenderer *tr) {
-    for (int i = 0; i < tr->rock_batch_count; i++) {
-        PlantBatch *b = &tr->rocks[i];
-        if (b->vao) {
-            qlcg_gl_delete_vertex_arrays(1, &b->vao);
-            qlcg_gl_delete_buffers(1, &b->vbo);
-            qlcg_gl_delete_buffers(1, &b->ebo);
-            qlcg_gl_delete_buffers(1, &b->inst_vbo);
-        }
-        qlcg_batch_cpu_free(b);
-        memset(b, 0, sizeof(*b));
-    }
-    tr->rock_batch_count = 0;
-    tr->rock_inst_total = 0;
-}
-
 /* 设置植被季节 */
 void qlcg_terrain_set_season(TerrainRenderer *tr, int season_idx) {
     tr->plant_season = (season_idx >= 0 && season_idx < 4) ? season_idx : 1;
-}
-
-/* 释放全部批次 */
-void qlcg_plant_batches_clear(TerrainRenderer *tr) {
-    for (int i = 0; i < tr->plant_batch_count; i++) {
-        PlantBatch *b = &tr->plants[i];
-        if (b->vao) {
-            qlcg_gl_delete_vertex_arrays(1, &b->vao);
-            qlcg_gl_delete_buffers(1, &b->vbo);
-            qlcg_gl_delete_buffers(1, &b->ebo);
-            qlcg_gl_delete_buffers(1, &b->inst_vbo);
-        }
-        qlcg_batch_cpu_free(b);
-        memset(b, 0, sizeof(*b));
-    }
-    tr->plant_batch_count = 0;
-    tr->plant_inst_total = 0;
 }
 
 /* 初始化 3D 山川渲染器 */
@@ -369,6 +181,8 @@ static int lod_triangle(uint32_t *indices,uint32_t a,uint32_t b,uint32_t c,
 bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
     tr->sky_prog     = qlcg_gl_compile_program(SKY_VS_SRC, SKY_FS_SRC);
     tr->terrain_prog = qlcg_gl_compile_program(TERR_VS_SRC, TERR_FS_SRC);
+    tr->waterfall_prog=qlcg_gl_compile_program(WATERFALL_VS,WATERFALL_FS);
+    tr->water_mist_prog=qlcg_gl_compile_program(WATER_MIST_VS,WATER_MIST_FS);
     tr->water_prog   = qlcg_gl_compile_program(WATER_VS_SRC, WATER_FS_SRC);
     tr->prop_prog    = qlcg_gl_compile_program(PROP_VS_SRC, PROP_FS_SRC);
     tr->flag_prog    = qlcg_gl_compile_program(FLAG_VS_SRC, PROP_FS_SRC);
@@ -377,8 +191,8 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
     tr->spring_prog  = qlcg_gl_compile_program(SPRING_VS_SRC, SPRING_FS_SRC);
     tr->far_prog     = qlcg_gl_compile_program(FAR_VS_SRC, FAR_FS_SRC);
     const GLuint programs[]={tr->sky_prog,tr->terrain_prog,tr->water_prog,tr->prop_prog,
-        tr->flag_prog,tr->plant_prog,tr->weather_prog,tr->spring_prog,tr->far_prog};
-    for(int i=0;i<9;i++)qlcg_visual_program_init(programs[i]);
+        tr->flag_prog,tr->plant_prog,tr->weather_prog,tr->spring_prog,tr->far_prog,tr->waterfall_prog};
+    for(size_t i=0;i<sizeof(programs)/sizeof(*programs);i++)qlcg_visual_program_init(programs[i]);
     {
         static const float cross_v[8 * 4] = {
             -0.5f, 0.0f, 1.0f, 0.0f,   0.5f, 0.0f, 1.0f, 0.0f,
@@ -505,7 +319,7 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
     free(wseeds);
 
     tr->props_weather_stamp=0;
-    return tr->sky_prog && tr->terrain_prog && tr->water_prog && tr->prop_prog &&
+    return tr->waterfall_prog && tr->water_mist_prog && tr->sky_prog && tr->terrain_prog && tr->water_prog && tr->prop_prog &&
         tr->flag_prog && tr->plant_prog && tr->weather_prog && tr->spring_prog && tr->far_prog;
 }
 
@@ -527,9 +341,12 @@ bool qlcg_terrain_init(TerrainRenderer *tr) {
 
 /* 回收山川场景缓存 */
 void qlcg_terrain_release_scene(TerrainRenderer *tr) {
+    if(tr->eng_tool==ENG_TOOL_TUNNEL)tr->eng_tool=ENG_TOOL_NONE;
+    tr->tunnel_count=0;
     memset(tr->tool_swing_ms, 0, sizeof(tr->tool_swing_ms));
     qlcg_terrain_grass_free(tr);
     qlcg_visual_reset(tr);
+    qlcg_terrain_outline_free(tr);
     tr->weather_visual.ready = false;
     qlcg_astra_release(&tr->astronomy);
     qlcg_terrain_clear_chunks(tr);
@@ -550,12 +367,15 @@ void qlcg_terrain_release_scene(TerrainRenderer *tr) {
 }
 
 void qlcg_terrain_shutdown(TerrainRenderer *tr) {
+    if (tr->rain_roof.texture) glDeleteTextures(1,&tr->rain_roof.texture);
+    tr->rain_roof.texture=0; tr->rain_roof.valid=false;
     qlcg_terrain_tools_free(tr);
     qlcg_terrain_grass_free(tr);
     qlcg_terrain_settlement_free(tr);
     qlcg_terrain_dolls_free(tr);
     qlcg_terrain_farms_free(tr);
     qlcg_visual_free(tr);
+    qlcg_terrain_outline_free(tr);
     qlcg_astra_release(&tr->astronomy);
     qlcg_ice_visual_shutdown(tr);
     qlcg_terrain_clear_chunks(tr);
@@ -582,6 +402,8 @@ void qlcg_terrain_shutdown(TerrainRenderer *tr) {
     qlcg_gl_delete_program(tr->sky_prog);
     qlcg_gl_delete_program(tr->terrain_prog);
     qlcg_gl_delete_program(tr->water_prog);
+    qlcg_gl_delete_program(tr->waterfall_prog);
+    qlcg_gl_delete_program(tr->water_mist_prog);
     qlcg_gl_delete_program(tr->prop_prog);
     qlcg_gl_delete_program(tr->flag_prog);
     qlcg_gl_delete_program(tr->weather_prog);
@@ -589,12 +411,26 @@ void qlcg_terrain_shutdown(TerrainRenderer *tr) {
     qlcg_reflection_free(tr);
     for (int i = 0; i < QLCG_GROUND_BAND_N; i++)
         if (tr->ground_tex[i]) { qlcg_gl_delete_textures(1, &tr->ground_tex[i]); tr->ground_tex[i] = 0; }
+    if (tr->cave_soil_tex) { qlcg_gl_delete_textures(1,&tr->cave_soil_tex); tr->cave_soil_tex=0; }
     free(tr->far_fade);
     tr->far_fade = NULL;
     tr->far_fade_cap = 0;
 }
 
-/* 地面材质纹理：五气候带可平铺贴图，启动生成 */
+static void upload_ground_tile(GLuint *texture,int px,const uint8_t *rgb) {
+    glGenTextures(1,texture);
+    glBindTexture(GL_TEXTURE_2D,*texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,px,px,0,GL_RGB,GL_UNSIGNED_BYTE,rgb);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    if(qlcg_gl_caps.max_anisotropy>1)
+        glTexParameterf(GL_TEXTURE_2D,0x84FE,fminf(8,qlcg_gl_caps.max_anisotropy));
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+/* 地面与洞土共用一次上传缓冲 */
 void qlcg_ground_tex_init(TerrainRenderer *tr) {
     size_t n = (size_t)QLCG_GROUND_TEX_PX * QLCG_GROUND_TEX_PX * 3;
     unsigned char *buf = (unsigned char *)malloc(n);
@@ -602,19 +438,10 @@ void qlcg_ground_tex_init(TerrainRenderer *tr) {
     uint32_t seed = 0x51ab3c7du;
     for (int b = 0; b < QLCG_GROUND_BAND_N; b++) {
         qlcg_ground_tex_build(buf, QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_SPAN, b, seed);
-        glGenTextures(1, &tr->ground_tex[b]);
-        glBindTexture(GL_TEXTURE_2D, tr->ground_tex[b]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_PX,
-                     0, GL_RGB, GL_UNSIGNED_BYTE, buf);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        /* 地面以掠射角观察，各向异性过滤决定远景清晰度 */
-        if(qlcg_gl_caps.max_anisotropy>1)
-            glTexParameterf(GL_TEXTURE_2D,0x84FE,fminf(8,qlcg_gl_caps.max_anisotropy));
-        glGenerateMipmap(GL_TEXTURE_2D);
+        upload_ground_tile(&tr->ground_tex[b],QLCG_GROUND_TEX_PX,buf);
     }
+    qlcg_cave_soil_build(buf,QLCG_CAVE_SOIL_PX,0x73696c74u);
+    upload_ground_tile(&tr->cave_soil_tex,QLCG_CAVE_SOIL_PX,buf);
     free(buf);
 }
 

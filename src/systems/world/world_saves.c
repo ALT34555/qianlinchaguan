@@ -130,39 +130,7 @@ static bool read_save_header_at(FILE *file, long base, SaveSlotInfo *slot) {
     char tag[4];
     if (fread(tag,1,4,file)!=4 || fseek(file,base,SEEK_SET)) return false;
     if (!memcmp(tag,"QSV3",4)) return qlcg_portable_header_read(file,slot,qlcg_file_size(file));
-#ifndef _WIN32
     return false;
-#else
-    SaveSlotInfo cur={0};
-    SaveSlotInfoV12 raw={0};
-    bool current=fread(&raw,sizeof(raw),1,file)==1 && raw.valid && raw.save_version==12u;
-    if(!current) {
-        SaveSlotInfoV11 old;
-        if(fseek(file,base,SEEK_SET)!=0 || fread(&old,sizeof(old),1,file)!=1 || !old.valid || old.save_version!=11u) return false;
-        memset(&cur,0,sizeof(cur));
-        memcpy(&cur,&old,offsetof(SaveSlotInfo,opt));
-        memcpy(&cur.opt,&old.opt,sizeof(old.opt));
-        memcpy(cur.atlas_display.layers,old.atlas_display.layers,sizeof(old.atlas_display.layers));
-        cur.atlas_display.contour_density=old.atlas_display.contour_density;
-        memcpy(&cur.mystery_time_speed,&old.mystery_time_speed,sizeof(old)-offsetof(SaveSlotInfoV11,mystery_time_speed));
-        cur.save_version=QLCG_SAVE_VERSION;
-        cur.disk_version=11u;
-    } else {
-        memcpy(&cur,&raw,offsetof(SaveSlotInfo,atlas_display));
-        memcpy(cur.atlas_display.layers,raw.atlas_display.layers,sizeof(raw.atlas_display.layers));
-        cur.atlas_display.contour_density=raw.atlas_display.contour_density;
-        memcpy(&cur.mystery_time_speed,&raw.mystery_time_speed,sizeof(raw)-offsetof(SaveSlotInfoV12,mystery_time_speed));
-        cur.disk_version=12u;
-    }
-    cur.atlas_display.layers[LAYER_VEGETATION]=(AtlasLayerSetting){LAYER_VEGETATION,true,1};
-    qlcg_normalize_atlas_display(&cur.atlas_display);
-    if((cur.opt.astronomy_enabled && cur.opt.astronomy_version!=1u) ||
-       cur.opt.map_mode<WORLD_MAP_PLANET || cur.opt.map_mode>WORLD_MAP_INFINITE ||
-       cur.delta_count<0 || cur.delta_count>MAX_MACRO_DELTAS) return false;
-    cur.save_version=QLCG_SAVE_VERSION;
-    *slot = cur;
-    return true;
-#endif
 }
 
 static bool write_save_header(FILE *file, const SaveSlotInfo *slot) {
@@ -237,15 +205,19 @@ static bool read_plane(FILE *fp,MacroWorld *owner,long limit) {
     long ice=ftell(fp),ice_end=qlcg_ice_tail_end_lim(fp,end);
     if(fseek(fp,ice,SEEK_SET)!=0 || !qlcg_ice_tail_valid_lim(fp,end) ||
        fseek(fp,ice_end>=0?ice_end:ice,SEEK_SET)!=0 || !qlcg_astra_events_read(fp,NULL,end)) return false;
-    MacroWorld archive={0}; archive.opt=opt; qlcg_sync_creator_dimensions(&archive.opt); archive.columns=archive.opt.columns;
-    if(!qlcg_river_archive_read(fp,owner?&archive:NULL,end)) return false;
-    if(!owner) return qlcg_precip_tail_valid_lim(fp,end) && ftell(fp)==end;
+    if (!owner) return qlcg_river_archive_read(fp,NULL,end) && qlcg_precip_tail_valid_lim(fp,end) && ftell(fp)==end;
+    MacroWorld *archive=calloc(1,sizeof(*archive));
+    if (!archive) return false;
+    archive->opt=opt;qlcg_sync_creator_dimensions(&archive->opt);archive->columns=archive->opt.columns;
+    if (!qlcg_river_archive_read(fp,archive,end)) {qlcg_river_archive_free(archive);free(archive);return false;}
+    WorldCreatorOptions saved=archive->opt;
     opt.play_mode=owner->opt.play_mode;
     ui_u8_copy(opt.world_name,sizeof(opt.world_name),owner->opt.world_name);
-    MacroWorld *v=qlcg_world_generate_with_rivers(&opt,archive.river_archive);
+    MacroWorld *v=qlcg_world_generate_with_rivers(&opt,archive->river_archive);
+    free(archive);
     if(!v) return false;
     bool ok=fseek(fp,deltas,SEEK_SET)==0 && fread(v->deltas,sizeof(*v->deltas),n,fp)==n &&
-        qlcg_factions_read_lim(fp,v,end) && read_exploration(fp,&archive.opt,v,end) &&
+        qlcg_factions_read_lim(fp,v,end) && read_exploration(fp,&saved,v,end) &&
         qlcg_ice_read_optional_lim(fp,v,end) && qlcg_astra_events_read(fp,v,end) &&
         qlcg_river_archive_read(fp,NULL,end) && qlcg_precip_read_optional_lim(fp,v,end) && ftell(fp)==end;
     v->river_archive_preloaded=false; v->delta_count=(int)n; v->delta_version++;
@@ -513,8 +485,8 @@ int qlcg_saves_scan(SaveFileInfo *out_files, int max_files) {
     if (!out_files || max_files <= 0) return 0;
     QlDirectoryEntry e;
     QlDirectory *dir = qlcg_platform_dir_open("userdata/saves");
-    int count = 0;
-    while (count < max_files && qlcg_platform_dir_next(dir, &e)) {
+    int count = 0, oldest = 0;
+    while (qlcg_platform_dir_next(dir, &e)) {
         size_t len = strlen(e.name);
         if (e.directory || len <= 4 || qlcg_stricmp(e.name + len - 4, ".sav")) continue;
         char path[2048];
@@ -530,7 +502,14 @@ int qlcg_saves_scan(SaveFileInfo *out_files, int max_files) {
             size_t n = strlen(base);
             if (n > 4 && qlcg_stricmp(base + n - 4, ".sav") == 0) base[n - 4] = '\0';
             ui_u8_copy(info.id, sizeof(info.id), base);
-            out_files[count++] = info;
+            if (count < max_files) {
+                if (!count || file_saved_desc(&info, &out_files[oldest]) > 0) oldest = count;
+                out_files[count++] = info;
+            } else if (file_saved_desc(&info, &out_files[oldest]) < 0) {
+                out_files[oldest] = info;
+                for (int i = 0; i < count; i++)
+                    if (file_saved_desc(&out_files[i], &out_files[oldest]) > 0) oldest = i;
+            }
         }
         fclose(fp);
     }
@@ -571,25 +550,11 @@ static int pick_manual_slot(const SaveFileInfo *file) {
     return best;
 }
 
-/* 只写槽体尾段，头由调用方写 */
-static bool write_slot_body(FILE *fp, const MacroWorld *w, const SaveSlotInfo *slot) {
-    (void)slot;
-    return qlcg_portable_body_write(fp,w);
-}
-
-/* 原样搬运槽块 */
-static bool copy_bytes(FILE *in, long offset, long size, FILE *out) {
-    if (!in || !out || offset < 0 || size <= 0) return false;
-    if (fseek(in, offset, SEEK_SET) != 0) return false;
-    char buf[65536];
-    long left = size;
-    while (left > 0) {
-        size_t chunk = (size_t)left > sizeof(buf) ? sizeof(buf) : (size_t)left;
-        if (fread(buf, 1, chunk, in) != chunk) return false;
-        if (fwrite(buf, 1, chunk, out) != chunk) return false;
-        left -= (long)chunk;
-    }
-    return true;
+static bool copy_slot(FILE *in,const SaveSlotMeta *meta,FILE *out,QlcgSaveShares *shares) {
+    SaveSlotInfo info;
+    if (!read_save_header_at(in,meta->offset,&info)) return false;
+    info.disk_version=QLCG_SAVE_VERSION;
+    return write_save_header(out,&info) && qlcg_portable_body_copy(in,meta->offset+meta->size,out,shares);
 }
 
 /* 写入后校验容器与目标槽尾段 */
@@ -651,23 +616,14 @@ bool qlcg_saves_migrate_file(const char *path) {
     char temporary[1024],backup[1024];
     if(snprintf(temporary,sizeof(temporary),"%s.migrate",path)>=(int)sizeof(temporary)) { fclose(in); return false; }
     FILE *out=fopen_u8(temporary,"w+b"); if(!out) { fclose(in); return false; }
-    SaveContainerHeader h; ok=container_write_start(out,&h,cat.slots);
+    SaveContainerHeader h;
+    QlcgSaveShares shares={0};
+    ok=container_write_start(out,&h,cat.slots);
     for(int i=0;ok && i<5;i++) if(cat.slots[i].present) {
         SaveSlotMeta *meta=&cat.slots[i]; SaveSlotInfo info;
         ok=read_save_header_at(in,meta->offset,&info) && save_tail_valid(in,&info,meta->offset,meta->offset+meta->size);
         long start=ftell(out);
-        if(ok && meta->disk_version==QLCG_SAVE_VERSION) ok=copy_bytes(in,meta->offset,meta->size,out);
-        else if(ok) {
-            ui_u8_copy(info.file_path,sizeof(info.file_path),path);
-            MacroWorld archive={0}; archive.opt=info.opt; qlcg_sync_creator_dimensions(&archive.opt); archive.columns=archive.opt.columns;
-            ok=qlcg_saves_read_rivers(&archive,&info,meta->offset,meta->size);
-            if(!ok) { qlcg_river_archive_free(&archive); break; }
-            MacroWorld *world=qlcg_world_generate_with_rivers(&archive.opt,archive.river_archive);
-            if(!world) { ok=false; break; }
-            ok=qlcg_saves_restore_deltas(world,&info,meta->offset,meta->size) &&
-                write_save_header(out,&info) && write_slot_body(out,world,&info);
-            qlcg_world_free(world);
-        }
+        if(ok) ok=copy_slot(in,meta,out,&shares);
         long end=ftell(out);
         if(start<0 || end<start) ok=false;
         h.offset[i]=(uint64_t)start; h.size[i]=(uint64_t)(end-start); h.present[i]=1; h.kind[i]=(uint8_t)i;
@@ -724,6 +680,7 @@ static void fill_slot_info(SaveSlotInfo *slot, const MacroWorld *w, const Calend
     slot->player_x = px; slot->player_y = py; slot->player_z = pz;
     slot->player_yaw = yaw; slot->player_pitch = pitch;
     slot->flying = flying;
+    slot->spirit_walk = w->spirit_walk;
     slot->opt = w->opt;
     slot->opt.calendar_mode = slot->calendar_mode;
     qlcg_init_atlas_display(&slot->atlas_display);
@@ -741,7 +698,7 @@ static void fill_slot_info(SaveSlotInfo *slot, const MacroWorld *w, const Calend
 }
 
 /* 保存到指定槽；file_id 空则新建文件 */
-bool qlcg_saves_write_slot_named(const MacroWorld *w, const CalendarClock *clk,
+bool qlcg_saves_write_slot_named(MacroWorld *w, const CalendarClock *clk,
                            const AtlasDisplayState *atlas_st,
                            float px, float py, float pz, float yaw, float pitch, bool flying,
                            bool menu_auto_pause,
@@ -767,9 +724,7 @@ bool qlcg_saves_write_slot_named(const MacroWorld *w, const CalendarClock *clk,
     }
     snprintf(path, sizeof(path), "userdata/saves/%s.sav", id);
 
-    if(qlcg_platform_exists(path) && !qlcg_saves_migrate_file(path)) {
-        snprintf(out_msg,msg_cap,"%s",tr("saves.err.incomplete")); return false;
-    }
+    if (clk) qlcg_terrain_edit_clock_all(w,clk->unix_ms);
     SaveSlotInfo slot;
     fill_slot_info(&slot, w, clk, atlas_st, px, py, pz, yaw, pitch, flying,
                    menu_auto_pause, id, path, name);
@@ -811,23 +766,23 @@ bool qlcg_saves_write_slot_named(const MacroWorld *w, const CalendarClock *clk,
         return false;
     }
     SaveContainerHeader h;
+    QlcgSaveShares shares={0};
     bool ok = container_write_start(fp, &h, old_cat.slots);
     for (int i = 0; ok && i < QLCG_SAVE_SLOT_COUNT; i++) {
         long off = ftell(fp);
         if (off < 0) { ok = false; break; }
         if (i == target) {
             h.offset[i] = (uint64_t)off;
-            ok = write_save_header(fp, &slot) && write_slot_body(fp, w, &slot);
-            long end = ftell(fp);
-            if (ok && end < off) ok = false;
-            if (ok) h.size[i] = (uint64_t)(end - off);
+            ok = write_save_header(fp,&slot) && qlcg_portable_body_write_shared(fp,w,&shares);
         } else if (old && old_cat.slots[i].present) {
             h.offset[i] = (uint64_t)off;
-            ok = copy_bytes(old, old_cat.slots[i].offset, old_cat.slots[i].size, fp);
-            h.size[i] = (uint64_t)old_cat.slots[i].size;
+            ok = copy_slot(old,&old_cat.slots[i],fp,&shares);
         } else {
             continue;
         }
+        long end=ftell(fp);
+        if (end<off) ok=false;
+        if (ok) h.size[i]=(uint64_t)(end-off);
         h.present[i] = 1;
         h.kind[i] = (uint8_t)i;
     }
@@ -857,7 +812,7 @@ bool qlcg_saves_write_slot_named(const MacroWorld *w, const CalendarClock *clk,
     return true;
 }
 
-bool qlcg_saves_write_slot(const MacroWorld *w, const CalendarClock *clk,
+bool qlcg_saves_write_slot(MacroWorld *w, const CalendarClock *clk,
                            const AtlasDisplayState *atlas_st,
                            float px, float py, float pz, float yaw, float pitch, bool flying,
                            bool menu_auto_pause, const char *file_id, const char *save_name,
@@ -875,7 +830,9 @@ bool qlcg_saves_restore_deltas(MacroWorld *w, const SaveSlotInfo *slot, long off
         FILE *fp=fopen_u8(slot->file_path,"rb"); if(!fp) return false;
         bool ok=offset>=0 && size>0 && offset<=QLCG_FILE_LIMIT-size && fseek(fp,offset+save_header_size(slot),SEEK_SET)==0 &&
             qlcg_portable_body_read_ver(fp,w,&slot->opt,slot->delta_count,offset+size,ver);
-        fclose(fp); return ok;
+        fclose(fp);
+        if (ok) qlcg_terrain_edit_clock_all(w,slot->unix_ms);
+        return ok;
     }
     int count = qlcg_clampi(slot->delta_count, 0, MAX_MACRO_DELTAS);
     if (slot->save_version == 2u) count = inline_delta_count(count);
@@ -929,7 +886,9 @@ bool qlcg_saves_read_rivers(MacroWorld *w,const SaveSlotInfo *slot,long offset,l
         fclose(fp); return ok;
     }
     if(ver<6u) {
-        fclose(fp); return true;
+        fclose(fp);
+        w->river_archive=qlcg_river_archive_create(0);
+        return w->river_archive!=NULL;
     }
     long at=offset+save_header_size(slot)+(long)legacy_delta_tail_bytes(slot->delta_count);
     bool ok=at>=offset&&at<=end&&fseek(fp,at,SEEK_SET)==0;
@@ -995,7 +954,7 @@ static bool rename_save(const char *file_path, int target, const char *new_name,
         if (!out) { fclose(fp); return false; }
         bool ok = write_save_header(out, &slot);
         if (ok) ok = fseek(fp, old_head, SEEK_SET) == 0;
-        if (ok) ok = copy_bytes(fp, old_head, bytes - old_head, out);
+        if (ok) ok = qlcg_file_copy_range(fp,old_head,bytes-old_head,out);
         if (ok) ok=qlcg_platform_sync(out);
     if (fclose(out) != 0) ok = false;
         fclose(fp);
@@ -1021,24 +980,28 @@ static bool rename_save(const char *file_path, int target, const char *new_name,
     if (target >= 0)
         ui_u8_copy(cat.slots[target].name, sizeof(cat.slots[target].name), new_name);
     SaveContainerHeader h;
+    SaveContainerHeader previous;
+    bool fixed=cat.container && container_read_header(fp,&previous) && previous.version==QLCG_SAVE_PACK_VERSION;
     bool ok = container_write_start(out, &h, cat.slots);
+    if (ok && fixed) ok=qlcg_file_copy_range(fp,PORTABLE_DIRECTORY_BYTES,bytes-PORTABLE_DIRECTORY_BYTES,out);
     for (int i = 0; ok && i < QLCG_SAVE_SLOT_COUNT; i++) {
         const SaveSlotMeta *meta = &cat.slots[i];
         if (!meta->present) continue;
-        long off = ftell(out);
+        long off = fixed?meta->offset:ftell(out);
         if (off < 0) { ok = false; break; }
         if (target >= 0) {
-            ok = copy_bytes(fp, meta->offset, meta->size, out);
+            if (!fixed) ok=qlcg_file_copy_range(fp,meta->offset,meta->size,out);
         } else {
             SaveSlotInfo info;
             if (!read_save_header_at(fp, meta->offset, &info)) { ok = false; break; }
             long old_head = header_size_of(slot_disk_version(&info));
             ui_u8_copy(info.world_name, sizeof(info.world_name), new_name);
             ui_u8_copy(info.opt.world_name, sizeof(info.opt.world_name), new_name);
-            ok = write_save_header(out, &info) &&
-                 copy_bytes(fp, meta->offset + old_head, meta->size - old_head, out);
+            ok = (!fixed || !fseek(out,off,SEEK_SET)) && write_save_header(out,&info);
+            if (fixed) ok=ok && ftell(out)==off+old_head;
+            else if (ok) ok=qlcg_file_copy_range(fp,meta->offset+old_head,meta->size-old_head,out);
         }
-        long end = ftell(out);
+        long end = fixed?off+meta->size:ftell(out);
         if (ok && end < off) ok = false;
         if (!ok) break;
         h.offset[i] = (uint64_t)off;
@@ -1046,6 +1009,7 @@ static bool rename_save(const char *file_path, int target, const char *new_name,
         h.present[i] = 1;
         h.kind[i] = (uint8_t)i;
     }
+    if (ok && fixed) ok=!fseek(out,bytes,SEEK_SET);
     if (ok) ok = container_finish(out,&h);
     if (ok) ok=qlcg_platform_sync(out);
     if (fclose(out) != 0) ok = false;
@@ -1086,13 +1050,6 @@ bool qlcg_saves_copy_to_leisure(const SaveFileInfo *file, int slot,
         if (out_msg) snprintf(out_msg, msg_cap, "%s", tr("saves.err.deltaRead"));
         return false;
     }
-    SaveFileInfo refreshed;
-    if(!qlcg_saves_migrate_file(file->file_path)) return false;
-    FILE *scan=fopen_u8(file->file_path,"rb"); if(!scan) return false;
-    bool catalog_ok=catalog_load(scan,file_size_of(scan),&refreshed); fclose(scan);
-    if(!catalog_ok) return false;
-    ui_u8_copy(refreshed.file_path,sizeof(refreshed.file_path),file->file_path);
-    ui_u8_copy(refreshed.id,sizeof(refreshed.id),file->id); file=&refreshed;
     FILE *in = fopen_u8(file->file_path, "rb");
     if (!in) {
         if (out_msg) snprintf(out_msg, msg_cap, "%s", tr("saves.err.deltaRead"));
@@ -1146,8 +1103,8 @@ bool qlcg_saves_copy_to_leisure(const SaveFileInfo *file, int slot,
                file->slots[slot].name);
     bool ok = container_write_start(out, &h, slots);
     long slot_off = ftell(out);
-    ok = ok && slot_off >= 0 && write_save_header(out, &copy) &&
-         copy_bytes(in, off + old_head, size - old_head, out);
+    ok = ok && slot_off >= 0 && write_save_header(out,&copy) &&
+         !fseek(in,off+old_head,SEEK_SET) && qlcg_portable_body_copy(in,off+size,out,NULL);
     long slot_end = ftell(out);
     if (ok && slot_end < slot_off) ok = false;
     if (ok) {

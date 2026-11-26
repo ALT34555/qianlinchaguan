@@ -2,5 +2,27 @@
   "schemaVersion": 1,
   "code": "ja",
   "label": "日本語",
-  "nameFallback": "en"
+  "nameFallback": "en",
+  "cultures": [
+    {
+      "name": "潮守",
+      "expansion_willingness": 65,
+      "ritual": "海神に初漁を供える",
+      "festival": {
+        "name": "潮明かり祭",
+        "month": 6,
+        "day": 12
+      }
+    },
+    {
+      "name": "千羽根",
+      "expansion_willingness": 41,
+      "ritual": "木霊に若枝を供える",
+      "festival": {
+        "name": "風待ち祭",
+        "month": 4,
+        "day": 22
+      }
+    }
+  ]
 }

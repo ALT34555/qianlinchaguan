@@ -1,6 +1,11 @@
 
+#include "systems/world/cave_water.h"
 #include "terrain_view.h"
+#include "../systems/dolls/doll_life.h"
 #include "../systems/world/world_settlement.h"
+#include "../systems/world/world_caves.h"
+#include "../systems/world/cave_sites.h"
+#include "../systems/world/surface_stream.h"
 #include "core/dev_tools.h"
 #include "terrain_types.h"
 #include "../core/math_util.h"
@@ -59,6 +64,7 @@ void qlcg_terrain_place_player_at_spawn(TerrainRenderer *tr, const RegionData *r
     tr->z  = 0.0f;
     tr->vx = tr->vy = tr->vz = 0.0f;
     tr->on_ground      = true;
+    tr->seat           = (TerrainPlayerSeat){0};
     tr->blocked_forward = false;
     tr->plant_contacts = 0;
     memset(&tr->block_feedback,0,sizeof(tr->block_feedback));
@@ -98,6 +104,115 @@ static float ground_under_no_ice(const RegionData *reg, float x, float z, float 
     return qlcg_region_height_at(reg, x, z);
 }
 
+static float player_ground_at(const RegionData *reg, float x, float z, float ref_feet,
+                              float body_h, bool ice_off, float *ceiling) {
+    float floor;
+    if (ceiling) *ceiling = INFINITY;
+    if (qlcg_cave_column(reg,x,z,ref_feet,body_h,&floor,ceiling)) return floor;
+    return ice_off ? ground_under_no_ice(reg, x, z, ref_feet)
+                   : ground_under(reg, x, z, ref_feet);
+}
+
+bool qlcg_terrain_seat_offer(const TerrainRenderer *tr,const RegionData *reg,QlcgSeatMount *seat) {
+    if (!reg || !tr->controlled_doll.id || tr->flying || tr->in_water || !tr->on_ground || tr->seat.pose) return false;
+    const TerrainToolHit *target=&tr->aim_target;
+    if (target->kind==AIM_HIT_SEAT && target->distance<=QLCG_SEAT_REACH) {
+        *seat=target->seat;
+        return true;
+    }
+    return false;
+}
+
+bool qlcg_terrain_sit(TerrainRenderer *tr,const RegionData *reg,const GameSettings *s,QlcgDollBody body) {
+    if (tr->seat.pose) {
+        int first=tr->seat.mount.kind==QLCG_SEAT_CHAIR?QLCG_SIT_CHAIR_1:QLCG_SIT_CROSS_1;
+        int end=tr->seat.mount.kind==QLCG_SEAT_CHAIR?QLCG_SIT_CROSS_1:QLCG_SIT_COUNT;
+        tr->seat.pose=(QlcgDollSeat)(tr->seat.pose+1<end?tr->seat.pose+1:first);
+    } else {
+        QlcgSeatMount target;
+        if (!qlcg_terrain_seat_offer(tr,reg,&target)) return false;
+        bool anchored=tr->aim_target.kind==AIM_HIT_SEAT;
+        if (anchored) {
+            if (!qlcg_settlement_seat_at(reg,target.x,target.y,target.z,&target)) return false;
+            tr->aim_target.seat.occupied=target.occupied;
+            if (target.occupied) return false;
+        }
+        if (qlcg_water_at_xyz(reg,target.x,target.floor+.05f,target.z).level>target.floor+.04f) return false;
+        tr->seat=(TerrainPlayerSeat){.mount=target,.pose=target.kind==QLCG_SEAT_CHAIR?QLCG_SIT_CHAIR_1:QLCG_SIT_CROSS_1,
+            .return_dx=tr->x-target.x,.return_dz=tr->z-target.z,
+            .return_floor=tr->y-eye_offset_of(tr,body_height_of(tr,s)),.anchored=anchored};
+        tr->x=target.x;tr->z=target.z;tr->yaw=target.yaw;
+        tr->step_offset=tr->crouch_offset=0;tr->vx=tr->vy=tr->vz=0;
+        tr->last_jump_tap_ms=-1.0e30;
+    }
+    const QlcgSeatMount *mount=&tr->seat.mount;
+    tr->y=mount->floor+body.scale*qlcg_doll_seat_eye(tr->seat.pose,(mount->y-mount->floor)/body.scale,body);
+    tr->probe_cache.valid=false;
+    return true;
+}
+
+void qlcg_terrain_stand(TerrainRenderer *tr,const RegionData *reg,const GameSettings *s) {
+    if (!tr->seat.pose) return;
+    float x=tr->x+tr->seat.return_dx,z=tr->z+tr->seat.return_dz,from=tr->seat.return_floor;
+    float body_h=body_height_of(tr,s);
+    float floor=reg?player_ground_at(reg,x,z,from,body_h,false,NULL):NAN;
+    if (isfinite(floor)) {
+        floor=fmaxf(floor,qlcg_settlement_landing(reg,x,z,from+.10f,from-.55f,HALF_WIDTH));
+        tr->x=x;tr->z=z;
+    } else floor=tr->seat.mount.floor;
+    tr->y=floor+body_h*EYE_RATIO+GROUND_EPS;
+    tr->seat=(TerrainPlayerSeat){0};tr->probe_cache.valid=false;
+}
+
+static bool body_fits(const RegionData *reg,float x,float feet,float z,float height,
+                      float floor,float ceiling) {
+    return feet>=floor-GROUND_EPS && feet+height<=ceiling &&
+           !qlcg_cave_blocked(reg,x,feet,z,height,HALF_WIDTH) &&
+           !qlcg_region_blocked(reg,x,feet,z,height,HALF_WIDTH) &&
+           !qlcg_settlement_blocked(reg,x,feet,z,height,HALF_WIDTH);
+}
+
+void qlcg_terrain_set_spirit_walk(TerrainRenderer *tr,RegionData *reg,MacroWorld *w,
+                                  const GameSettings *s,bool enabled) {
+    if (!w) return;
+    qlcg_terrain_stand(tr,reg,s);
+    w->spirit_walk=enabled;
+    tr->flying=enabled;
+    tr->vx=tr->vy=tr->vz=0;
+    tr->step_offset=tr->crouch_offset=0;
+    tr->on_ground=tr->in_water=tr->blocked_forward=false;
+    tr->last_jump_tap_ms=-1.0e30;
+    tr->plant_contacts=0;
+    tr->probe_cache.valid=false;
+    if (enabled) {
+        if (w->ice_state) w->ice_state->occ_valid=false;
+        qlcg_ice_visual_cracks_clear(tr);
+        return;
+    }
+    if (!reg) return;
+    qlcg_terrain_require_ground(reg,tr->x,tr->z);
+    float height=body_height_of(tr,s), eye=height*EYE_RATIO, feet=tr->y-eye;
+    float ceiling, floor=player_ground_at(reg,tr->x,tr->z,feet,height,false,&ceiling);
+    if (!isfinite(floor) || body_fits(reg,tr->x,feet,tr->z,height,floor,ceiling)) return;
+    /* 先回到同一洞腔，再考虑地面 */
+    if (!body_fits(reg,tr->x,floor+GROUND_EPS,tr->z,height,floor,ceiling)) {
+        floor=ground_under(reg,tr->x,tr->z,QLCG_WORLD_MAX_Y);
+        floor=fmaxf(floor,qlcg_region_landing(reg,tr->x,tr->z,QLCG_WORLD_MAX_Y,floor,HALF_WIDTH));
+        floor=fmaxf(floor,qlcg_settlement_landing(reg,tr->x,tr->z,QLCG_WORLD_MAX_Y,floor,HALF_WIDTH));
+    }
+    tr->y=floor+GROUND_EPS+eye;
+}
+
+static bool seat_supported(const TerrainRenderer *tr,const RegionData *reg) {
+    const QlcgSeatMount *seat=&tr->seat.mount;
+    if (qlcg_water_at_xyz(reg,tr->x,seat->floor+.05f,tr->z).level>seat->floor+.04f) return false;
+    if (!tr->seat.anchored) return fabsf(qlcg_cave_support_at(reg,tr->x,tr->z,seat->floor+.06f,.9f)-seat->floor)<.06f;
+    QlcgSeatMount actual;
+    return qlcg_settlement_seat_at(reg,tr->x,seat->y,tr->z,&actual) && !actual.occupied &&
+        actual.kind==seat->kind && fabsf(actual.y-seat->y)<.04f && fabsf(actual.floor-seat->floor)<.04f &&
+        hypotf(actual.x-tr->x,actual.z-tr->z)<.05f && fabsf(remainderf(actual.yaw-seat->yaw,QLCG_TAU))<.08f;
+}
+
 /* 脚底确实踩在冰上：冰顶高于地面且与脚底贴合 */
 static bool standing_on_ice(const RegionData *reg, float x, float z, float feet, float *out_top) {
     float top = qlcg_region_ice_ground(reg, x, z, HALF_WIDTH, feet);
@@ -124,7 +239,7 @@ static void move_horizontal(TerrainRenderer *tr, RegionData *reg, const PlayerIn
     if(qlcg_region_chunk_at(reg,nx,nz,NULL,NULL)!=qlcg_region_chunk_at(reg,tr->x,tr->z,NULL,NULL))
         qlcg_terrain_require_ground(reg,nx,nz);
     float terrain=qlcg_region_height_at(reg,nx,nz);
-    float ground=ice_off ? ground_under_no_ice(reg,nx,nz,*feet) : ground_under(reg,nx,nz,*feet);
+    float ground=player_ground_at(reg,nx,nz,*feet,body_h,ice_off,NULL);
     bool supported=(was_grounded || tr->on_ground) && !ice_off;
     bool stepping=supported && !tr->flying && tr->vy<=0;
     if (stepping) {
@@ -137,8 +252,11 @@ static void move_horizontal(TerrainRenderer *tr, RegionData *reg, const PlayerIn
         && !qlcg_region_blocked(reg,tr->x,*feet,tr->z,body_h,HALF_WIDTH));
     blocked=blocked || (qlcg_settlement_blocked(reg,nx,fmaxf(*feet,ground),nz,body_h,HALF_WIDTH)
         && !qlcg_settlement_blocked(reg,tr->x,*feet,tr->z,body_h,HALF_WIDTH));
+    float contact_feet = stepping ? fmaxf(*feet,ground) : *feet;
+    blocked=blocked || qlcg_cave_motion_blocked(reg,tr->x,*feet,tr->z,nx,contact_feet,nz,body_h,HALF_WIDTH);
     float old_terrain=qlcg_region_height_at(reg,tr->x,tr->z);
-    if (!tr->flying && terrain>*feet-GROUND_EPS && terrain>old_terrain+1e-6f) {
+    if (!tr->flying && terrain>*feet-GROUND_EPS && terrain>old_terrain+1e-6f &&
+        ground>=terrain && !qlcg_cave_column(reg,tr->x,tr->z,*feet,body_h,NULL,NULL)) {
         float limit=qlcg_movement_rules()->max_slope_degrees;
         float slope=fmaxf(qlcg_region_slope_at(reg,tr->x,tr->z),qlcg_region_slope_at(reg,nx,nz));
         if (limit<90 && slope>tanf(limit*QLCG_PI/180)+1e-5f) blocked=true;
@@ -155,44 +273,68 @@ static void move_horizontal(TerrainRenderer *tr, RegionData *reg, const PlayerIn
     }
 }
 
-/* 玩家所在位置的地表温度 */
-static float region_temp_at(const RegionData *reg, float lx, float lz) {
-    if (!reg || !reg->temperatures || reg->width <= 0 || reg->height <= 0) return 15.0f;
-    float half = (float)(reg->width - 1) * reg->step * 0.5f;
-    int gx = qlcg_clampi((int)lroundf((lx + half) / reg->step), 0, reg->width - 1);
-    int gz = qlcg_clampi((int)lroundf((lz + half) / reg->step), 0, reg->height - 1);
-    return reg->temperatures[gz * reg->width + gx];
+static void wear_equipment_time(TerrainRenderer *tr,Inventory *inv,InventorySlot slot,float dt) {
+    if (!inv || (unsigned)slot>INV_SLOT_ACCESSORY_3 || !(dt>0)) return;
+    float elapsed=tr->equipment_wear_fraction[slot]+dt*(INV_WEAR_POINT/10.0f);
+    unsigned ticks=(unsigned)elapsed;
+    tr->equipment_wear_fraction[slot]=elapsed-(float)ticks;
+    if (ticks) inventory_wear_equipped(inv,slot,ticks);
 }
 
-void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const MacroWorld *w,
+void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, MacroWorld *w,
                                 const GameSettings *s, const CalendarClock *clk,
                                 const PlayerInput *in, float dt) {
     tr->blocked_forward=false;
     if (!reg || !in) return;
+    const QlcgDollLifeResident *host=qlcg_doll_resolve(w,tr->controlled_doll,NULL,NULL);
+    const bool overloaded=w && inventory_movement_blocked(&w->inventory,w->inventory_rules.unlimited_weight,true,false);
+    Inventory *gear=w ? &w->inventory : NULL;
+    Inventory *wear=w && !inventory_scope_applies(w->inventory_rules.no_wear,true,false) ? gear : NULL;
+    const PlayerInput resting={.inspect_plants=in->inspect_plants};
+    if (overloaded || (host && host->combat.unconscious)) in=&resting;
+    if (overloaded) {
+        tr->vx=tr->vz=0;
+        if (tr->flying || tr->vy>0) tr->vy=0;
+        tr->last_jump_tap_ms=-1.0e30;
+    }
     if (!qlcg_region_chunk_at(reg,tr->x,tr->z,NULL,NULL))
         qlcg_terrain_require_ground(reg,tr->x,tr->z);
     if (dt > 0.1f) dt = 0.1f;               /* 卡顿时别让玩家瞬移 */
-    /* 脚下冰先刷新，身体占领的单元不允许封口 */
+    const bool spirit=w && w->spirit_walk;
     if (w && w->ice_time_valid) {
         qlcg_ice_tick(reg, tr->x, tr->z, 2);
-        qlcg_ice_set_occupant(w, reg->center_x + tr->x, reg->center_z + tr->z, HALF_WIDTH);
+        if (!spirit) qlcg_ice_set_occupant(w,reg->center_x+tr->x,reg->center_z+tr->z,HALF_WIDTH);
+    }
+
+    PlayerInput stood;
+    if (tr->seat.pose) {
+        if (!in->forward && !in->back && !in->left && !in->right && !in->jump && !in->crouch &&
+            seat_supported(tr,reg)) goto environment;
+        qlcg_terrain_stand(tr,reg,s);
+        stood=*in;
+        stood.jump=stood.jump_pressed=false;
+        in=&stood;
     }
 
     const float body_h    = body_height_of(tr,s);
     const float speed_sc  = tr->controlled_doll_height > 0.1f ? body_h / 1.7f : speed_scale_of(s);
-    const bool vest = w && inventory_has_equipped(&w->inventory, INV_ITEM_LIFE_VEST);
-    const bool springs = w && inventory_has_equipped(&w->inventory, INV_ITEM_SPRING_SHOES);
-    const bool wings = w && inventory_has_equipped(&w->inventory, INV_ITEM_WINGS);
-    const bool fast_pants = w && inventory_has_equipped(&w->inventory, INV_ITEM_SPEED_PANTS);
+    InventorySlot vest=inventory_active_slot(gear,INV_ITEM_LIFE_VEST);
+    InventorySlot boots=inventory_active_slot(gear,INV_ITEM_SPRING_SHOES);
+    InventorySlot wings=inventory_active_slot(gear,INV_ITEM_WINGS);
+    InventorySlot pants=inventory_active_slot(gear,INV_ITEM_SPEED_PANTS);
+    bool springs=!overloaded && boots!=INV_SLOT_COUNT;
     const float eye_off0  = eye_offset_of(tr, body_h);
     float feet = tr->y - eye_off0;          /* 对外仍是眼高，内部按脚底算 */
     QLCG_DEV_ONLY(bool ice_broke_frame = false;)           /* 本帧是否发生过破冰 */
-    float resolved=qlcg_region_ice_resolve(reg,tr->x,feet,tr->z,body_h,HALF_WIDTH);
-    if (isfinite(resolved)) { feet=resolved; tr->vy=0; }
-
-    bool flight_allowed = (w && w->opt.play_mode == PLAY_MODE_LEISURE);
-    handle_double_tap(tr, in, flight_allowed);
-    if (!flight_allowed) tr->flying = false;
+    if (spirit) {
+        tr->flying=true;
+    } else {
+        float resolved=qlcg_region_ice_resolve(reg,tr->x,feet,tr->z,body_h,HALF_WIDTH);
+        if (isfinite(resolved)) { feet=resolved; tr->vy=0; }
+        bool flight_allowed=w && w->opt.play_mode==PLAY_MODE_LEISURE;
+        handle_double_tap(tr,in,flight_allowed);
+        if (!flight_allowed) tr->flying=false;
+    }
 
     /* ---- 蹲下：眼高插值到 65% */
     bool crouching = !tr->flying && in->crouch;
@@ -211,11 +353,15 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
     if (len > 0.01f) { wish_x /= len; wish_z /= len; }
 
 
-    float gh0 = qlcg_region_height_at(reg, tr->x, tr->z);
-    float wl0 = qlcg_region_water_at(reg, tr->x, tr->z);
-    float probe_y = feet + 0.4f;
-    tr->in_water = (probe_y < wl0) && (gh0 <= probe_y);
-    bool gliding = wings && !tr->on_ground && !tr->in_water &&
+    CaveWaterSample water={0};
+    float wl0=0;
+    tr->in_water=false;
+    if (!spirit) {
+        float probe_y=feet+.4f;
+        water=qlcg_water_at_xyz(reg,tr->x,probe_y,tr->z);
+        wl0=water.level;tr->in_water=probe_y<wl0;
+    }
+    bool gliding = wings!=INV_SLOT_COUNT && !tr->on_ground && !tr->in_water &&
                    !tr->flying && tr->vy <= 0.0f && in->jump && !crouching;
     if (gliding && len <= 0.01f) {
         wish_x = fwd_x;
@@ -234,26 +380,32 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
         speed = WALK_SPEED;
     }
     if (crouching && !tr->flying && !tr->in_water) speed = WALK_SPEED * 0.5f;
-    if (fast_pants && !tr->flying && !tr->in_water) speed *= 1.6f;
+    bool boosted=pants!=INV_SLOT_COUNT && !tr->flying && !tr->in_water;
+    if (boosted) speed *= 1.6f;
     if (gliding) speed = fmaxf(speed, SPRINT_SPEED);
     speed *= speed_sc;
+    if (host && !tr->flying) speed*=qlcg_doll_leg_speed(&host->combat);
     float brush = tr->flying ? 1.0f
                              : qlcg_region_brush_speed(reg,tr->x,feet,tr->z,body_h,HALF_WIDTH);
-    speed *= brush;
+    speed = overloaded ? 0 : speed*brush;
 
     /* ---- 加速度插值 */
     float accel = (tr->flying || tr->on_ground || tr->in_water) ? 14.0f : 4.0f;
     float k = qlcg_minf(1.0f, accel * dt);
-    tr->vx += (wish_x * speed - tr->vx) * k;
-    tr->vz += (wish_z * speed - tr->vz) * k;
+    if (!overloaded) {
+        tr->vx += (wish_x * speed + water.flow_x - tr->vx) * k;
+        tr->vz += (wish_z * speed + water.flow_z - tr->vz) * k;
+    }
 
     /* ---- 竖直 */
     if (tr->flying) {
         float dir = (in->jump ? 1.0f : 0.0f) - (in->crouch ? 1.0f : 0.0f);
         float target = dir * FLY_VERTICAL_SPEED * (in->sprint ? 2.0f : 1.0f) * speed_sc;
         tr->vy += (target - tr->vy) * qlcg_minf(1.0f, 12.0f * dt);
+        if (spirit && dir==0) tr->vy=0;
     } else if (tr->in_water) {
-        if (vest) {
+        if (vest!=INV_SLOT_COUNT) {
+            wear_equipment_time(tr,wear,vest,dt);
             float target = qlcg_clampf((wl0 - body_h * 0.65f - feet) * 5.0f, -2.0f, 4.0f);
             tr->vy += (target - tr->vy) * qlcg_minf(1.0f, 12.0f * dt);
         } else {
@@ -263,6 +415,7 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
         }
         if (in->jump) tr->vy = qlcg_minf(4.0f, tr->vy + 24.0f * dt);
     } else {
+        if (gliding) wear_equipment_time(tr,wear,wings,dt);
         float gravity = gliding ? GRAVITY * 0.2f : GRAVITY;
         float terminal = gliding ? 2.4f : TERMINAL_VELOCITY;
         tr->vy = fmaxf(tr->vy - gravity * dt, -terminal);
@@ -280,7 +433,10 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
                                                     reg->center_z + tr->z, 5);
                 }
             }
-            if (launched) tr->vy = JUMP_VELOCITY * (springs ? 1.45f : 1.0f);
+            if (launched) {
+                tr->vy=JUMP_VELOCITY*(springs ? 1.45f : 1.0f);
+                if (wear && springs) inventory_wear_equipped(wear,boots,INV_WEAR_POINT);
+            }
         }
     }
 
@@ -296,6 +452,17 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
     tr->motion.eye_off = eye_offset_of(tr, body_h);
 
     float dx = tr->vx * dt, dy = tr->vy * dt, dz = tr->vz * dt;
+    if (spirit) {
+        float nx=tr->x+dx, nz=tr->z+dz;
+        qlcg_terrain_require_ground(reg,nx,nz);
+        if (qlcg_region_chunk_at(reg,nx,nz,NULL,NULL)) { tr->x=nx; tr->z=nz; }
+        float next=qlcg_clampf(feet+dy,QLCG_WORLD_MIN_Y,QLCG_WORLD_MAX_Y-body_h);
+        if (next!=feet+dy) tr->vy=0;
+        tr->y=next+eye_offset_of(tr,body_h);
+        tr->on_ground=false;
+        if (w->ice_state) qlcg_ice_visual_update(tr,reg,w,dt);
+        goto environment;
+    }
     float dist = qlcg_maxf(fabsf(dx), qlcg_maxf(fabsf(dy), fabsf(dz)));
     int steps = (int)ceilf(dist / cstep);
     if (steps < 1) steps = 1;
@@ -310,13 +477,13 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
     for (int i = 0; i < steps; i++) {
         /* 竖直 */
         float ny = feet + sy;
-        float ceiling=qlcg_region_ice_ceiling(reg,tr->x,tr->z,HALF_WIDTH,feet+body_h);
+        float cave_ceil;
+        float ground = player_ground_at(reg,tr->x,tr->z,feet,body_h,ice_off,sy>0 ? &cave_ceil : NULL);
         if (sy>0) {
+            float ceiling=fminf(cave_ceil,qlcg_region_ice_ceiling(reg,tr->x,tr->z,HALF_WIDTH,feet+body_h));
             ceiling=fminf(ceiling,qlcg_settlement_ceiling(reg,tr->x,tr->z,feet+body_h,ny+body_h,HALF_WIDTH));
-            if(ny+body_h>=ceiling) { ny=ceiling-body_h; tr->vy=0; }
+            if(ny+body_h>=ceiling) { ny=fmaxf(feet,ceiling-body_h); tr->vy=0; }
         }
-        float ground = ice_off ? ground_under_no_ice(reg,tr->x,tr->z,feet)
-                               : ground_under(reg,tr->x,tr->z,feet);
         if (sy<=0 && !ice_off)
             ground=fmaxf(ground,qlcg_region_landing(reg,tr->x,tr->z,feet,ny,HALF_WIDTH));
         if (sy<=0)
@@ -338,7 +505,7 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
                                                     reg->center_z + tr->z, 6);
                     qlcg_ice_visual_spawn_rim(tr, reg->center_x + tr->x, ice_g,
                                               reg->center_z + tr->z, 1.0f, 10);
-                    ground = ground_under_no_ice(reg,tr->x,tr->z,feet);
+                    ground = player_ground_at(reg,tr->x,tr->z,feet,body_h,true,NULL);
                     tr->on_ground = false;
                 }
                 (void)ice_top;
@@ -347,13 +514,20 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
         if (sy>0 && qlcg_region_blocked(reg,tr->x,ny,tr->z,body_h,HALF_WIDTH)
             && !qlcg_region_blocked(reg,tr->x,feet,tr->z,body_h,HALF_WIDTH)) {
             tr->vy=0;
+        } else if (ny!=feet && ny>=ground &&
+                   qlcg_cave_motion_blocked(reg,tr->x,feet,tr->z,tr->x,ny,tr->z,body_h,HALF_WIDTH)) {
+            tr->vy=0;
+            if (sy<0) { tr->on_ground=true; tr->flying=false; }
         } else if (sy <= 0.0f && ny < ground) {
             bool rebound = springs && !was_grounded && !tr->in_water && !ice_off &&
                            !tr->flying && !crouching && tr->vy < -JUMP_VELOCITY * 0.6f;
             feet = ground;
             tr->vy = rebound ? fminf(-tr->vy * 0.58f, JUMP_VELOCITY * 1.45f) : 0.0f;
             tr->on_ground = !rebound;
-            if (rebound) sy = 0.0f;
+            if (rebound) {
+                sy = 0.0f;
+                if (wear) inventory_wear_equipped(wear,boots,INV_WEAR_POINT);
+            }
             if (tr->flying) tr->flying = false;   /* 落地自动退出飞行 */
         } else {
             feet = ny;
@@ -365,8 +539,7 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
 
     /* 飞行时不要穿到地面以下 */
     {
-        float g = ice_off ? ground_under_no_ice(reg,tr->x,tr->z,feet)
-                          : ground_under(reg,tr->x,tr->z,feet);
+        float g = player_ground_at(reg, tr->x, tr->z, feet, body_h, ice_off,NULL);
         if (feet < g) { feet = g; if (tr->vy < 0.0f) tr->vy = 0.0f; }
     }
 
@@ -404,14 +577,12 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
     qlcg_dev_ice_walk(tr, reg, feet, was_grounded, ice_broke_frame);
 /* 分步末按新脚底重算水状态，阻尼下一步生效 */
     {
-        float gh = qlcg_region_height_at(reg, tr->x, tr->z);
-        float wl = qlcg_region_water_at(reg, tr->x, tr->z);
-        tr->in_water = (feet + 0.4f < wl) && (gh <= feet + 0.4f);
+        tr->in_water=feet+.4f<qlcg_water_at_xyz(reg,tr->x,feet+.4f,tr->z).level;
     }
 
     /* 裂纹反馈：本帧接触单元的疲劳 */
     qlcg_ice_visual_cracks_clear(tr);
-    if (w && reg->ice) {
+    if (w) {
         IceContact cs[16];
         int cn = qlcg_region_ice_contacts(reg, tr->x, tr->z, HALF_WIDTH, feet, cs, 16);
         for (int i = 0; i < cn; i++) {
@@ -432,16 +603,44 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, const Macr
     tr->y = feet + eye_off;
 
     qlcg_terrain_require_ground(reg,tr->x,tr->z);
+    if (boosted && len>.01f && !overloaded && hypotf(tr->vx,tr->vz)>.12f)
+        wear_equipment_time(tr,wear,pants,dt);
 
-    /* ---- 天气与环境反馈（保持原逻辑） */
-    int cx = reg->center_cx;
-    int cz = reg->center_cz;
-    int feedback_cell = qlcg_world_cell_at_wxz(w, (cx + .5f) * CHUNK_SIZE, (cz + .5f) * CHUNK_SIZE);
-    float feedback_temp = w->temperature[feedback_cell];
+environment:
+    if (wear) {
+        if (tr->equipment_beam[3]>.05f)
+            wear_equipment_time(tr,wear,inventory_active_slot(gear,INV_ITEM_HEADLAMP),dt);
+        if (tr->equipment_night_vision>.05f)
+            wear_equipment_time(tr,wear,inventory_active_slot(gear,INV_ITEM_NIGHT_VISION_GLASSES),dt);
+        if (tr->equipment_aquatic_vision>0)
+            wear_equipment_time(tr,wear,inventory_active_slot(gear,INV_ITEM_AQUATIC_RING),dt);
+        if (tr->frame_sky.daylight<.20f && tr->camera_cave_darkness<.9f)
+            wear_equipment_time(tr,wear,inventory_active_slot(gear,INV_ITEM_STARGAZING_GLASSES),dt);
+    }
+    if(w && w->opt.play_mode==PLAY_MODE_SURVIVAL && !w->spirit_walk) {
+        double wx=reg->center_x+tr->x,wz=reg->center_z+tr->z;
+        uint64_t serial=reg->stream?reg->stream->revision:0;
+        uint32_t topology=qlcg_cave_water_topology(w);
+        if(tr->cave_observed_world!=w || fabs(wx-tr->cave_observed_x)+fabs(wz-tr->cave_observed_z)+
+           fabsf(tr->y-tr->cave_observed_y)>=1 || tr->cave_observed_surface!=w->surface_revision ||
+           tr->cave_observed_stream!=serial || tr->cave_observed_topology!=topology) {
+            qlcg_cave_observe(w,reg,tr->x,tr->y,tr->z);
+            tr->cave_observed_x=wx;tr->cave_observed_z=wz;tr->cave_observed_y=tr->y;
+            tr->cave_observed_world=w;tr->cave_observed_surface=w->surface_revision;tr->cave_observed_stream=serial;
+            tr->cave_observed_topology=topology;
+        }
+    }
+    int cx = reg->center_cx+(int)floorf((tr->x+CHUNK_SIZE*.5f)/CHUNK_SIZE);
+    int cz = reg->center_cz+(int)floorf((tr->z+CHUNK_SIZE*.5f)/CHUNK_SIZE);
+    float wtemp = qlcg_region_temperature_at(reg,tr->x,tr->z);
+    if (!isfinite(wtemp)) {
+        int cell=w&&w->temperature?qlcg_world_cell_at_wxz(w,(cx+.5f)*CHUNK_SIZE,(cz+.5f)*CHUNK_SIZE):-1;
+        wtemp=cell>=0&&cell<w->cell_count?w->temperature[cell]:15.0f;
+    }
+    float feedback_temp = qlcg_cave_ambient_temperature(reg,w,tr->x,tr->y,tr->z,wtemp,&tr->cave_weather_sheltered);
     if (clk) tr->weather_unix_ms = clk->unix_ms;
-    float wtemp = region_temp_at(reg, tr->x, tr->z);
     ChunkWeather cw = qlcg_sample_chunk_weather(&tr->weather_sys, clk ? clk->unix_ms : 0.0,
-                                                cx, cz, wtemp, w->equator_chunks);
+                                                cx, cz, wtemp, w?w->equator_chunks:0);
     tr->cur_weather = cw.profile ? cw.profile : qlcg_get_weather_profile(0);
     tr->precip_intensity = (tr->weather_sys.forced_id >= 0)
         ? qlcg_weather_precipitation(cw.weather_id)

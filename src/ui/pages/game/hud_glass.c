@@ -13,14 +13,10 @@ void hud_glass_strip(UiContext *ui, float x, float y, float w, float h) {
     ui_draw_rect(ui, x, y + h - 1.0f, w, 1.0f, tk_of(ui, QL_LINE_SOFT));
 }
 
-/* 面板：同料，不叠白高光，否则透明度对不齐 */
+/* 侧面板用实线描边 */
 void hud_glass_panel(UiContext *ui, float x, float y, float w, float h) {
-    float z = ui->met.size;
-    ui_shadow_soft(ui, x, y, w, h, 28.0f * z, 0.0f,
-                   with_alpha(tk_of(ui, QL_SHADOW_LG), 0.12f));
     ui_draw_rect_glass(ui, x, y, w, h, tk_of(ui, QL_SURFACE_GLASS));
-    ui_draw_rect(ui, x, y, w, 1.0f, tk_of(ui, QL_LINE_SOFT));
-    ui_draw_rect(ui, x + w - 1.0f, y, 1.0f, h, tk_of(ui, QL_LINE_SOFT));
+    ui_draw_border(ui, x, y, w, h, 1.0f, tk_of(ui, QL_LINE));
 }
 
 /* 自定义前景色：按纸面对比度压深 */

@@ -133,7 +133,7 @@ void game_top_bar(UiContext *ui) {
         title=plane_title;
     }
     const char *who=app_doll_controlled_name();
-    if (!who) who=g_app.world->opt.ren_ming;
+    if (!who) who=tr("doll.observer");
     float gap = 14.0f * z;
 
     float trk_name = name_px * BAR_TRACK_NAME;
@@ -252,6 +252,7 @@ void game_menu_button(UiContext *ui) {
     ui->global_alpha = save_a;
 
     if (hov && ui->mouse_clicked) {
+        if (!open && g_app.inventory_ui.quick) game_inventory_quick_toggle();
         bool quick_save = first_click && ui->mouse_dblclicked;
         first_click = !ui->mouse_dblclicked;
         g_app.esc_paused = !g_app.esc_paused;

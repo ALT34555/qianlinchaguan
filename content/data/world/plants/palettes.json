@@ -60,6 +60,9 @@
     }
   },
   "greenery": {
+    "cucumberSkin": {"default": "#39774C", "summer": "#438B50", "autumn": "#69874A"},
+    "bottleGourdSkin": {"default": "#BDD181", "summer": "#A8C675", "autumn": "#D5AE63"},
+    "grapeBerry": {"default": "#74528F", "summer": "#95699D", "autumn": "#634584"},
     "coixGrain": {"default": "#A6A290", "summer": "#B4B695", "autumn": "#AAA08A"},
     "honeysuckleBloom": {"default": "#F2CB70"},
     "honeysuckleBerry": {"default": "#42354A"},

@@ -149,47 +149,51 @@ static float chat_composer(UiContext *ui, float x, float y, float w, float h, fl
     return box_h;
 }
 
+UiRect game_chat_bounds(UiContext *ui, float *opacity) {
+    UiRect r = game_character_status_bounds(ui);
+    r.y += r.h;
+    float bottom = ui->win_h - ui->safe_edges[3];
+    float fade = g_app.settings_in_drawer ? 0.0f : 1.0f;
+    if (g_app.settings_in_drawer) {
+        r.h = 0;
+    } else if (g_app.esc_paused) {
+        r.h = fmaxf(0, bottom - r.y);
+    } else {
+        if (g_app.river_craft.active || g_app.chat_log_count <= 0) fade = 0;
+        else {
+            float idle_ms = (float)(qlcg_now_ms() - g_app.chat_last_message_ms);
+            fade = ui->reduce_motion ? (idle_ms < 30000.0f ? 1.0f : 0.0f)
+                 : 1.0f - qlcg_smoothf(30000.0f, 30250.0f, idle_ms);
+        }
+        if (g_app.view_mode == VIEW_MODE_ATLAS) bottom -= game_atlas_detail_height(ui);
+        r.h = fade > 0 ? fmaxf(0, bottom - r.y) * 0.5f : 0;
+    }
+    if (opacity) *opacity = fade;
+    return r;
+}
+
 bool game_chat_over_ui(UiContext *ui) {
-    bool sidebar = g_app.esc_paused || g_app.settings_in_drawer;
-    if (!sidebar) return false;   /* 气泡态只读，不吃指针 */
-    float z = ui->met.size, sx = ui->safe_x_px;
-    float top = game_character_chat_top(ui);
-    float avail = (float)ui->win_w - (ui->safe_edges[0]+ui->safe_edges[2]);
-    float w = qlcg_minf(330 * z, qlcg_maxf(0, avail - game_esc_drawer_width(ui)));
-    float h = fmaxf(0,ui->win_h-ui->safe_edges[3]-top);
-    return ui_pointer_in_rect(ui,sx,top,w,h);
+    if (!g_app.esc_paused || g_app.settings_in_drawer) return false;
+    UiRect r = game_chat_bounds(ui, NULL);
+    return ui_pointer_in_rect(ui, r.x, r.y, r.w, r.h);
 }
 
 void game_chat_panel(UiContext *ui) {
-    /* 菜单与设置抽屉都展开侧栏，对齐 base */
-    bool sidebar = g_app.esc_paused || g_app.settings_in_drawer;
+    bool sidebar = g_app.esc_paused;
     bool focused = g_app.chat_open;
 
     float z  = ui->met.size;
     float sc = ui->met.scale;
-    float sx = ui->safe_x_px;
-    float sy = ui->safe_y_px;
     float bar_h = game_top_bar_height(ui);
-
-    float chat_top = game_character_chat_top(ui);
-    float avail    = (float)ui->win_w - (ui->safe_edges[0]+ui->safe_edges[2]);
-    float cw       = qlcg_minf(330.0f * z, avail);
+    float fade;
+    UiRect r = game_chat_bounds(ui, &fade);
+    if (r.w < 1 || r.h < 1) return;
+    float sx = r.x, chat_top = r.y, cw = r.w;
     float px       = 12.0f * sc * 1.3f;   /* base 12px × text-scale */
     float line_h   = px * 1.55f;
 
     if (!sidebar) {
-        if(g_app.river_craft.active) return;
-        if (g_app.chat_log_count <= 0) return;
-        double idle_ms = qlcg_now_ms() - g_app.chat_last_message_ms;
-        float fade = ui->reduce_motion ? (idle_ms < 30000.0 ? 1.0f : 0.0f)
-                    : 1.0f - qlcg_smoothf(30000.0f, 30250.0f, (float)idle_ms);
-        if (fade <= 0.0f) return;
-
-        bool atlas = g_app.view_mode == VIEW_MODE_ATLAS;
-        if (atlas) chat_top = fmaxf(chat_top,sy+bar_h+game_atlas_tools_height(ui));
-        float bottom = (float)ui->win_h - sy - (atlas ? game_atlas_detail_height(ui) : 0.0f);
-        float hist_h = (bottom - chat_top) * 0.5f;
-        if (hist_h <= 0.0f || cw <= 0.0f) return;
+        float hist_h = r.h;
 
         float pad_x  = 14.0f * z;
         float pad_y  = 12.0f * z;
@@ -220,13 +224,9 @@ void game_chat_panel(UiContext *ui) {
     }
 
     /* ---- 展开态：左侧对话抽屉 ---- */
-    float dw     = game_esc_drawer_width(ui);
-    float avail2 = qlcg_maxf(0.0f, avail - dw);
-    cw = qlcg_minf(330.0f * z, avail2);
-    float ph = (float)ui->win_h-ui->safe_edges[3]-chat_top;
-    if (ph<1 || cw<1) return;
+    float ph = r.h;
 
-    /* 同料纸玻璃：含顶右细线与外投影 */
+    /* 聊天侧栏用实线描边 */
     hud_glass_panel(ui, sx, chat_top, cw, ph);
 
     /* 输入条绝对定位在顶部，高度随内容换行增长 */

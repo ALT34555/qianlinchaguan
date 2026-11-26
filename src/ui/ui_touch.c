@@ -96,11 +96,13 @@ void ui_touch_begin(UiTouch *t, UiContext *ui, bool enabled, float opacity,
     float oy = ui->safe_edges[1];
 
     /* 触屏控件跟随缩放，设上限防压住 */
-    const float *stick_layout = QLCG_TOUCH_LAYOUT(settings, UI_TOUCH_ITEM_MOVE);
-    float stick_box = ui_touch_item_base(ui, UI_TOUCH_ITEM_MOVE) * stick_layout[2];
-    t->stick_r  = stick_box * 0.5f;
-    t->stick_cx = ox + stick_layout[0] * (sw - stick_box) + t->stick_r;
-    t->stick_cy = oy + stick_layout[1] * (sh - stick_box) + t->stick_r;
+    if (t->stick_pointer == -1) {
+        const float *stick_layout = QLCG_TOUCH_LAYOUT(settings, UI_TOUCH_ITEM_MOVE);
+        float stick_box = ui_touch_item_base(ui, UI_TOUCH_ITEM_MOVE) * stick_layout[2];
+        t->stick_r  = stick_box * 0.5f;
+        t->stick_cx = ox + stick_layout[0] * (sw - stick_box) + t->stick_r;
+        t->stick_cy = oy + stick_layout[1] * (sh - stick_box) + t->stick_r;
+    }
 
     float btn_box0 = ui_touch_item_base(ui, UI_TOUCH_ITEM_SPRINT);
     for (int i = 0; i < UI_TOUCH_BTN_COUNT; i++) {
@@ -119,6 +121,22 @@ void ui_touch_begin(UiTouch *t, UiContext *ui, bool enabled, float opacity,
         t->forward_hold = 0.0f;
     }
     if (t->sprint_locked && t->stick_pointer == -1) touch_release_stick(t, true);
+}
+
+void ui_touch_keep_stick_visible(UiTouch *t, const UiContext *ui, float left) {
+    float room = ui->win_w - ui->safe_edges[2] - left;
+    if (t->stick_pointer != -1 || t->stick_cx - t->stick_r >= left || room <= 0) return;
+    float radius = fminf(t->stick_r, room*.42f);
+    float cx = left + radius*1.2f;
+    float cy = fminf(t->stick_cy, ui->win_h - ui->safe_edges[3] - radius);
+    for (int i = 0; i < UI_TOUCH_BTN_COUNT; ++i) {
+        float gap = (radius + t->btn_r[i])*1.25f;
+        if (fabsf(cx - t->btn_cx[i]) < gap) cy = fminf(cy, t->btn_cy[i] - gap);
+    }
+    t->stick_r = radius;
+    t->stick_cx = cx;
+    t->stick_cy = fmaxf(ui->safe_y_px + radius*1.4f, cy);
+    if (t->sprint_locked) touch_release_stick(t, true);
 }
 
 /* 摇杆方向：只在超出死区时给出，按轴向拆分 */

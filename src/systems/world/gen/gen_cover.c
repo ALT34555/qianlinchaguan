@@ -188,32 +188,23 @@ void qlcg_cover_color(const MacroWorld *w, float px, float py, float pz,
     CoverWeights cw;
     qlcg_cover_weights(t_eff + broad * 1.5f + patch, arid, uplift, slope, &cw);
 
-    /* 斑驳：按年均温分带取专属噪声，参数随温湿 */
     float pos = band_pos(temperature);
     int b0 = qlcg_clampi((int)pos, 0, GB_COUNT - 2);
     float bw = qlcg_clampf(pos - (float)b0, 0.0f, 1.0f);
-    float wet = qlcg_clampf((aridity - 0.20f) / 1.60f, 0.0f, 1.0f);
-    GrainCfg c0, c1;
-    grain_cfg(b0, wet, slope, &c0);
-    float nb = grain_at(b0, mx, mz, &c0, seed ^ 0x67726f33u);
-    if (bw > 0.02f) {
-        grain_cfg(b0 + 1, wet, slope, &c1);
-        float nb1 = grain_at(b0 + 1, mx, mz, &c1, seed ^ 0x67726f33u);
-        nb += (nb1 - nb) * bw;
-    }
-    nb = qlcg_clampf(nb * 1.35f, -1.0f, 1.0f);
-
-    /* 草与土/砾互让；湿润处少出露 */
-    float expo = qlcg_clampf(0.35f + slope * 0.65f + (1.0f - wet) * 0.4f, 0.0f, 1.4f);
-    /* 顶点色只保留气候带基色与季节，斑驳交给区块细节图 */
-    float mixk = 1.0f;
-    if (mixk < 0.25f) mixk = 0.25f;
-    if (mixk > 4.0f) mixk = 4.0f;
     float wgt[7] = { cw.stone, cw.snow, cw.sand, cw.gravel, cw.forest_soil, cw.dirt, cw.grass };
-    wgt[2] *= 1.0f + nb * c0.amp * 2.0f;
-    wgt[3] *= mixk;
-    wgt[5] *= mixk;
-    wgt[6] *= 1.0f / mixk;
+    if (wgt[2] > 1e-4f) {
+        float wet = qlcg_clampf((aridity - 0.20f) / 1.60f, 0.0f, 1.0f);
+        GrainCfg c0, c1;
+        grain_cfg(b0, wet, slope, &c0);
+        float nb = grain_at(b0, mx, mz, &c0, seed ^ 0x67726f33u);
+        if (bw > 0.02f) {
+            grain_cfg(b0 + 1, wet, slope, &c1);
+            float nb1 = grain_at(b0 + 1, mx, mz, &c1, seed ^ 0x67726f33u);
+            nb += (nb1 - nb) * bw;
+        }
+        nb = qlcg_clampf(nb * 1.35f, -1.0f, 1.0f);
+        wgt[2] *= 1.0f + nb * c0.amp * 2.0f;
+    }
     float sum = 0.0f;
     for (int i = 0; i < 7; i++) {
         if (wgt[i] < 0.0f) wgt[i] = 0.0f;

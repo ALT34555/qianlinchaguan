@@ -6,6 +6,7 @@ void qlcg_fields_profile(QlCodec *io, PlayerProfile *s);
 void qlcg_fields_bind(QlCodec *io, QlBind *s);
 void qlcg_fields_settings(QlCodec *io, GameSettings *s);
 void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s);
+void qlcg_fields_civilization(QlCodec *io, WorldCreatorOptions *s, unsigned format);
 void qlcg_fields_delta(QlCodec *io, SparseDeltaRecord *s);
 void qlcg_fields_faction(QlCodec *io, TerritoryFaction *s);
 void qlcg_fields_layer(QlCodec *io, AtlasLayerSetting *s);

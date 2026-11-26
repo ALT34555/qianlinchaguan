@@ -4,6 +4,10 @@
 #include <math.h>
 #include <stdio.h>
 
+double qlcg_pa_shu_trunk_depth(double radius) {
+    return qlcg_pa_clampd(radius * .9, .04, .65);
+}
+
 void qlcg_pa_shu_fruit_cluster(LpBuilder *b, const PdDef *def, const double center[3],
                                double reach, int count, LpRng *rng, double size,
                                PaFruitBuilder draw) {
@@ -114,11 +118,10 @@ void qlcg_pa_shu_broadleaf(LpBuilder *b, const PdDef *def, int season, int form,
     double phase = qlcg_lp_rng_next(&skeleton) * TAU;
 
     double root[3] = {0, 0, 0};
-    double foot[3] = {lean * .18, trunk * .15, 0};
+    double base[3] = {0, -qlcg_pa_shu_trunk_depth(radius), 0};
     double fork[3] = {lean, trunk, 0};
     double leader[3] = {lean * .82, trunk + (h - trunk) * (.57 + p->rise * .48), r * .07};
-    tree_segment(b, root, foot, radius * 1.35, .74, 6, bark);
-    tree_segment(b, foot, fork, radius, .57, 6, bark);
+    tree_segment(b, base, fork, radius, .57, 7, bark);
     tree_segment(b, fork, leader, radius * .58, .10, 5, twig);
 
     int simple = form == VEG_FORM_SIMPLE;

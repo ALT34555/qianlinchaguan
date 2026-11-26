@@ -10,7 +10,7 @@ parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
 source=args.source.resolve()
 output=args.output.resolve()
-if source == output or (source in output.parents and output.relative_to(source).parts[0] != 'obj'):
+if source==output or source in output.parents and '902temp' not in output.parts:
     raise SystemExit('Package output must be outside the source tree')
 allowed={'.json','.plm','.blm','.png','.ico','.ttf','.otf'}
 paths=list((source/'content').rglob('*'))

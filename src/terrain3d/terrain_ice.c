@@ -108,7 +108,7 @@ bool qlcg_ice_visual_init(TerrainRenderer *tr) {
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)(3 * sizeof(float)));
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)(3 * sizeof(float)));
+        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)(4 * sizeof(float)));
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, v->ice_tpl_ebo[t]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(s_tpl_i * (int)sizeof(uint16_t)),
                      s_tpl_idx, GL_STATIC_DRAW);
@@ -280,18 +280,18 @@ static void seed_natural(TerrainRenderer *tr, RegionData *reg, const MacroWorld 
     int idx = v->ice_seed_cursor++ % 9;
     int dxc = idx % 3 - 1, dzc = idx / 3 - 1;
     const float span = CHUNK_SIZE;
-    float lx0 = (float)dxc * span + tr->x - reg->center_x;
-    float lz0 = (float)dzc * span + tr->z - reg->center_z;
+    float lx0 = (float)dxc * span + tr->x;
+    float lz0 = (float)dzc * span + tr->z;
     for (int cz = 0; cz < 4; cz++) {
         for (int cx = 0; cx < 4; cx++) {
             float lx = lx0 + (float)cx * 8.0f + 4.0f;
             float lz = lz0 + (float)cz * 8.0f + 4.0f;
-            uint32_t hsh = qlcg_hash_u32((uint32_t)(int)floorf(lx * 0.125f) * 73856093u ^
-                                         (uint32_t)(int)floorf(lz * 0.125f) * 19349663u ^
+            float wx = reg->center_x + lx, wz = reg->center_z + lz;
+            uint32_t hsh = qlcg_hash_u32((uint32_t)(int)floorf(wx * 0.125f) * 73856093u ^
+                                         (uint32_t)(int)floorf(wz * 0.125f) * 19349663u ^
                                          (w ? w->opt.seed : 1u));
             float p = (float)(hsh & 0xFFFFu) / 65535.0f;
             if (p > 0.10f) continue;
-            float wx = reg->center_x + lx, wz = reg->center_z + lz;
             float wl = qlcg_region_water_at(reg, lx, lz);
             float gh = qlcg_region_height_at(reg, lx, lz);
             if (!(wl > gh + 0.25f)) continue;
@@ -338,18 +338,19 @@ void qlcg_ice_visual_update(TerrainRenderer *tr, RegionData *reg, const MacroWor
         /* 漂移：湖面平移很小，河流按未缩放流速 */
         float vx = 0.0f, vz = 0.0f;
         float lx = f->x - reg->center_x, lz = f->z - reg->center_z;
-        const RegionData *c = qlcg_region_chunk_at(reg, lx, lz, NULL, NULL);
-        if (c) {
-            int vx_i = (int)floorf((lx - c->center_x + CHUNK_SIZE * .5f) / TERRAIN_GRID) + 1;
-            int vz_i = (int)floorf((lz - c->center_z + CHUNK_SIZE * .5f) / TERRAIN_GRID) + 1;
+        float clx, clz;
+        const RegionData *c = qlcg_region_chunk_at(reg, lx, lz, &clx, &clz);
+        if (c && c->step > 0 && c->width > 0 && c->height > 0) {
+            int vx_i = (int)lroundf(clx / c->step + (c->width - 1) * .5f);
+            int vz_i = (int)lroundf(clz / c->step + (c->height - 1) * .5f);
             vx_i = qlcg_clampi(vx_i, 0, c->width - 1);
             vz_i = qlcg_clampi(vz_i, 0, c->height - 1);
             int idx = vz_i * c->width + vx_i;
             float sp = hypotf(c->flow_x ? c->flow_x[idx] : 0.0f, c->flow_z ? c->flow_z[idx] : 0.0f);
             if (sp > 0.05f) {
                 float k = qlcg_minf(0.8f / sp, 0.35f);
-                vx = c->flow_x[idx] * k;
-                vz = c->flow_z[idx] * k;
+                vx = c->flow_x ? c->flow_x[idx] * k : 0;
+                vz = c->flow_z ? c->flow_z[idx] * k : 0;
             } else {
                 vx = 0.04f * sinf(age * 0.6f + f->rot);
                 vz = 0.04f * cosf(age * 0.5f + f->rot);
@@ -397,9 +398,9 @@ void qlcg_ice_visual_draw_flow(TerrainRenderer *tr, const float *mvp, const floa
         if (!f->used) continue;
         int t = f->tpl & 3;
         float *p = buf + (size_t)(off[t]++) * ICE_VIS_FLOATS;
-        p[0] = f->x;
+        p[0] = (float)(f->x - tr->anchor_x);
         p[1] = f->y;
-        p[2] = f->z;
+        p[2] = (float)(f->z - tr->anchor_z);
         p[3] = f->rot;
         p[4] = f->scale;
         p[5] = f->thickness;
@@ -416,19 +417,18 @@ void qlcg_ice_visual_draw_flow(TerrainRenderer *tr, const float *mvp, const floa
     glUniform1f(qlcg_gl_uniform(program, "uLightScale"), light_scale);
     glUniform3f(qlcg_gl_uniform(program, "uTint"), tint[0], tint[1], tint[2]);
     glBindBuffer(GL_ARRAY_BUFFER, v->ice_inst_vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(base * ICE_VIS_FLOATS * (int)sizeof(float)),
-                 buf, GL_DYNAMIC_DRAW);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);
     int cursor = 0;
     for (int t = 0; t < QLCG_ICE_FLOW_TEMPLATES; t++) {
         if (counts[t] <= 0) continue;
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)counts[t] * ICE_VIS_FLOATS * sizeof(float),
+                     buf + (size_t)cursor * ICE_VIS_FLOATS, GL_DYNAMIC_DRAW);
         glBindVertexArray(v->ice_tpl_vao[t]);
         glDrawElementsInstanced(GL_TRIANGLES, v->ice_tpl_idx[t], GL_UNSIGNED_SHORT, 0, counts[t]);
         cursor += counts[t];
     }
-    (void)cursor;
 }
 
 void qlcg_ice_visual_draw_cracks(TerrainRenderer *tr, const float *mvp, const float *cam,

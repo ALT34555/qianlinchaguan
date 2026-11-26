@@ -1,6 +1,7 @@
-/* 设置页：档案/界面/图像/操作 */
+/* 设置页的分类与预览确认 */
 #include "app/app_state.h"
 #include "core/dev_tools.h"
+#include "systems/world/world_infinite.h"
 #include "ui/ui_scroll.h"
 #include "ui/ui_layout.h"
 #include "ui/ui_touch.h"
@@ -12,6 +13,7 @@
 /* 虚拟按键布局编辑器：按住即拖，松手释放 */
 static int   s_layout_drag = -1;
 static float s_layout_off_x = 0.0f, s_layout_off_y = 0.0f;
+static bool s_key_bindings_open;
 
 #define SEL_ID_FONT     0x5E1EC7u
 #define SEL_ID_RES      0x5E1EC8u
@@ -26,6 +28,9 @@ static float s_layout_off_x = 0.0f, s_layout_off_y = 0.0f;
 #define SEL_ID_SCROLL_PALETTE 0x5E1ED1u
 #define SEL_ID_DEVICE   0x5E1ED2u
 #define SEL_ID_WINDOW   0x5E1ED3u
+#define SEL_ID_UNLIMITED_WEIGHT 0x5E1ED4u
+#define SEL_ID_ITEM_DURABILITY  0x5E1ED5u
+#define SETTINGS_CONTENT_SCROLL 0x5E771Du
 
 static const char *const k_res_ids[7] = {
     "auto", "320x240", "640x480", "960x540",
@@ -117,6 +122,7 @@ void settings_confirm_expire(void) {
 
 void settings_leave(void) {
     settings_confirm_cancel();
+    g_app.ui.capture_action = -1;
     s_axes.edited = false;
     s_graphics_edited = false;
 }
@@ -497,6 +503,100 @@ static void draw_touch_layout_editor(UiContext *ui) {
                           tk_of(ui, QL_INK_3));
 }
 
+static bool draw_key_bindings(UiLayout *layout, GameSettings *settings) {
+    UiContext *ui = layout->ui;
+    float z = ui->met.size, px = 11.5f*ui->met.scale;
+    float lh = ui_line_height(UI_FACE_BODY,px);
+    float row_h = fmaxf(30*z,lh+10*z);
+    float x = layout->x, w = layout->w;
+    for (int row=0;row<ACT_COUNT;row++) {
+        int act = (row + ACT_MAIN_HAND) % ACT_COUNT;
+        bool capturing = ui->capture_action == act;
+        float y = layout->cursor;
+        bool hover = ui_hit(ui,x,y,w,row_h);
+        if (capturing) {
+            ui_draw_rect(ui,x,y,w,row_h,tk_of(ui,QL_PRIMARY_SOFT));
+            ui_draw_rect(ui,x,y,3*z,row_h,tk_of(ui,QL_PRIMARY_UI));
+        } else if (hover) {
+            ui_draw_rect(ui,x,y,w,row_h,tk_of(ui,QL_SURFACE_HI));
+        }
+        char key[96];
+        if (capturing) {
+            snprintf(key,sizeof(key),"%s",tr(act==ACT_MAIN_HAND || act==ACT_OFF_HAND ?
+                     "settings.pressHandKey" : "settings.pressKey"));
+        } else {
+            const QlBind *bind = &settings->binds[act];
+            qlcg_bind_key_label(bind->key,bind->mods,key,sizeof(key));
+        }
+        float text_y = y + (row_h-lh)*.5f;
+        float key_w = fminf(w*.60f,(float)ui_text_width_px(ui,UI_FACE_MONO,px,false,key)+8*z);
+        ui_draw_text_ellipsis(ui,UI_FACE_BODY,px,false,x+10*z,text_y,
+                              fmaxf(0,w-key_w-24*z),0,qlcg_action_name(act),tk_of(ui,QL_INK_2));
+        ui_draw_text_ellipsis(ui,UI_FACE_MONO,px,false,x+w-key_w-10*z,text_y,key_w,2,key,
+                              tk_of(ui,capturing ? QL_PRIMARY_TEXT : QL_INK));
+        if (hover && ui->mouse_clicked) {
+            app_text_focus_clear();
+            ui->capture_action = capturing ? -1 : act;
+        }
+        layout->cursor += row_h + 2*z;
+        if (act == ACT_INTERACT) ui_layout_note(layout,tr("settings.handUse.hint"),true);
+    }
+    ui_layout_gap(layout,8*z);
+    const char *label = tr("settings.keys.reset");
+    float button_w = ui_text_width_px(ui,UI_FACE_BODY,px,false,label) + 28*z;
+    float button_h = ui_ctl_height(28*z,px);
+    bool reset = ui_btn(ui,x,layout->cursor,fminf(w,button_w),button_h,label,BTN_GHOST,false,px,false);
+    if (reset) {
+        qlcg_binds_default(settings->binds);
+        ui->capture_action = -1;
+    }
+    layout->cursor += button_h + layout->row_gap;
+    return reset;
+}
+
+static void draw_display_settings(UiLayout *layout, GameSettings *settings) {
+    const char *presets[DISPLAY_PRESET_COUNT] = {
+        [DISPLAY_PRESET_DEFAULT] = tr("settings.displayPreset.default"),
+        [DISPLAY_PRESET_DETAILED] = tr("character.detailed"),
+        [DISPLAY_PRESET_MINIMAL] = tr("settings.displayPreset.minimal")
+    };
+    const char *status_modes[] = {
+        tr("character.detailed"), tr("character.compact"), tr("character.hidden")
+    };
+    GameSettings next = *settings;
+    int active = qlcg_display_preset(settings);
+    int preset = ui_layout_labeled_segments(layout, tr("settings.displayPreset"), presets,
+                                            DISPLAY_PRESET_COUNT, active);
+    bool changed = preset >= 0 && preset != active;
+    if (changed) qlcg_apply_display_preset(&next, (DisplayPreset)preset);
+
+    changed |= ui_layout_checkbox(layout, tr("settings.clickIndicator"), &next.click_indicator);
+    changed |= ui_layout_checkbox(layout, tr("settings.showTopBar"), &next.show_top_bar);
+    int status = ui_layout_labeled_segments(layout, tr("character.display"), status_modes,
+                                            3, next.character_status);
+    if (status >= 0 && status != (int)next.character_status) {
+        next.character_status = (CharacterStatusMode)status;
+        changed = true;
+    }
+    changed |= ui_layout_checkbox(layout, tr("settings.aimHighlight"), &next.aim_highlight);
+    changed |= ui_layout_checkbox(layout, tr("settings.damageNumbers"), &next.damage_numbers);
+    bool hints_changed = ui_layout_checkbox(layout, tr("settings.gameplayHints"), &next.gameplay_hints);
+    changed |= hints_changed;
+    int crosshair = ui_layout_crosshair(layout, tr("settings.crosshair"), (int)next.crosshair);
+    if (crosshair >= 0 && crosshair != (int)next.crosshair) {
+        next.crosshair = (CrosshairStyle)crosshair;
+        changed = true;
+    }
+    if (!changed) return;
+    if (!qlcg_save_settings_disk(&next)) {
+        app_push_toast_k(UI_TOAST_ERROR, NULL, tr("settings.applyFailed"));
+        return;
+    }
+    *settings = next;
+    ui_set_click_indicator(layout->ui, next.click_indicator);
+    if (hints_changed) app_reset_tutorial_toasts(true);
+}
+
 void render_screen_settings(UiContext *ui) {
     bool saved_ripple = ui->suppress_button_ripple;
     ui->suppress_button_ripple = true;
@@ -547,16 +647,18 @@ void render_screen_settings(UiContext *ui) {
     bool mystery_on   = world_active && cheats_on;   /* 玄学页签：世界激活且允许作弊 */
 
     /* 左列书签页签 */
-    const char *tabs[5] = {
+    const char *tabs[] = {
         tr("settings.profile"),
         tr("settings.interface"),
+        tr("settings.display"),
         tr("settings.graphics"),
         tr("settings.controls"),
         tr("settings.mystery")
     };
-    int tab_count = mystery_on ? 5 : 4;
+    int tab_count = mystery_on ? SET_TAB_METAPHYSICS + 1 : SET_TAB_METAPHYSICS;
     if (!mystery_on && g_app.set_tab == SET_TAB_METAPHYSICS) {
         g_app.set_tab = SET_TAB_PROFILE;
+        ui_scroll_reset(ui, SETTINGS_CONTENT_SCROLL);
     }
     float tab_px = 14.0f * sc;
     float tab_w  = 96.0f * z;
@@ -578,11 +680,13 @@ void render_screen_settings(UiContext *ui) {
         if (act) {
             ui_shadow_soft(ui, tx + off, ty, tab_w, tab_h, 5.0f, 2.0f, tk_of(ui, QL_SHADOW_SM));
             ui_draw_rect(ui, tx + off, ty, tab_w, tab_h, tk_of(ui, QL_SURFACE));
-            ui_draw_border(ui, tx + off, ty, tab_w, tab_h, 1.0f, tk_of(ui, QL_LINE_SOFT));
+            if (!ui->menu_outline) ui_draw_border(ui, tx + off, ty, tab_w, tab_h, 1.0f, tk_of(ui, QL_LINE_SOFT));
             ui_draw_rect(ui, tx, ty, 2.0f * z, tab_h, tk_of(ui, QL_PRIMARY_UI));
         } else if (hov) {
             ui_draw_rect(ui, tx, ty, tab_w, tab_h, tk_of(ui, QL_ACCENT_SOFT));
         }
+        if (ui->menu_outline)
+            ui_draw_border(ui, tx + off, ty, tab_w, tab_h, 1.0f, tk_of(ui, act ? QL_LINE_PRIMARY : QL_LINE));
         ui_draw_text_ellipsis(ui, UI_FACE_DISPLAY, tab_px, false, tx + off + 14.0f * z,
                               ty + (tab_h - tab_px * 1.25f) * 0.5f,
                               qlcg_maxf(12.0f, tab_w - 20.0f * z), 0, tabs[i],
@@ -590,6 +694,8 @@ void render_screen_settings(UiContext *ui) {
         if (hov && ui->mouse_clicked) {
             ui->select_id = 0;
             ui->input_id  = 0;
+            ui->capture_action = -1;
+            if ((int)g_app.set_tab != i) ui_scroll_reset(ui, SETTINGS_CONTENT_SCROLL);
             g_app.set_tab = (SettingsSubTab)i;
         }
         ty += tab_h + 6.0f * z;
@@ -603,7 +709,7 @@ void render_screen_settings(UiContext *ui) {
 
     float ix = cx + 20.0f * z;
     float iw = qlcg_maxf(40.0f, cw - 40.0f * z);
-    float sc_off = ui_scroll_begin(ui, 0x5E771Du, cx, cy, cw, ch);
+    float sc_off = ui_scroll_begin(ui, SETTINGS_CONTENT_SCROLL, cx, cy, cw, ch);
     float start_y = cy + 18.0f * z - sc_off;
     char buf[256];
 
@@ -740,21 +846,6 @@ void render_screen_settings(UiContext *ui) {
                 changed = true;
             }
 
-            if (ui_layout_checkbox(&L, tr("settings.showTopBar"), &s->show_top_bar)) {
-                if (!qlcg_save_settings_disk(s)) {
-                    s->show_top_bar = !s->show_top_bar;
-                    app_push_toast_k(UI_TOAST_ERROR, NULL, tr("settings.applyFailed"));
-                }
-            }
-            const char *status_modes[]={tr("character.detailed"),tr("character.compact"),tr("character.hidden")};
-            int status=ui_layout_labeled_segments(&L,tr("character.display"),status_modes,3,s->character_status);
-            if (status>=0) { s->character_status=(CharacterStatusMode)status; changed=true; }
-            int cp = ui_layout_crosshair(&L, tr("settings.crosshair"), (int)s->crosshair);
-            if (cp >= 0) {
-                s->crosshair = (CrosshairStyle)cp;
-                changed = true;
-            }
-
             /* 字体下拉 + 重新扫描按钮 */
             {
                 const char *names[13];
@@ -823,6 +914,9 @@ void render_screen_settings(UiContext *ui) {
             }
             break;
         }
+        case SET_TAB_DISPLAY:
+            draw_display_settings(&L, s);
+            break;
         case SET_TAB_GRAPHICS: {
             if (!s_graphics_edited) s_graphics_draft = g_app.settings;
             s = s_confirm.kind == CONFIRM_RESET ? &s_candidate : &s_graphics_draft;
@@ -1044,21 +1138,11 @@ void render_screen_settings(UiContext *ui) {
             const char *views[]={tr("camera.first"),tr("camera.shoulder"),tr("camera.third")};
             int view=ui_layout_labeled_segments(&L,tr("camera.view"),views,3,s->camera_view);
             if (view>=0) { s->camera_view=(CameraView)view; changed=true; }
-            ui_layout_note(&L, tr("settings.handControls"), false);
-            const char *const action_keys[] = {"inv.use.main", "inv.use.off", "controls.openInventory","doll.inspect"};
-            const char *const input_keys[] = {"settings.mouse.primary", "settings.mouse.secondary", "settings.backpack.input","settings.interactKey"};
-            const char *const icons[] = {"btn-main-hand", "btn-off-hand", "btn-inventory","btn-interact"};
-            for (int i=0; i<4; ++i) {
-                float top=L.cursor, icon=23*z;
-                const SpriteDef *sp=ui_sprite_by_name(icons[i]);
-                if (sp) ui_sprite_icon4(ui,sp,L.x+L.indent,top,icon,
-                                        tk_of(ui,QL_SURFACE),tk_of(ui,QL_PRIMARY_UI),tk_of(ui,QL_ACCENT_UI));
-                L.indent+=icon+8*z;
-                ui_layout_kv(&L,tr(action_keys[i]),tr(input_keys[i]));
-                L.indent-=icon+8*z;
-                L.cursor=qlcg_maxf(L.cursor,top+icon+4*z);
+            if (ui_layout_fold(&L,0x5E1F02u,tr("settings.keys"),&s_key_bindings_open)) {
+                if (draw_key_bindings(&L,s)) changed = true;
+            } else {
+                ui->capture_action = -1;
             }
-            ui_layout_note(&L, tr("settings.handUse.hint"), true);
             ui_layout_divider(&L);
             /* 视角反转：鼠标、触屏与手柄共用 */
             if (ui_layout_checkbox(&L, tr("settings.invertLookX"), &s->invert_look_x)) changed = true;
@@ -1134,48 +1218,6 @@ void render_screen_settings(UiContext *ui) {
                 }
             }
 
-            float kpx = 11.5f * sc;
-            float klh = ui_line_height(UI_FACE_BODY, kpx);
-            float row_h = qlcg_maxf(30.0f * z, klh + 10.0f * z);
-            char kb[64], akey[24];
-            for (int i = 0; i < ACT_COUNT; i++) {
-                bool capturing = (ui->capture_action == i);
-                float ry = L.cursor;
-                bool hov = ui_hit(ui, ix, ry, iw, row_h);
-                if (capturing) {
-                    ui_draw_rect(ui, ix, ry, iw, row_h, tk_of(ui, QL_PRIMARY_SOFT));
-                    ui_draw_rect(ui, ix, ry, 3.0f * z, row_h, tk_of(ui, QL_PRIMARY_UI));
-                } else if (hov) {
-                    ui_draw_rect(ui, ix, ry, iw, row_h, tk_of(ui, QL_SURFACE_HI));
-                }
-                float ty2 = ry + (row_h - klh) * 0.5f;
-                if (capturing) {
-                    snprintf(kb, sizeof(kb), "%s", tr("settings.pressKey"));
-                } else {
-                    qlcg_bind_key_label(s->binds[i].key, s->binds[i].mods, kb, sizeof(kb));
-                }
-                snprintf(akey, sizeof(akey), "action.%d", i);
-                float kw = (float)ui_text_width_px(ui, UI_FACE_MONO, kpx, false, kb) + 16.0f * z;
-                ui_draw_text_ellipsis(ui, UI_FACE_BODY, kpx, false, ix + 10.0f * z, ty2,
-                                      qlcg_maxf(20.0f, iw - kw - 20.0f * z), 0,
-                                      tr(akey), tk_of(ui, QL_INK_2));
-                ui_draw_text_px_right(ui, UI_FACE_MONO, kpx, false, ix + iw - 10.0f * z, ty2,
-                                      kb, capturing ? tk_of(ui, QL_PRIMARY_TEXT) : tk_of(ui, QL_INK));
-                if (hov && ui->mouse_clicked) {
-                    ui->capture_action = capturing ? -1 : i;
-                }
-                L.cursor += row_h + 2.0f * z;
-            }
-            ui_layout_gap(&L, 8.0f * z);
-            const char *kr_lbl = tr("settings.keys.reset");
-            float rbw = (float)ui_text_width_px(ui, UI_FACE_BODY, 11.5f * sc, false, kr_lbl) + 28.0f * z;
-            float rbh = ui_ctl_height(28.0f * z, 11.5f * sc);
-            if (ui_btn(ui, ix, L.cursor, qlcg_minf(iw, rbw), rbh, kr_lbl,
-                       BTN_GHOST, false, 11.5f * sc, false)) {
-                qlcg_binds_default(s->binds);
-                changed = true;
-            }
-            L.cursor += rbh + L.row_gap;
             break;
         }
         case SET_TAB_METAPHYSICS: {
@@ -1224,6 +1266,26 @@ void render_screen_settings(UiContext *ui) {
                 changed = true;
             }
             if(g_app.world) {
+                const InventoryRules *rules=&g_app.world->inventory_rules;
+                const char *weight_modes[]={tr("settings.weight.off"),tr("settings.weight.self"),
+                                            tr("settings.weight.faction"),tr("settings.weight.all")};
+                const char *wear_modes[]={tr("settings.durability.normal"),tr("settings.durability.self"),
+                                          tr("settings.durability.faction"),tr("settings.durability.all")};
+                ui_layout_select(&L,SEL_ID_UNLIMITED_WEIGHT,tr("settings.unlimitedWeight"),
+                                 weight_modes,INV_SCOPE_COUNT,rules->unlimited_weight);
+                ui_layout_select(&L,SEL_ID_ITEM_DURABILITY,tr("settings.itemDurability"),
+                                 wear_modes,INV_SCOPE_COUNT,rules->no_wear);
+                if (g_app.world->opt.play_mode == PLAY_MODE_LEISURE) {
+                    int quality = ui_layout_doll_quality(&L, g_app.world->opt.doll_quality);
+                    if (quality >= 0 && quality != g_app.world->opt.doll_quality)
+                        qlcg_world_set_doll_quality(g_app.world, (DollQuality)quality);
+                }
+                bool spirit=g_app.world->spirit_walk;
+                if (ui_layout_checkbox(&L,tr("settings.spiritWalk"),&spirit)) {
+                    qlcg_terrain_set_spirit_walk(&g_app.terrain,g_app.region,g_app.world,s,spirit);
+                    changed=true;
+                }
+                ui_layout_note(&L,tr("settings.spiritWalk.hint"),true);
                 static bool expanded=false;
                 UiRow row=ui_row_auto(&L,"",false,0,28.0f*sc);
                 char title[160];snprintf(title,sizeof(title),"%s %s",expanded?"−":"+",tr("settings.astronomyBroadcast"));
@@ -1248,7 +1310,7 @@ void render_screen_settings(UiContext *ui) {
     }
 
     float total_h = ui_layout_end(&L) + 18.0f * z;
-    ui_scroll_end(ui, 0x5E771Du, total_h);
+    ui_scroll_end(ui, SETTINGS_CONTENT_SCROLL, total_h);
 
     /* 底栏 */
     float fy = page.y + page.h - fbtn_h - 4.0f * z;
@@ -1339,6 +1401,13 @@ void render_screen_settings(UiContext *ui) {
                     s->joystick_style = picked;
                     changed = true;
                 }
+            } else if (mystery_on && g_app.set_tab==SET_TAB_METAPHYSICS && picked<INV_SCOPE_COUNT &&
+                       (ui->select_result_id==SEL_ID_UNLIMITED_WEIGHT || ui->select_result_id==SEL_ID_ITEM_DURABILITY)) {
+                InventoryRules rules=g_app.world->inventory_rules;
+                if (ui->select_result_id==SEL_ID_UNLIMITED_WEIGHT) rules.unlimited_weight=(InventoryScope)picked;
+                else rules.no_wear=(InventoryScope)picked;
+                qlcg_world_set_inventory_rules(g_app.world,rules);
+                changed=true;
             } else if (ui->select_result_id == SEL_ID_LANG) {
                 if (picked < qlcg_i18n_count()) {
                     const QlLocaleMeta *m = qlcg_i18n_meta(picked);

@@ -4,7 +4,13 @@
 #include "world_civ_growth.h"
 #include "world_civ_economy.h"
 #include "world_claims.h"
+#include "world_town.h"
+#include "world_polity.h"
+#include "world_culture.h"
+#include "world_delta.h"
+#include "world_lot.h"
 #include "../dolls/doll_life.h"
+#include "../dolls/doll_caravan.h"
 #include "world_infinite.h"
 #include "event_state.h"
 #include <limits.h>
@@ -22,25 +28,34 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
     if (!w->neighbors || !w->claim_faction || !w->claim_type || !w->water || !w->chunk_type) return;
     if (qlcg_civ_growth_step(w,previous_day,cur_day)) w->territory_revision++;
     /* 置旗自立 */
-    if (w->opt.flag_independence && w->faction_count < MAX_FACTIONS && (int64_t)floor((double)cur_day/30)>(int64_t)floor((double)previous_day/30)) {
+    int vacancy=0;
+    while (vacancy<w->faction_count && w->factions[vacancy].active) vacancy++;
+    if (w->opt.flag_independence && vacancy < MAX_FACTIONS && (int64_t)floor((double)cur_day/30)>(int64_t)floor((double)previous_day/30)) {
         if(w->chunk_claims) {
             for(int step=0;step<4;step++) {
                 int direction=((unsigned)cur_day+step)%4;
                 int cx=player_cx+qlcg_claim_directions[direction][0];
                 int cz=player_cz+qlcg_claim_directions[direction][1];
-                if(!qlcg_claims_canonical(w,&cx,cz)||qlcg_claims_at(w,cx,cz)||!qlcg_claims_land(w,cx,cz)) continue;
+                if(!qlcg_claims_canonical(w,&cx,cz) || qlcg_district_owner(w,cx,cz)>=0 ||
+                   qlcg_lot_local(w,cx,cz) || !qlcg_claims_land(w,cx,cz)) continue;
                 float x=(cx+.5f)*CHUNK_SIZE,z=(cz+.5f)*CHUNK_SIZE;
-                int cell=qlcg_world_cell_at_wxz(w,x,z),id=w->faction_count;
+                int cell=qlcg_world_cell_at_wxz(w,x,z),id=vacancy;
                 TerritoryFaction f={.active=true,.id=id,
-                    .flag_cell=cell,.cx=cx,.cz=cz,.wx=x,.wz=z,.level=1,.claim_radius=1};
+                    .flag_cell=cell,.cx=cx,.cz=cz,.wx=x,.wz=z,.level=0,
+                    .doll_birth_day=w->life_days};
                 char salt[32];
                 snprintf(salt,sizeof(salt),"day:%d",cur_day);
                 qlcg_faction_init_identity(&f,w->opt.seed,salt,NULL);
+                f.occupations[DOLL_ROLE_PROCESS]=0;f.occupations[DOLL_JOB_FORAGER]=1;
                 qlcg_faction_generate_name(&f,w->chunk_type[cell],&w->opt);
-                if(!qlcg_claims_seed(w,&f)) break;
-                w->factions[w->faction_count++]=f;
+                if(!qlcg_claims_add(w,cx,cz,id,QLCG_FLAG_CHUNK)) break;
+                qlcg_culture_assign(w,&f);
+                w->factions[id]=f;
+                if (id==w->faction_count) w->faction_count++;
+                if (qlcg_claims_refresh_flag_cell(w,cell) && w->jurisdiction) qlcg_polity_jurisdictions(w);
+                qlcg_world_seed_flag_settlement(w,w->factions+id,true);
                 w->territory_revision++;
-                qlcg_civ_economy_update(w,cur_day,cur_day,false);
+                qlcg_civ_economy_found(w,w->factions+id,cur_day,450,24);
                 break;
             }
             return;
@@ -51,9 +66,10 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
         if (pcell<0 || pcell>=w->cell_count) return;
         int target = w->neighbors[pcell * 8 + (unsigned)cur_day % 8];
         if (target>=0 && target<w->cell_count && !w->water[target] && w->claim_faction[target] < 0) {
-            int fid = w->faction_count++;
+            int fid=vacancy;
+            if (fid==w->faction_count) w->faction_count++;
             TerritoryFaction *nf = &w->factions[fid];
-            nf->active = true;
+            *nf=(TerritoryFaction){.active=true,.doll_birth_day=w->life_days};
             nf->id = fid;
             nf->is_player = false;
             nf->flag_cell  = target;
@@ -64,18 +80,34 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
             snprintf(salt, sizeof(salt), "day:%d", cur_day);
             qlcg_faction_init_identity(nf, w->opt.seed, salt, NULL);
             qlcg_faction_generate_name(nf, w->chunk_type[target], &w->opt);
-            nf->level = 1;
-            nf->claim_radius = 1;
+            qlcg_culture_assign(w,nf);
+            nf->occupations[DOLL_ROLE_PROCESS]=0;nf->occupations[DOLL_JOB_FORAGER]=1;
+            nf->level = 0;
             w->claim_faction[target] = (int16_t)fid;
             w->claim_type[target] = 2;
             w->chunk_type[target] = 9001;
             w->territory_revision++;
-            qlcg_civ_economy_update(w,cur_day,cur_day,false);
+            qlcg_civ_economy_found(w,nf,cur_day,450,24);
         }
     }
 }
 
-static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bool jump,bool schedule) {
+static int playing_faction(const MacroWorld *w,int cx,int cz,bool here,QlcgDollRef host) {
+    if (host.camp_uid[0]) {
+        int focus=-1;
+        if (host.plane_x==w->opt.plane_x && host.plane_z==w->opt.plane_z)
+            qlcg_doll_resolve(w,host,NULL,&focus);
+        return focus;
+    }
+    if (!here) return -1;
+    int owner=qlcg_district_owner(w,cx,cz);
+    if (owner>=0) return owner;
+    for (int i=0;i<w->faction_count;i++)
+        if (w->factions[i].active && w->factions[i].is_player) return i;
+    return -1;
+}
+
+static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bool jump,bool schedule,bool here,QlcgDollRef host) {
     int previous_day=w->last_civ_day;
     bool enabled=w->opt.artificial_enabled;
     if (cur_day<previous_day) return;
@@ -91,22 +123,52 @@ static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bo
     int64_t stop=(int64_t)previous_day+CIV_DAYS_PER_UPDATE;
     if (stop>cur_day) stop=cur_day;
     for (int day=previous_day+1;day<=stop;day++) {
+        int64_t boundary=(int64_t)day*1440;
+        if (enabled && (!w->life_clock_ready || w->life_minute<boundary)) qlcg_doll_life_clock(w,boundary*60000.);
         if (schedule) qlcg_schedule_natural_event(w,day,true);
         if (!qlcg_civ_economy_update(w,day-1,day,enabled)) break;
         w->last_civ_enabled=enabled;
         w->last_civ_day=day;
-        if (enabled) grow_tile(w,day-1,day,player_cx,player_cz);
+        if (enabled) {
+            grow_tile(w,day-1,day,player_cx,player_cz);
+            qlcg_flag_sites_advance(w,(double)day);
+            qlcg_caravans_day(w,day,playing_faction(w,player_cx,player_cz,here,host));
+        }
     }
 }
 
-static void update_artificial(MacroWorld *w,double unix_ms,int player_cx,int player_cz,bool jump) {
+static void simulate_tile(MacroWorld *w,double ms,int day,int cx,int cz,bool here,bool jump,bool schedule,QlcgDollRef host) {
+    bool tick=!w->life_clock_ready || floor(ms/60000.)!=w->life_minute;
+    bool new_day=day!=w->last_civ_day;
+    bool daily=!jump && w->opt.artificial_enabled && w->last_civ_day!=INT_MIN && day>w->last_civ_day;
+    if (!daily) qlcg_doll_life_clock(w,ms);
+    qlcg_terrain_edit_clock(w,ms);
+    if (daily) qlcg_flag_sites_advance(w,(double)w->last_civ_day);
+    update_tile(w,day,cx,cz,jump,schedule,here,host);
+    if (daily && w->last_civ_day==day) qlcg_doll_life_clock(w,ms);
+    if ((tick || new_day || jump) && (!daily || w->last_civ_day==day)) qlcg_flag_sites_advance(w,ms/86400000.);
+    if ((tick || new_day) && !jump && w->last_civ_day==day) qlcg_civ_temple_observances(w,ms);
+    if (tick && !jump && w->opt.artificial_enabled && w->last_civ_day==day) {
+        for (int i=0;i<w->faction_count && i<MAX_FACTIONS;i++) {
+            const TerritoryFaction *tf=w->factions+i;
+            if (tf->active && !qlcg_civ_player_is_leader(w,tf) &&
+                qlcg_civ_faction_attention(w,tf,cx,cz,here)==CIV_ATTN_CONCERNED)
+                qlcg_civ_leader_logistics(w,tf,0,0);
+        }
+    }
+    if (tick && !jump && w->opt.artificial_enabled && w->last_civ_day==day &&
+        (!new_day || w->life_minute%1440)) qlcg_caravan_follow(w,playing_faction(w,cx,cz,here,host),cx,cz,here);
+}
+
+static void update_artificial(MacroWorld *w,double unix_ms,int player_cx,int player_cz,bool jump,QlcgDollRef host) {
     if (!w || !isfinite(unix_ms)) return;
     double day=floor(unix_ms/86400000.0);
     if (day<=INT_MIN || day>INT_MAX-2440588) return;
     int cur_day=(int)day;
     double x=((double)player_cx+.5)*CHUNK_SIZE,z=((double)player_cz+.5)*CHUNK_SIZE;
     const MacroWorld *player_tile=qlcg_world_flat(w)?qlcg_infinite_resolve(w,x,z,&x,&z):w;
-    update_tile(w,cur_day,player_tile==w?player_cx:w->spawn_cx,player_tile==w?player_cz:w->spawn_cz,jump,true);
+    simulate_tile(w,unix_ms,cur_day,player_tile==w?player_cx:w->civ_spawn_cx,
+                  player_tile==w?player_cz:w->civ_spawn_cz,player_tile==w,jump,true,host);
     if (!w || !w->planes || w->planes->count<2) return;
     static const MacroWorld *last_root;
     static size_t cursor;
@@ -116,21 +178,28 @@ static void update_artificial(MacroWorld *w,double unix_ms,int player_cx,int pla
         MacroWorld *tile=w->planes->items[(cursor++)%count];
         if (tile==w) continue;
         uint32_t surface=tile->surface_revision,farms=qlcg_civ_farms_revision(tile),territory=tile->territory_revision;
+        uint32_t camps=tile->caravan_revision;
         tile->plant_calendar=w->plant_calendar;
-        update_tile(tile,cur_day,player_tile==tile?(int)floor(x/CHUNK_SIZE):tile->spawn_cx,
-                    player_tile==tile?(int)floor(z/CHUNK_SIZE):tile->spawn_cz,jump,false);
+        simulate_tile(tile,unix_ms,cur_day,player_tile==tile?(int)floor(x/CHUNK_SIZE):tile->civ_spawn_cx,
+                      player_tile==tile?(int)floor(z/CHUNK_SIZE):tile->civ_spawn_cz,player_tile==tile,jump,false,host);
         if (tile->surface_revision!=surface || qlcg_civ_farms_revision(tile)!=farms)
             qlcg_civ_economy_invalidate_farms(w,tile->surface_revision!=surface);
         if (tile->territory_revision!=territory) w->territory_revision++;
+        if (tile->caravan_revision!=camps) w->caravan_revision++;
     }
 }
 
 void qlcg_world_update_artificial(MacroWorld *w,double unix_ms,int player_cx,int player_cz) {
-    update_artificial(w,unix_ms,player_cx,player_cz,false);
+    update_artificial(w,unix_ms,player_cx,player_cz,false,(QlcgDollRef){0});
+}
+
+void qlcg_world_update_artificial_for(MacroWorld *w,double unix_ms,int cx,int cz,QlcgDollRef host) {
+    qlcg_world_set_active_host(w,host);
+    update_artificial(w,unix_ms,cx,cz,false,host);
 }
 
 void qlcg_world_jump_artificial_date(MacroWorld *w,double unix_ms,int player_cx,int player_cz) {
-    update_artificial(w,unix_ms,player_cx,player_cz,true);
+    update_artificial(w,unix_ms,player_cx,player_cz,true,(QlcgDollRef){0});
     if (!w || !isfinite(unix_ms)) return;
     if (!w->planes) qlcg_doll_life_jump(w,unix_ms);
     else for (size_t i=0;i<w->planes->count;i++) qlcg_doll_life_jump(w->planes->items[i],unix_ms);

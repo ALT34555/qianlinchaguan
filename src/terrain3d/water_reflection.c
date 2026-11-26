@@ -96,12 +96,12 @@ void qlcg_reflection_clip(float p[16],const float view[16],float camera_y,float 
     float scale=2/dot;p[2]=n[0]*scale;p[6]=n[1]*scale;p[10]=n[2]*scale+1;p[14]=n[3]*scale;
 }
 void qlcg_reflection_render(TerrainRenderer *tr,const WaterReflection choices[2],const RegionData *reg,
-    const MacroWorld *w,const CalendarClock *clock,int utc,const GameSettings *s,int width,int height) {
+    const MacroWorld *w,const CalendarClock *clock,int utc,const GameSettings *s,int width,int height,
+    GLuint framebuffer,const GLint viewport[4]) {
     if(!s->mirror_reflections||(!choices[0].valid&&!choices[1].valid)) {
         for(int k=0;k<2;k++)tr->reflection_targets[k].valid=0;
         return;
     }
-    GLint framebuffer,viewport[4];glGetIntegerv(GL_FRAMEBUFFER_BINDING,&framebuffer);glGetIntegerv(GL_VIEWPORT,viewport);
     float scale=fminf(.5f,1024.0f/fmaxf(width,height));
     int rw=(int)fmaxf(1,floorf(width*scale)),rh=(int)fmaxf(1,floorf(height*scale));
     float shake=tr->cam_shake;tr->cam_shake=0;

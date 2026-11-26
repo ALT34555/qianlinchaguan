@@ -17,7 +17,39 @@ VegetationDensity qlcg_vegetation_density(int level) {
     return levels[qlcg_clampi(level, 0, QLCG_MAX_VEGETATION_DENSITY)];
 }
 
-/* 返回默认游戏设置（对齐 base） */
+static const struct {
+    bool show_top_bar;
+    CharacterStatusMode status;
+    CrosshairStyle crosshair;
+    bool aim_highlight;
+    bool damage_numbers;
+} display_presets[DISPLAY_PRESET_COUNT] = {
+    [DISPLAY_PRESET_DEFAULT]  = {false, CHAR_STATUS_COMPACT, CROSSHAIR_DOT, true,true},
+    [DISPLAY_PRESET_DETAILED] = {true, CHAR_STATUS_DETAILED, CROSSHAIR_CROSS, true,true},
+    [DISPLAY_PRESET_MINIMAL]  = {false, CHAR_STATUS_HIDDEN, CROSSHAIR_NONE, false,false}
+};
+
+void qlcg_apply_display_preset(GameSettings *s, DisplayPreset preset) {
+    if ((unsigned)preset >= DISPLAY_PRESET_COUNT) return;
+    s->show_top_bar = display_presets[preset].show_top_bar;
+    s->character_status = display_presets[preset].status;
+    s->crosshair = display_presets[preset].crosshair;
+    s->aim_highlight = display_presets[preset].aim_highlight;
+    s->damage_numbers = display_presets[preset].damage_numbers;
+}
+
+int qlcg_display_preset(const GameSettings *s) {
+    for (int i = 0; i < DISPLAY_PRESET_COUNT; ++i) {
+        if (s->show_top_bar == display_presets[i].show_top_bar &&
+            s->character_status == display_presets[i].status &&
+            s->crosshair == display_presets[i].crosshair &&
+            s->aim_highlight == display_presets[i].aim_highlight &&
+            s->damage_numbers == display_presets[i].damage_numbers) return i;
+    }
+    return -1;
+}
+
+/* 返回默认游戏设置 */
 GameSettings qlcg_default_settings(void) {
     GameSettings s;
     memset(&s, 0, sizeof(s));
@@ -28,10 +60,8 @@ GameSettings qlcg_default_settings(void) {
     strncpy(s.ren_ming, "赤", sizeof(s.ren_ming) - 1);
     s.measurement_system    = MEAS_METRIC;
     s.theme                 = THEME_AUTO;
-    s.show_top_bar          = false;
-    s.crosshair             = CROSSHAIR_DOT;
+    qlcg_apply_display_preset(&s, DISPLAY_PRESET_DEFAULT);
     s.camera_view           = CAMERA_FIRST_PERSON;
-    s.character_status      = CHAR_STATUS_DETAILED;
     s.profile_palette_to_ui = true;
     s.ui_scale              = 1.0f;
 
@@ -40,6 +70,8 @@ GameSettings qlcg_default_settings(void) {
     s.text_scale          = 1.0f;
     strncpy(s.font_id, "system", sizeof(s.font_id) - 1);
     s.reduce_motion = false;
+    s.click_indicator = false;
+    s.gameplay_hints = true;
     s.binds_magic = QLCG_BINDS_MAGIC;
     qlcg_binds_default(s.binds);
     s.interface_main_color = 0xCB3A56u;
@@ -168,6 +200,20 @@ void qlcg_touch_layout_default(GameSettings *s) {
 
 static unsigned char s_settings_raw[sizeof(GameSettings)];
 
+static void settings_migrate_v5(GameSettings *dst, size_t n) {
+    const size_t bind_end = offsetof(GameSettings, binds) + QLCG_SETTINGS_PREFIX_BINDS * sizeof(QlBind);
+    const size_t new_tail = offsetof(GameSettings, interface_main_color);
+    const size_t align = _Alignof(uint32_t);
+    const size_t old_tail = (bind_end + align - 1) / align * align;
+    const size_t tail_cap = offsetof(GameSettings, touch_action_layout) - new_tail;
+    memcpy(dst, s_settings_raw, n < bind_end ? n : bind_end);
+    if (n > old_tail) {
+        size_t tail_size = n - old_tail;
+        memcpy((unsigned char *)dst + new_tail, s_settings_raw + old_tail,
+               tail_size < tail_cap ? tail_size : tail_cap);
+    }
+}
+
 /* v4 旧档搬到当前布局；短文件只补可用字节 */
 static void settings_migrate_v4(GameSettings *dst, size_t n) {
     const size_t pre = offsetof(GameSettingsV4, binds);
@@ -194,13 +240,27 @@ void qlcg_load_settings_disk(GameSettings *s) {
     if (!fp) return;
     /* 以传入值为底：旧文件读不满时，末尾新增字段保留默认 */
     GameSettings tmp = *s;
+    tmp.click_indicator = false;
+    tmp.aim_highlight = display_presets[DISPLAY_PRESET_DEFAULT].aim_highlight;
+    tmp.damage_numbers = true;
+    tmp.gameplay_hints = true;
+    tmp.character_status = CHAR_STATUS_DETAILED;
+    QlBind defaults[ACT_COUNT];
+    qlcg_binds_default(defaults);
+    memcpy(tmp.binds + QLCG_SETTINGS_PREFIX_BINDS, defaults + QLCG_SETTINGS_PREFIX_BINDS,
+           (ACT_COUNT - QLCG_SETTINGS_PREFIX_BINDS) * sizeof(QlBind));
     char magic[8] = { 0 };
     size_t got = fread(magic, 1, sizeof(magic), fp);
     if (got != sizeof(magic)) {
         fclose(fp);
         return;
     }
-    bool recent=!memcmp(magic,QLCG_SETTINGS_MAGIC,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V9,8) ||
+    bool recent=!memcmp(magic,QLCG_SETTINGS_MAGIC,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V14,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V13,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V12,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V11,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V10,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V9,8) ||
                 !memcmp(magic,QLCG_SETTINGS_MAGIC_V8,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V7,8);
     bool old_scale=!recent;
     if (recent || !memcmp(magic,QLCG_SETTINGS_MAGIC_V6,8)) {
@@ -214,7 +274,7 @@ void qlcg_load_settings_disk(GameSettings *s) {
 #ifdef _WIN32
         size_t n=fread(s_settings_raw,1,sizeof(s_settings_raw),fp); fclose(fp);
         if(!memcmp(magic,QLCG_SETTINGS_MAGIC_V4,8)) settings_migrate_v4(&tmp,n);
-        else if(!memcmp(magic,QLCG_SETTINGS_MAGIC_V5,8)) { if(n) memcpy(&tmp,s_settings_raw,n < offsetof(GameSettings,touch_action_layout) ? n : offsetof(GameSettings,touch_action_layout)); }
+        else if(!memcmp(magic,QLCG_SETTINGS_MAGIC_V5,8)) settings_migrate_v5(&tmp,n);
         else return;
         tmp.profile.name[sizeof(tmp.profile.name)-1]=0; tmp.ren_ming[sizeof(tmp.ren_ming)-1]=0;
         tmp.font_id[sizeof(tmp.font_id)-1]=0; tmp.locale[sizeof(tmp.locale)-1]=0;
@@ -273,8 +333,6 @@ void qlcg_load_settings_disk(GameSettings *s) {
         tmp.binds_magic = QLCG_BINDS_MAGIC;
         qlcg_binds_default(tmp.binds);
     }
-    QlBind defaults[ACT_COUNT];
-    qlcg_binds_default(defaults);
     for (int i=0;i<ACT_COUNT;i++) {
         if (tmp.binds[i].key==0xE5 || tmp.binds[i].key==0xE7) {
             tmp.binds[i].key=defaults[i].key;

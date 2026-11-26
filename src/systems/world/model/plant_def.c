@@ -583,6 +583,10 @@ int qlcg_pd_load(const char *dir) {
     add_file("jun.json");
     add_file("yao-additional.json");
     add_file("aquatic.json");
+    /* 旧存档沿用原先的物种序号 */
+    add_file("herbaceous/nong.huanggua.json");
+    add_file("herbaceous/nong.hulu.json");
+    add_file("herbaceous/nong.putao.json");
 
     for (int i = 0; i < g_file_count; i++) {
         snprintf(path, sizeof(path), "%s/%s", dir, g_files[i]);
@@ -811,7 +815,7 @@ int qlcg_pd_build_def_ex(const char *id, int season, int force_normal, PdDef *ou
 
     const PdVariant *variant = (state == PD_STATE_NORMAL) ? &sp->base
                              : (sp->has_state[state] ? &sp->state[state] : &sp->base);
-    int declared = force_normal ? PD_STATE_NORMAL
+    int declared = force_normal && pd_num(&sp->base.params, "stakeHeight", 0) <= 0 ? PD_STATE_NORMAL
                  : (state_allowed(sp, state) ? state : PD_STATE_NORMAL);
 
     /* 同 toPlantDef：无花/果时退回普通态 */

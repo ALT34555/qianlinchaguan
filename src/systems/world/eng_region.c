@@ -15,7 +15,7 @@
 EngResult qlcg_eng_region_brush(RegionData *reg, MacroWorld *w, EngToolType tool,
                            float lx, float lz, float radius, int season_idx, const GameSettings *s) {
     if (!reg || !w || !s || !isfinite(lx) || !isfinite(lz) || !isfinite(radius) || radius<=0 ||
-        tool<=ENG_TOOL_NONE || tool>=ENG_TOOL_COUNT || tool==ENG_TOOL_RIVER_DIVERT) return ENG_NO_CHANGE;
+        tool<=ENG_TOOL_NONE || tool>=ENG_TOOL_COUNT || tool==ENG_TOOL_RIVER_DIVERT || tool==ENG_TOOL_TUNNEL) return ENG_NO_CHANGE;
     if (reg->stream) {
         if(tool==ENG_TOOL_DIG_LAKE && radius<=128) {
             float x=reg->center_x+lx,z=reg->center_z+lz;

@@ -6,9 +6,6 @@
 #include "../world/model/doll_model.h"
 
 enum { QLCG_DOLL_RESIDENTS = 3 };
-enum { DOLL_ROLE_GATHER, DOLL_ROLE_PROCESS, DOLL_ROLE_PATROL };
-enum { DOLL_STATE_WALK, DOLL_STATE_WORK, DOLL_STATE_CAMPFIRE, DOLL_STATE_SLEEP, DOLL_STATE_WATCH,
-       DOLL_STATE_APPROACH, DOLL_STATE_RETURN, DOLL_STATE_PROTECT, DOLL_STATE_PATROL };
 typedef struct {
     uint32_t id;
     int slot,role,state;
@@ -18,6 +15,7 @@ typedef struct {
     const QlcgDollType *type;
     QlcgDollDayKind day_kind;
     float scale,gait,gait_phase;
+    QlcgDollBody body;
 } QlcgDollSample;
 
 typedef struct {float speed,phase;} QlcgDollGait;
@@ -29,23 +27,28 @@ bool qlcg_doll_sample(const TerritoryFaction *f,int slot,double unix_ms,
                      int utc_offset_minutes,QlcgDollSample *out);
 typedef struct {
     const TerritoryFaction *faction;
+    const QlcgCulture *culture;
     QlcgSettlementPart parts[QLCG_SETTLEMENT_PARTS];
     QlcgFarmPlot plots[QLCG_CIV_FARMS];
     int part_count,plot_count;
-    float yaw,cosine,sine,campfire[2];
-    bool has_world;
+    float yaw,cosine,sine,campfire[2],priest_center[2];
+    uint32_t builder_slots;
+    float worksites[QLCG_CIV_POP_MAX][3];
+    bool has_world,has_altar,has_lot_fire;
 } QlcgDollCamp;
+QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,int utc_offset_minutes);
 void qlcg_doll_prepare_camp(const MacroWorld *world,const TerritoryFaction *f,QlcgDollCamp *camp);
 bool qlcg_doll_sample_camp(const QlcgDollCamp *camp,int slot,double unix_ms,
                           int utc_offset_minutes,QlcgDollSample *out);
 bool qlcg_doll_sample_resident(const QlcgDollCamp *camp,int slot,int role,uint32_t id,double unix_ms,
                               int utc_offset_minutes,QlcgDollSample *out);
+bool qlcg_doll_sample_town(const MacroWorld *w,const TerritoryFaction *f,int index,double unix_ms,
+                           int offset,QlcgDollSample *out);
 bool qlcg_doll_sample_world(const MacroWorld *world,const TerritoryFaction *f,int slot,double unix_ms,
                            int utc_offset_minutes,QlcgDollSample *out);
 QlcgDollAction qlcg_doll_render_action(const QlcgDollSample *sample);
 float qlcg_doll_render_phase(const QlcgDollSample *sample,double real_seconds);
 void qlcg_doll_render_pose(const QlcgDollSample *sample,double real_seconds,float out[QLCG_DOLL_BONE_COUNT*16]);
 float qlcg_doll_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f);
-const char *qlcg_doll_role_name(int role);
 const char *qlcg_doll_state_name(int state);
 #endif

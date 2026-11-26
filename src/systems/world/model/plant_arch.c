@@ -59,12 +59,15 @@ void qlcg_plant_nong_cong(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_da(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_dao(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_ganzhe(LpBuilder *, const PdDef *, int, int);
+void qlcg_plant_nong_huanggua(LpBuilder *, const PdDef *, int, int);
+void qlcg_plant_nong_hulu(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_huluobo(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_huma(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_jiu(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_ma(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_mai(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_mianhua(LpBuilder *, const PdDef *, int, int);
+void qlcg_plant_nong_putao(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_sang(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_song(LpBuilder *, const PdDef *, int, int);
 void qlcg_plant_nong_su(LpBuilder *, const PdDef *, int, int);
@@ -209,12 +212,15 @@ static const struct {
     { "nong.da", qlcg_plant_nong_da },
     { "nong.dao", qlcg_plant_nong_dao },
     { "nong.ganzhe", qlcg_plant_nong_ganzhe },
+    { "nong.huanggua", qlcg_plant_nong_huanggua },
+    { "nong.hulu", qlcg_plant_nong_hulu },
     { "nong.huluobo", qlcg_plant_nong_huluobo },
     { "nong.huma", qlcg_plant_nong_huma },
     { "nong.jiu", qlcg_plant_nong_jiu },
     { "nong.ma", qlcg_plant_nong_ma },
     { "nong.mai", qlcg_plant_nong_mai },
     { "nong.mianhua", qlcg_plant_nong_mianhua },
+    { "nong.putao", qlcg_plant_nong_putao },
     { "nong.sang", qlcg_plant_nong_sang },
     { "nong.song", qlcg_plant_nong_song },
     { "nong.su", qlcg_plant_nong_su },

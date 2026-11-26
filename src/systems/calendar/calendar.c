@@ -305,12 +305,12 @@ void qlcg_calendar_format_topbar(const CalendarSnapshot *snap, CalendarMode mode
                  snap->chinese.year_ganzhi, snap->chinese.month_name, snap->chinese.day_name,
                  snap->gregorian.hour, snap->gregorian.minute, tz_str, snap->season_name);
     } else if (mode == CALENDAR_GREGORIAN) {
-        snprintf(buf, cap, tr("calendar.topbar.gregorian"),
-                 snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
+        snprintf(buf, cap, tr(snap->gregorian.year<=0?"calendar.topbar.gregorianBce":"calendar.topbar.gregorian"),
+                 snap->gregorian.year<=0?1-snap->gregorian.year:snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
                  snap->gregorian.hour, snap->gregorian.minute, tz_str, snap->season_name);
     } else {
-        snprintf(buf, cap, tr("calendar.topbar.default"),
-                 snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
+        snprintf(buf, cap, tr(snap->gregorian.year<=0?"calendar.topbar.defaultBce":"calendar.topbar.default"),
+                 snap->gregorian.year<=0?1-snap->gregorian.year:snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
                  snap->chinese.month_name, snap->chinese.day_name,
                  snap->gregorian.hour, snap->gregorian.minute, tz_str, snap->season_name);
     }

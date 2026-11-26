@@ -26,6 +26,7 @@ typedef struct {
     int type,variant,material,downstream_side;
 } OxbowPlan;
 typedef struct {
+    RiverStation station;
     float bank_level;
     int has_bank_level;
     float height,level,east,north,discharge,width,grade;
@@ -34,6 +35,7 @@ typedef struct {
     int kind,decorative,fresh;
     float damp,sediment;
     float channel_depth,waterfall_rock;
+    bool near_source_drop;
     SourceWaterEffects source_effects;
 } RiverSurfaceSample;
 
@@ -44,6 +46,7 @@ typedef struct {
 enum { RIVER_EDIT_OK, RIVER_EDIT_INVALID, RIVER_EDIT_UPHILL, RIVER_EDIT_LOOP,
        RIVER_EDIT_OUTSIDE, RIVER_EDIT_TARGET, RIVER_EDIT_ATTACHED, RIVER_EDIT_MEMORY, RIVER_EDIT_ENDPOINT };
 typedef struct {
+    RiverStation station;
     float shore_level;
     float   level;      /* -1e9 表示无水 */
     float   cut;        /* 河道下切深度 */
@@ -57,6 +60,7 @@ typedef struct {
     SourceWaterEffects source_effects;
     int decorative;
     float damp,sediment,channel_depth,waterfall_rock;
+    bool near_source_drop;
 } HydrologySample;
 
 

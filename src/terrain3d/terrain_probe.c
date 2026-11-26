@@ -1,9 +1,15 @@
+#include "core/mesh_ray.h"
 /* 山川拾取：射线与瞄准探针 */
+#include "systems/world/cave_water.h"
 #include "terrain_view.h"
+#include "systems/world/cave_deposits.h"
 #include "terrain_dolls.h"
 #include "../systems/world/world_civ_economy.h"
 #include "../systems/world/world_infinite.h"
 #include "../systems/world/world_settlement.h"
+#include "../systems/world/world_lot.h"
+#include "../systems/world/model/flag_plot.h"
+#include "../systems/world/world_caves.h"
 #include "../systems/world/world_prop_edit.h"
 #include "../core/i18n.h"
 #include "../systems/world/faction_naming.h"
@@ -25,8 +31,9 @@ bool qlcg_terrain_raycast(const TerrainRenderer *tr, const RegionData *reg,
                           float ray_dx, float ray_dy, float ray_dz,
                           float *out_lx, float *out_ly, float *out_lz, float *out_dist) {
     if (!reg) return false;
-    float t = 0.5f;
-    for (int i = 0; i < 160; i++) {
+    bool submerged=ray_oy<qlcg_water_at_xyz(reg,ray_ox,ray_oy,ray_oz).level;
+    float t = 0.25f, prev_t = 0.0f;
+    for (int i = 0; i < 360; i++) {
         float px = ray_ox + ray_dx * t;
         float py = ray_oy + ray_dy * t;
         float pz = ray_oz + ray_dz * t;
@@ -41,97 +48,92 @@ bool qlcg_terrain_raycast(const TerrainRenderer *tr, const RegionData *reg,
         float gh = qlcg_region_height_at(reg, px, pz);
         float wl = qlcg_region_water_at(reg, px, pz);
         float surf = qlcg_maxf(gh, wl);
-        if (py <= surf) {
-            if (out_lx)   *out_lx   = px;
-            if (out_ly)   *out_ly   = surf;
-            if (out_lz)   *out_lz   = pz;
-            if (out_dist) *out_dist = t;
-            return true;
+        if (chunk->caves) {
+            float plane=qlcg_water_at_xyz(reg,px,py,pz).level;
+            if (!submerged && py<=plane && ray_oy+ray_dy*prev_t>=plane-.05f) {
+                wl=plane;
+                if (out_lx)   *out_lx   = px;
+                if (out_ly)   *out_ly   = wl;
+                if (out_lz)   *out_lz   = pz;
+                if (out_dist) *out_dist = t;
+                return true;
+            }
+            float air = qlcg_cave_air_at(reg, px, py, pz);
+            if (!isfinite(air)) return false;
+            if (air <= 0.0f) {
+                float lo = prev_t, hi = t;
+                for (int k = 0; k < 5; k++) {
+                    float mid = 0.5f * (lo + hi);
+                    float ma = qlcg_cave_air_at(reg, ray_ox + ray_dx * mid, ray_oy + ray_dy * mid, ray_oz + ray_dz * mid);
+                    if (ma <= 0.0f) hi = mid; else lo = mid;
+                }
+                float ht = 0.5f * (lo + hi);
+                if (out_lx)   *out_lx   = ray_ox + ray_dx * ht;
+                if (out_ly)   *out_ly   = ray_oy + ray_dy * ht;
+                if (out_lz)   *out_lz   = ray_oz + ray_dz * ht;
+                if (out_dist) *out_dist = ht;
+                return true;
+            }
+            prev_t = t;
+            float step = (py > surf + 2.5f) ? qlcg_maxf(0.6f, (py - surf) * 0.45f)
+                                            : qlcg_clampf(air * 0.45f, 0.20f, 1.0f);
+            t += step;
+        } else {
+            if (py <= surf) {
+                if (out_lx)   *out_lx   = px;
+                if (out_ly)   *out_ly   = surf;
+                if (out_lz)   *out_lz   = pz;
+                if (out_dist) *out_dist = t;
+                return true;
+            }
+            prev_t = t;
+            t += qlcg_maxf(0.6f, (py - surf) * 0.45f);
         }
-        t += qlcg_maxf(0.6f, (py - surf) * 0.45f);
         if (t > 280.0f) break;
     }
     (void)tr;
     return false;
 }
 
-static float plant_mesh_hit(const LpGeometry *g, const float origin[3],
-                            const float dir[3], float limit) {
-    for (int i = 0; i < g->index_count; i += 3) {
-        const float *a = g->positions + 3 * g->indices[i];
-        const float *b = g->positions + 3 * g->indices[i + 1];
-        const float *c = g->positions + 3 * g->indices[i + 2];
-        float ab[3], ac[3], from_a[3], cross[3], side[3];
-        for (int axis = 0; axis < 3; axis++) {
-            ab[axis] = b[axis] - a[axis];
-            ac[axis] = c[axis] - a[axis];
-            from_a[axis] = origin[axis] - a[axis];
-        }
-        qlcg_cross3(dir, ac, cross);
-        float det = qlcg_dot3(ab, cross);
-        if (fabsf(det) < 1e-8f) continue;
-        float u = qlcg_dot3(from_a, cross) / det;
-        if (u < 0.0f || u > 1.0f) continue;
-        qlcg_cross3(from_a, ab, side);
-        float v = qlcg_dot3(dir, side) / det;
-        if (v < 0.0f || u + v > 1.0f) continue;
-        float t = qlcg_dot3(ac, side) / det;
-        if (t >= 0.0f && t < limit) limit = t;
-    }
-    return limit;
-}
-
-static const PropInstance *probe_plant(const TerrainRenderer *tr, const RegionData *reg,
-                                       const float dir[3], float *limit) {
-    if (tr->bound_stream != reg->stream || !tr->plant_inst_total) return NULL;
-    const LpGeometry *geometry[QLCG_MAX_PLANT_BATCH] = {0};
-    const PlantBatch *bounds[QLCG_MAX_PLANT_BATCH]={0};
-    for (int i = 0; i < tr->plant_batch_count; i++) {
-        const PlantBatch *batch = &tr->plants[i];
-        if(batch->inst_count>0)bounds[qlcg_plant_batch_key(batch->species,batch->season,batch->form)]=batch;
-        if (batch->inst_count > 0)
-            geometry[qlcg_plant_batch_key(batch->species, batch->season, batch->form)] =
-                qlcg_plant_geometry(batch->species, batch->form, batch->season);
-    }
-
-    float ox = (float)((double)reg->center_x - tr->anchor_x + tr->x);
-    float oz = (float)((double)reg->center_z - tr->anchor_z + tr->z);
-    float horizontal_sq = dir[0] * dir[0] + dir[2] * dir[2];
-    const PropInstance *hit = NULL;
-    for (int i = 0; i < tr->probe_plant_count; i++) {
-        const PropInstance *p = &tr->probe_plants[i];
-        if (p->species >= 255 || p->visual_season >= PD_SEASON_COUNT) continue;
-        float x = ox - p->x, z = oz - p->z;
-        /* 只检视 3D 全模型范围，贴图实例不参与 */
-        float reach = fminf(*limit + 64.0f, (float)(QLCG_PROP_FULL_CHUNKS * CHUNK_SIZE));
-        if (x * x + z * z > reach * reach) continue;
-        int form = qlcg_plant_placed_form(qlcg_plant_model_form(tr->props_form, p->shape_variant),p->hanging);
-        const LpGeometry *g = geometry[qlcg_plant_batch_key(p->species, p->visual_season, form)];
-        if (!g || p->scale_y <= 0.0f) continue;
-
-        float y = tr->y - p->y;
-        float along = horizontal_sq > 1e-8f
-            ? qlcg_clampf(-(x * dir[0] + z * dir[2]) / horizontal_sq, 0.0f, *limit)
-            : 0.0f;
-        float near_x = x + along * dir[0], near_z = z + along * dir[2];
-        float scale = qlcg_plant_instance_scale(p->scale_y, g->height);
-        const PlantBatch *box=bounds[qlcg_plant_batch_key(p->species,p->visual_season,form)];
-        float radius=(box?box->radius:(float)g->radius)*scale;
-        if(box){float low=box->low_y*scale,high=box->high_y*scale;
-            if(fminf(y,y+*limit*dir[1])>high||fmaxf(y,y+*limit*dir[1])<low)continue;}
-
-        if (near_x * near_x + near_z * near_z > radius * radius) continue;
-        if (fminf(y, y + *limit * dir[1]) > (float)g->height * scale) continue;
-
-        float cos_yaw = cosf(p->rot_y), sin_yaw = sinf(p->rot_y);
-        float local_origin[3] = {(x * cos_yaw + z * sin_yaw) / scale, y / scale,
-                                 (z * cos_yaw - x * sin_yaw) / scale};
-        float local_dir[3] = {(dir[0] * cos_yaw + dir[2] * sin_yaw) / scale, dir[1] / scale,
-                              (dir[2] * cos_yaw - dir[0] * sin_yaw) / scale};
-        float distance = plant_mesh_hit(g, local_origin, local_dir, *limit);
-        if (distance < *limit) {
-            *limit = distance;
-            hit = p;
+static const PropInstance *probe_plant(const TerrainRenderer *tr,const RegionData *reg,
+                                       const float dir[3],float *limit,const RegionData **hit_chunk) {
+    if (!reg->stream || tr->bound_stream!=reg->stream || !tr->plant_inst_total) return NULL;
+    float radius=tr->probe_plant_radius+TERRAIN_GRID;
+    float end_x=tr->x+dir[0]*(*limit),end_z=tr->z+dir[2]*(*limit);
+    float half=CHUNK_SIZE*.5f;
+    int x0=(int)floorf((fminf(tr->x,end_x)-radius+half)/CHUNK_SIZE);
+    int x1=(int)floorf((fmaxf(tr->x,end_x)+radius+half)/CHUNK_SIZE);
+    int z0=(int)floorf((fminf(tr->z,end_z)-radius+half)/CHUNK_SIZE);
+    int z1=(int)floorf((fmaxf(tr->z,end_z)+radius+half)/CHUNK_SIZE);
+    float horizontal_sq=dir[0]*dir[0]+dir[2]*dir[2];
+    const PropInstance *hit=NULL;
+    for (int dz=z0;dz<=z1;dz++) for (int dx=x0;dx<=x1;dx++) {
+        const RegionData *chunk=qlcg_region_chunk_at(reg,dx*CHUNK_SIZE,dz*CHUNK_SIZE,NULL,NULL);
+        if (!chunk) continue;
+        float ox=tr->x-dx*CHUNK_SIZE,oz=tr->z-dz*CHUNK_SIZE;
+        for (int i=0;i<chunk->tree_count;i++) {
+            const PropInstance *p=chunk->trees+i;
+            if (p->species>=255 || p->visual_season>=PD_SEASON_COUNT || p->scale_y<=0 ||
+                !qlcg_terrain_plant_rendered(tr,reg,chunk,i)) continue;
+            int form=qlcg_plant_placed_form(qlcg_plant_model_form(tr->props_form,p->shape_variant),p->hanging);
+            const PlantBatch *b=qlcg_terrain_plant_batch(tr,qlcg_plant_batch_key(p->species,p->visual_season,form));
+            if (!b) continue;
+            float x=ox-p->x,z=oz-p->z,y=tr->y-p->y;
+            float along=horizontal_sq>1e-8f?qlcg_clampf(-(x*dir[0]+z*dir[2])/horizontal_sq,0,*limit):0;
+            float near_x=x+along*dir[0],near_z=z+along*dir[2];
+            float scale=qlcg_plant_instance_scale(p->scale_y,b->height),reach=b->radius*scale;
+            if (near_x*near_x+near_z*near_z>reach*reach ||
+                fminf(y,y+*limit*dir[1])>b->high_y*scale || fmaxf(y,y+*limit*dir[1])<b->low_y*scale) continue;
+            const LpGeometry *g=qlcg_plant_geometry(p->species,form,p->visual_season);
+            if (!g) continue;
+            float c=cosf(p->rot_y),s=sinf(p->rot_y);
+            float local_origin[3]={(x*c+z*s)/scale,y/scale,(z*c-x*s)/scale};
+            float local_dir[3]={(dir[0]*c+dir[2]*s)/scale,dir[1]/scale,(dir[2]*c-dir[0]*s)/scale};
+            float distance=qlcg_ray_mesh_hit(g->positions,g->indices,g->index_count,local_origin,local_dir,*limit);
+            if (distance<*limit) {
+                *limit=distance;hit=p;
+                if (hit_chunk) *hit_chunk=chunk;
+            }
         }
     }
     return hit;
@@ -151,7 +153,21 @@ static float rock_tool_distance(const PropInstance *rock, const float ray[3],
     return discriminant >= 0 && b < 0 ? (-b - sqrtf(discriminant))/a : INFINITY;
 }
 
-static float flag_box(const float o[3],const float d[3],const float lo[3],const float hi[3]) {
+static float rock_mesh_distance(const PropInstance *p,const float ray[3],float x,float y,float z,
+                                int season,bool require_geometry,float limit) {
+    const RockGeometry *g=qlcg_rock_geometry(p->archetype,ROCK_FORM_OUTCROP,season,1);
+    if (!g) return require_geometry?limit:rock_tool_distance(p,ray,x,y,z);
+    float c=cosf(p->rot_y),s=sinf(p->rot_y);
+    float scale=qlcg_outcrop_instance_scale(p->archetype,p->scale_x,g->radius);
+    if (scale<=0) return limit;
+    if (fminf(y,y+ray[1]*limit)>g->height*scale ||
+        fmaxf(y,y+ray[1]*limit)<g->bottom*scale) return limit;
+    const float o[]={(x*c+z*s)/scale,y/scale,(z*c-x*s)/scale};
+    const float d[]={(ray[0]*c+ray[2]*s)/scale,ray[1]/scale,(ray[2]*c-ray[0]*s)/scale};
+    return qlcg_ray_mesh_hit(g->positions,g->indices,g->index_count,o,d,limit);
+}
+
+static float ray_box_distance(const float o[3],const float d[3],const float lo[3],const float hi[3]) {
     float enter=0,leave=INFINITY;
     for(int k=0;k<3;k++) {
         if(fabsf(d[k])<1e-6f) {
@@ -179,6 +195,66 @@ static float flag_cylinder(const float o[3],const float d[3],float radius,float 
     }
     return enter<=leave?enter:INFINITY;
 }
+
+typedef struct {
+    const RegionData *reg;
+    const TerrainRenderer *tr;
+    const float *ray;
+    TerrainToolHit *hit;
+    float limit;
+} TorchProbe;
+
+static void probe_torch(const CaveTorch *torch,float x,float y,float z,void *context) {
+    TorchProbe *probe=context;
+    const RegionData *reg=probe->reg;
+    const TerrainRenderer *tr=probe->tr;
+    if(!qlcg_region_chunk_at(reg,(float)(x-reg->center_x),(float)(z-reg->center_z),NULL,NULL)) return;
+    CaveTorchPose pose;
+    qlcg_cave_torch_pose(torch,(float)(x-reg->center_x),y,(float)(z-reg->center_z),&pose);
+    float axis[]={pose.axis.x,pose.axis.y,pose.axis.z},side[]={axis[2],0,-axis[0]},cross[3];
+    if(fabsf(axis[1])>.999f) {side[0]=1;side[2]=0;}
+    qlcg_vec3_norm(side,side+1,side+2);
+    qlcg_cross3(side,axis,cross);
+    float from[]={tr->x-pose.base.x,tr->y-pose.base.y,tr->z-pose.base.z};
+    float length=hypotf(hypotf(pose.tip.x-pose.base.x,pose.tip.y-pose.base.y),pose.tip.z-pose.base.z);
+    float o[]={qlcg_dot3(from,side),qlcg_dot3(from,axis),qlcg_dot3(from,cross)};
+    float d[]={qlcg_dot3(probe->ray,side),qlcg_dot3(probe->ray,axis),qlcg_dot3(probe->ray,cross)};
+    float bundle=QLCG_TORCH_BUNDLE_START*length;
+    float t=flag_cylinder(o,d,QLCG_TORCH_SHAFT_RADIUS+.035f,bundle);
+    o[1]-=bundle;
+    t=fminf(t,flag_cylinder(o,d,QLCG_TORCH_BUNDLE_RADIUS+.035f,length-bundle));
+    if(t>=probe->limit) return;
+    *probe->hit=(TerrainToolHit){.kind=AIM_HIT_TORCH,.wx=x,.wy=y,.wz=z};
+    probe->limit=t;
+}
+
+static float torch_shell_hit(const RegionData *reg,const TerrainRenderer *tr,const float ray[3],
+                             float a,float b,TerrainToolHit *hit) {
+    for(int i=0;i<7;i++) {
+        float mid=.5f*(a+b);
+        float air=qlcg_cave_air_at(reg,tr->x+ray[0]*mid,tr->y+ray[1]*mid,tr->z+ray[2]*mid);
+        if(air>0) a=mid;
+        else b=mid;
+    }
+    float t=.5f*(a+b),x=tr->x+ray[0]*t,y=tr->y+ray[1]*t,z=tr->z+ray[2]*t;
+    hit->wx=(float)(reg->center_x+x);hit->wy=y;hit->wz=(float)(reg->center_z+z);
+    if(!qlcg_cave_environment(reg,x,y,z,NULL)) return t;
+    const float step=.055f;
+    float *n=hit->surface_normal;
+    n[0]=qlcg_cave_air_at(reg,x+step,y,z)-qlcg_cave_air_at(reg,x-step,y,z);
+    n[1]=qlcg_cave_air_at(reg,x,y+step,z)-qlcg_cave_air_at(reg,x,y-step,z);
+    n[2]=qlcg_cave_air_at(reg,x,y,z+step)-qlcg_cave_air_at(reg,x,y,z-step);
+    if(isfinite(n[0]+n[1]+n[2])) qlcg_vec3_norm(n,n+1,n+2);
+    return t;
+}
+
+static void prop_origin(const TerrainRenderer *tr,const RegionData *chunk,
+                        const PropInstance *prop,float origin[3]) {
+    origin[0]=(float)((double)chunk->center_x-tr->anchor_x)+prop->x;
+    origin[1]=prop->y;
+    origin[2]=(float)((double)chunk->center_z-tr->anchor_z)+prop->z;
+}
+
 static bool flag_probe(const TerrainRenderer *tr,const RegionData *reg,const float ray[3],float limit,TerrainToolHit *hit) {
     bool found=false;
     int extent=reg->stream?1:0;
@@ -190,46 +266,82 @@ static bool flag_probe(const TerrainRenderer *tr,const RegionData *reg,const flo
             const PropInstance *f=chunk->flags+i;
             float o[]={x-dx*CHUNK_SIZE-f->x,tr->y-f->y,z-dz*CHUNK_SIZE-f->z};
             float t=fminf(flag_cylinder(o,ray,.15f,6.5f),flag_cylinder(o,ray,.85f,.28f));
-            t=fminf(t,flag_box(o,ray,(float[]){-1.86f,1.8f,.08f},(float[]){1.86f,5.95f,.47f}));
-            t=fminf(t,flag_box(o,ray,(float[]){-2.04f,5.89f,-.01f},(float[]){2.04f,6.11f,.21f}));
+            t=fminf(t,ray_box_distance(o,ray,(float[]){-1.86f,1.8f,.08f},(float[]){1.86f,5.95f,.47f}));
+            t=fminf(t,ray_box_distance(o,ray,(float[]){-2.04f,5.89f,-.01f},(float[]){2.04f,6.11f,.21f}));
             if(t>=limit) continue;
             *hit=(TerrainToolHit){.kind=AIM_HIT_FLAG,.distance=t,.wx=chunk->center_x+f->x,.wz=chunk->center_z+f->z};
+            prop_origin(tr,chunk,f,hit->model_origin);
             found=true;limit=t;
         }
     }
     return found;
 }
 
-bool qlcg_terrain_tool_target(const TerrainRenderer *tr, const RegionData *reg,
-                              const MacroWorld *w, float reach, TerrainToolHit *hit) {
+static bool flag_room_at(const RegionData *reg,const MacroWorld *w,float x,float z) {
+    float lx,lz;
+    const RegionData *chunk=qlcg_region_chunk_at(reg,x,z,&lx,&lz);
+    if(!chunk) return false;
+    const QlcgLot *lot=qlcg_lot_at(w,chunk->center_cx,chunk->center_cz);
+    return lot && lot->type==LOT_FLAG && lot->count && qlcg_flag_plot_room_hit(lot->parts,lx,lz);
+}
+
+static bool terrain_pick_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                                 float reach,bool include_workbench,bool strike,bool through_water,bool torches,
+                                 TerrainToolHit *hit) {
     if (!tr || !reg || !w || !hit || reach <= 0) return false;
     *hit = (TerrainToolHit){0};
+    if(torches && qlcg_cave_air_at(reg,tr->x,tr->y,tr->z)<-.035f) return false;
     float cp = cosf(tr->pitch);
     const float ray[3] = {sinf(tr->yaw)*cp, sinf(tr->pitch), -cosf(tr->yaw)*cp};
     float limit = reach;
-    for (float t = .06f; t <= reach; t += .06f) {
+    float workbench[3] = {NAN,0,0};
+    QlcgSeatMount seat={0};
+    bool seating=include_workbench && tr->controlled_doll.id && tr->on_ground && !tr->seat.pose && !tr->flying && !tr->in_water;
+    for(float t=.06f,prev=0;t<=reach || (torches && prev<reach);prev=t,t+=.06f) {
+        if(torches && t>reach) t=reach;
         float x = tr->x + t*ray[0], z = tr->z + t*ray[2];
         float y = tr->y + t*ray[1];
         float ground = qlcg_region_height_at(reg, x, z);
-        if (!isfinite(ground) || qlcg_settlement_blocked(reg, x, y - .03f, z, .06f, .03f)) {
+        if (!isfinite(ground) || qlcg_settlement_trace(reg,x,y,z,include_workbench ? workbench : NULL,
+                                                     seating && t<=QLCG_SEAT_REACH ? &seat : NULL)) {
+            if (seat.kind) {
+                hit->kind=AIM_HIT_SEAT;hit->seat=seat;
+                hit->wx=reg->center_x+seat.x;hit->wz=reg->center_z+seat.z;
+            } else if (isfinite(workbench[0])) {
+                hit->kind = AIM_HIT_WORKBENCH;
+                hit->wx = workbench[0];
+                hit->wz = workbench[2];
+                hit->model_origin[0] = (float)((double)workbench[0] - tr->anchor_x);
+                hit->model_origin[1] = workbench[1];
+                hit->model_origin[2] = (float)((double)workbench[2] - tr->anchor_z);
+            } else if(isfinite(ground) && flag_room_at(reg,w,x,z)) {
+                *hit=(TerrainToolHit){.kind=AIM_HIT_FLAG,.wx=reg->center_x+x,.wy=y,.wz=reg->center_z+z};
+            }
             limit = t;
             break;
         }
-        float water = qlcg_region_water_at(reg, x, z);
-        if (y > fmaxf(ground, water)) continue;
-        *hit = (TerrainToolHit){.kind = water > ground + .1f ? AIM_HIT_WATER : AIM_HIT_GROUND,
-                                .wx = reg->center_x + x, .wz = reg->center_z + z};
-        limit = t;
+        float water=through_water?-1e9f:qlcg_water_at_xyz(reg,x,y,z).level;
+        bool wet_hit=y<=water && tr->y>=water-.02f;
+        if(!wet_hit && (y>ground || qlcg_cave_air_at(reg,x,y,z)>0))continue;
+        *hit = (TerrainToolHit){.kind = wet_hit ? AIM_HIT_WATER : AIM_HIT_GROUND,
+                                .wx = reg->center_x + x, .wy = y, .wz = reg->center_z + z,
+                                .ray = {ray[0],ray[1],ray[2]}};
+        limit = torches && !wet_hit?torch_shell_hit(reg,tr,ray,prev,t,hit):t;
         break;
     }
     float distance = limit;
-    const PropInstance *plant = probe_plant(tr, reg, ray, &distance);
+    const RegionData *plant_chunk=NULL;
+    const PropInstance *plant=probe_plant(tr,reg,ray,&distance,&plant_chunk);
     if (plant && distance < limit) {
         *hit = (TerrainToolHit){.kind = AIM_HIT_PLANT,
                                 .wx = plant->edit_x,
                                 .wz = plant->edit_z,
+                                .size = plant->scale_y,
                                 .prop_kind = CHD_PROP_PLANT_BASE + plant->species,
                                 .category = plant->category, .state = plant->model_state};
+        int form = qlcg_plant_placed_form(qlcg_plant_model_form(tr->props_form,plant->shape_variant),plant->hanging);
+        hit->model_key = qlcg_plant_batch_key(plant->species,plant->visual_season,form);
+        prop_origin(tr,plant_chunk,plant,hit->model_origin);
         limit = distance;
     }
     int extent = reg->stream ? 1 : 0;
@@ -244,42 +356,111 @@ bool qlcg_terrain_tool_target(const TerrainRenderer *tr, const RegionData *reg,
             const PropInstance *rock = &chunk->rocks[i];
             if (qlcg_coral_index(rock->archetype) >= 0) continue;
             float ox = x - rock->x, oz = z - rock->z;
-            if (hypotf(ox, oz) > reach + rock->scale_x) continue;
-            distance = rock_tool_distance(rock, ray, ox, tr->y - rock->y, oz);
+            bool ore=qlcg_ore_rock_index(rock->archetype)>=0;
+            bool speleothem=qlcg_speleothem_index(rock->archetype)>=0;
+            bool exact=ore || speleothem;
+            if (hypotf(ox, oz) > reach + rock->scale_x*(exact?1.6f:1.0f)) continue;
+            float size=fmaxf(rock->scale_x,rock->scale_z);
+            if(exact && rock->collider.kind==HARD_ROCK) {
+                const DecorationShape *c=&rock->collider;
+                float lo[]={c->x-c->rx-.002f,c->bottom-.002f,c->z-c->rz-.002f};
+                float hi[]={c->x+c->rx+.002f,c->top+.002f,c->z+c->rz+.002f};
+                if(ray_box_distance((float[]){x,tr->y,z},ray,lo,hi)>=limit)continue;
+                if(rock->archetype>=ROCK_ORE_BOULDER_BASE)size=2*fmaxf(c->rx,c->rz);
+            }
+            float wx=(float)(chunk->center_x+rock->x),wz=(float)(chunk->center_z+rock->z);
+            if (ore && (qlcg_cave_deposit_mask(w,rock->ore_cave,rock->ore_segment,
+                        rock->ore_anchor_x,rock->ore_anchor_z) & (1u<<rock->ore_element))) continue;
+            distance=rock_mesh_distance(rock,ray,ox,tr->y-rock->y,oz,tr->plant_season,exact,limit);
             if (distance >= limit) continue;
-            *hit = (TerrainToolHit){.kind = AIM_HIT_ROCK, .wx = chunk->center_x + rock->x,
-                                    .wz = chunk->center_z + rock->z,
-                                    .prop_kind = CHD_PROP_ROCK_BASE + rock->archetype};
+            *hit = (TerrainToolHit){.kind = ore?AIM_HIT_ORE:(speleothem?AIM_HIT_SPELEOTHEM:AIM_HIT_ROCK),
+                                    .wx=wx,.wy=rock->y,.wz=wz,
+                                    .size = size,
+                                    .prop_kind = exact?0:CHD_PROP_ROCK_BASE + rock->archetype,
+                                    .model_key=rock->archetype,.ore_cave=rock->ore_cave,.ore_segment=rock->ore_segment,
+                                    .ore_element=rock->ore_element,.ore_anchor_x=rock->ore_anchor_x,.ore_anchor_z=rock->ore_anchor_z};
+            prop_origin(tr,chunk,rock,hit->model_origin);
             limit = distance;
         }
     }
     TerrainToolHit flag;
     if(flag_probe(tr,reg,ray,limit,&flag)) {*hit=flag;limit=flag.distance;}
     AimProbeResult doll;
-    if (qlcg_terrain_dolls_probe(tr, reg, w, ray, limit, &doll)) {
-        *hit=(TerrainToolHit){.kind=AIM_HIT_DOLL,.wx=doll.wx,.wz=doll.wz,.doll=doll.doll};
+    if (qlcg_terrain_dolls_pick(tr,reg,w,ray,limit,strike,&doll)) {
+        *hit=(TerrainToolHit){.kind=AIM_HIT_DOLL,.wx=doll.wx,.wz=doll.wz,.doll=doll.doll,.doll_part=doll.doll_part};
         limit=doll.dist_m;
+    }
+    if(torches) {
+        TorchProbe probe={.reg=reg,.tr=tr,.ray=ray,.hit=hit,.limit=limit};
+        qlcg_cave_visit_torches(w,(float)(reg->center_x+tr->x),(float)(reg->center_z+tr->z),
+                               reach+1,probe_torch,&probe);
+        limit=probe.limit;
     }
     hit->distance=limit;
     return hit->kind != AIM_HIT_NONE;
 }
 
+static bool aim_probe_matches(const TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
+                              const float pose[5], uint64_t revision) {
+    return tr->probe_cache.valid && tr->eng_tool == ENG_TOOL_NONE &&
+           tr->probe_cache.region == reg && tr->probe_cache.world == w &&
+           !memcmp(tr->probe_cache.pose, pose, sizeof(tr->probe_cache.pose)) && tr->probe_cache.stream == revision &&
+           tr->probe_cache.mesh == tr->mesh_version && tr->probe_cache.props == tr->props_revision &&
+           tr->probe_cache.dolls == qlcg_terrain_dolls_revision(tr) && tr->probe_cache.delta == w->delta_version &&
+           tr->probe_cache.surface == w->surface_revision && tr->probe_cache.water_revision==qlcg_cave_water_revision(w) && tr->probe_cache.territory == w->territory_revision &&
+           tr->probe_cache.region_revision == reg->mesh_revision && tr->probe_cache.season==tr->plant_season &&
+           ((tr->aim.kind!=AIM_HIT_WATER && tr->aim_target.kind!=AIM_HIT_WATER) ||
+            tr->probe_cache.water_minute==floor(tr->weather_unix_ms/60000.0));
+}
+
+bool qlcg_terrain_tool_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                              float reach,TerrainToolHit *hit) {
+    if (tr && reg && w && hit && reach > 0 && reach <= QLCG_RETICLE_REACH && tr->probe_cache.highlight) {
+        const float pose[5] = {tr->x, tr->y, tr->z, tr->yaw, tr->pitch};
+        if (aim_probe_matches(tr, reg, w, pose, reg->stream ? reg->stream->revision : 0)) {
+            *hit = tr->aim_target;
+            if (hit->kind != AIM_HIT_NONE && hit->kind != AIM_HIT_WORKBENCH &&
+                hit->kind != AIM_HIT_SEAT && hit->distance <= reach) return true;
+            *hit = (TerrainToolHit){0};
+            return false;
+        }
+    }
+    return terrain_pick_target(tr,reg,w,reach,false,false,false,false,hit);
+}
+
+bool qlcg_terrain_torch_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                               float reach,TerrainToolHit *hit) {
+    return terrain_pick_target(tr,reg,w,reach,false,false,false,true,hit);
+}
+
+bool qlcg_terrain_workbench_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                                   float reach,TerrainToolHit *hit) {
+    return terrain_pick_target(tr,reg,w,reach,true,false,false,true,hit);
+}
+
+bool qlcg_terrain_bed_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,float reach,TerrainToolHit *hit) {
+    return terrain_pick_target(tr,reg,w,reach,false,false,true,false,hit);
+}
+
+bool qlcg_terrain_strike_target(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                                float reach,TerrainToolHit *hit) {
+    return terrain_pick_target(tr,reg,w,reach,false,true,false,false,hit);
+}
+
 void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
                                    const MacroWorld *w, const GameSettings *s, bool inspect_plants) {
     if (!reg || !w) {
+        tr->aim_target = (TerrainToolHit){0};
         memset(&tr->aim,0,sizeof(tr->aim));tr->has_hover=false;tr->probe_cache.valid=false;return;
     }
+    bool precise = tr->eng_tool == ENG_TOOL_NONE &&
+        (s->aim_highlight || s->camera_view!=CAMERA_FIRST_PERSON || tr->tool_work[0].active || tr->tool_work[1].active ||
+         (tr->controlled_doll.id && tr->on_ground && !tr->seat.pose));
     float pose[5]={tr->x,tr->y,tr->z,tr->yaw,tr->pitch};
     uint64_t revision=reg->stream?reg->stream->revision:0;
     int locale=qlcg_i18n_get_index();
-    if(tr->probe_cache.valid && !inspect_plants && !tr->probe_cache.inspecting &&
-       tr->eng_tool==ENG_TOOL_NONE && tr->aim.kind!=AIM_HIT_WATER &&
-       tr->probe_cache.region==reg && tr->probe_cache.world==w &&
-       !memcmp(tr->probe_cache.pose,pose,sizeof(pose)) && tr->probe_cache.stream==revision &&
-       tr->probe_cache.mesh==tr->mesh_version && tr->probe_cache.props==tr->props_revision &&
-       tr->probe_cache.dolls==qlcg_terrain_dolls_revision(tr) &&
-       tr->probe_cache.delta==w->delta_version && tr->probe_cache.surface==w->surface_revision &&
-       tr->probe_cache.territory==w->territory_revision && tr->probe_cache.region_revision==reg->mesh_revision &&
+    if(!inspect_plants && !tr->probe_cache.inspecting && tr->probe_cache.highlight==precise &&
+       aim_probe_matches(tr,reg,w,pose,revision) &&
        tr->probe_cache.measurement==s->measurement_system && tr->probe_cache.locale==locale)return;
     tr->probe_cache.valid=tr->eng_tool==ENG_TOOL_NONE;
     tr->probe_cache.region=reg;tr->probe_cache.world=w;tr->probe_cache.inspecting=inspect_plants;
@@ -289,7 +470,13 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
     tr->probe_cache.delta=w->delta_version;tr->probe_cache.surface=w->surface_revision;
     tr->probe_cache.territory=w->territory_revision;tr->probe_cache.region_revision=reg->mesh_revision;
     tr->probe_cache.measurement=s->measurement_system;tr->probe_cache.locale=locale;
+    tr->probe_cache.highlight=precise;
+    tr->probe_cache.season=tr->plant_season;
+    tr->probe_cache.water_revision=qlcg_cave_water_revision(w);
+    tr->probe_cache.water_minute=floor(tr->weather_unix_ms/60000.0);
     memset(&tr->aim,0,sizeof(tr->aim));
+    tr->aim_target = (TerrainToolHit){0};
+    if (precise) terrain_pick_target(tr,reg,w,QLCG_RETICLE_REACH,true,false,false,false,&tr->aim_target);
 
     float cp = cosf(tr->pitch), sp = sinf(tr->pitch);
     float cy = cosf(tr->yaw),   sy = sinf(tr->yaw);
@@ -306,9 +493,14 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
 
     const float doll_direction[3]={dx,dy,dz};
     TerrainToolHit flag;
-    if(flag_probe(tr,reg,doll_direction,tr->has_hover?hdist:280,&flag)) {
+    bool focused=precise && tr->aim_target.kind==AIM_HIT_FLAG;
+    if(focused) flag=tr->aim_target;
+    else if(!precise && tr->controlled_doll.id &&
+            (flag_room_at(reg,w,tr->x,tr->z) || flag_room_at(reg,w,tr->x+dx*QLCG_FLAG_INTERACT_REACH,tr->z+dz*QLCG_FLAG_INTERACT_REACH)))
+        focused=qlcg_terrain_tool_target(tr,reg,w,QLCG_FLAG_INTERACT_REACH,&flag) && flag.kind==AIM_HIT_FLAG;
+    if(focused || flag_probe(tr,reg,doll_direction,tr->has_hover?hdist:280,&flag)) {
         TerrainToolHit front;
-        if(flag.distance>QLCG_FLAG_INTERACT_REACH ||
+        if(focused || flag.distance>QLCG_FLAG_INTERACT_REACH ||
            (qlcg_terrain_tool_target(tr,reg,w,fminf(QLCG_FLAG_INTERACT_REACH+.001f,flag.distance+.06f),&front) && front.kind==AIM_HIT_FLAG)) {
             int cx=(int)floorf(flag.wx/CHUNK_SIZE),cz=(int)floorf(flag.wz/CHUNK_SIZE);
             const TerritoryFaction *owner=qlcg_settlement_chunk(w,cx,cz);
@@ -318,7 +510,7 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
             snprintf(tr->aim.detail1,sizeof(tr->aim.detail1),qlcg_i18n_content_text("人造区块 · 阵营主旗 (距离 %.1f m)"),flag.distance);
             QlcgCivEconomySnapshot economy;
             if(qlcg_civ_economy_at(w,cx,cz,NULL,NULL,&economy))
-                snprintf(tr->aim.detail2,sizeof(tr->aim.detail2),qlcg_i18n_content_text("人口 %d/%d · 粮 %d 木 %d 纤 %d"),economy.population,economy.capacity,economy.food,economy.wood,economy.fiber);
+                snprintf(tr->aim.detail2,sizeof(tr->aim.detail2),qlcg_t("civ.flagStock"),economy.population,economy.capacity,economy.food,economy.materials);
             return;
         }
     }
@@ -333,7 +525,7 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
     if (inspect_plants) {
         const float dir[3] = {dx, dy, dz};
         float distance = tr->has_hover ? hdist : 280.0f;
-        const PropInstance *plant = probe_plant(tr, reg, dir, &distance);
+        const PropInstance *plant = probe_plant(tr,reg,dir,&distance,NULL);
         if (plant) {
             tr->aim.kind = AIM_HIT_PLANT;
             tr->aim.lx = tr->x + dx * distance;
@@ -365,7 +557,8 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
 
     for (int i = 0; i < hit_chunk->rock_count; i++) {
         const PropInstance *rk = &hit_chunk->rocks[i];
-        if (qlcg_coral_index(rk->archetype) >= 0) continue;
+        if (qlcg_coral_index(rk->archetype)>=0 || qlcg_ore_rock_index(rk->archetype)>=0 ||
+            qlcg_speleothem_index(rk->archetype)>=0) continue;
         if (hypotf(rk->x - chunk_hx, rk->z - chunk_hz) < 2.4f) {
             tr->aim.kind = AIM_HIT_ROCK;
             snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_i18n_content_text("山石 · %s"), qlcg_i18n_content_text(rk->label));
@@ -377,10 +570,13 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
 
     float gh = qlcg_region_height_at(reg, hx, hz);
     float wl = qlcg_region_water_at(reg, hx, hz);
+    bool in_cave_hit = qlcg_cave_is_inside(reg, hx, hy + 0.15f, hz) || hy < gh - 0.15f;
+    float cave_level=in_cave_hit?qlcg_water_at_xyz(reg,hx,hy-.04f,hz).level:-1e9f;
+    bool cave_surface=in_cave_hit && fabsf(hy-cave_level)<.12f;
     int cx = (int)floorf(tr->aim.wx / (float)QLCG_CHUNK_SIZE_M);
     int cz = (int)floorf(tr->aim.wz / (float)QLCG_CHUNK_SIZE_M);
     ChunkInspectInfo ci={0};
-    if(wl<=gh+.1f && reg->stream && reg->stream->delta_revision==w->delta_version &&
+    if((in_cave_hit || wl<=gh+.1f) && reg->stream && reg->stream->delta_revision==w->delta_version &&
        reg->stream->surface_revision==w->surface_revision && reg->stream->territory_revision==w->territory_revision) {
         ci.type_def=qlcg_get_chunk_type(hit_chunk->site_chunk_type);
         double lx=((double)cx+.5)*CHUNK_SIZE,lz=((double)cz+.5)*CHUNK_SIZE;
@@ -390,9 +586,14 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
         ci.temperature=owner->temperature[cell];ci.moisture=owner->moisture[cell];
     } else qlcg_world_inspect_chunk(w,cx,cz,&ci);
 
-    if (wl > gh + 0.1f) {
+    if (cave_surface || (!in_cave_hit && wl > gh + 0.1f)) {
         SurfaceWater sw;
         qlcg_sample_water(w, tr->aim.wx, tr->aim.wz, tr->plant_season, &sw, NULL);
+        if(cave_surface){
+            wl=cave_level;
+            gh=qlcg_cave_floor_below(reg,hx,hz,gh,hy,.15f);
+            sw=(SurfaceWater){.kind=WATER_KIND_STATIC,.level=wl,.bed=gh,.temperature=sw.temperature};
+        }
         const char *kind = qlcg_t("probe.water.generic");
         if (sw.kind == WATER_KIND_SEA) kind = qlcg_t("probe.water.sea");
         else if (sw.kind == WATER_KIND_LAKE) kind = qlcg_t("probe.water.lake");
@@ -416,13 +617,14 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
                      qlcg_i18n_content_text("流向：%s | 流速 %.1f m/s | 流量 %.0f m³/s | 河宽 %.0f m"),
                      qlcg_i18n_content_text(FLOW_DIR_NAMES[dir8]), sw.speed, sw.discharge, sw.width_m);
         } else {
-            snprintf(tr->aim.detail2, sizeof(tr->aim.detail2), qlcg_i18n_content_text("静水无流 | 冰厚 %.2f m | 距离 %.1f m"),
+            snprintf(tr->aim.detail2, sizeof(tr->aim.detail2), qlcg_i18n_content_text("静水 | 冰厚 %.2f m | 距离 %.1f m"),
                      sw.ice_thickness, hdist);
         }
     } else {
         tr->aim.kind = AIM_HIT_GROUND;
         char elev_str[48];
-        qlcg_format_elevation(s->measurement_system, gh, elev_str, sizeof(elev_str));
+        float elev_y = in_cave_hit ? hy : gh;
+        qlcg_format_elevation(s->measurement_system, elev_y, elev_str, sizeof(elev_str));
         snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_t("probe.surface.title"), ci.type_def->code, qlcg_chunk_type_name(ci.type_def));
         snprintf(tr->aim.detail1, sizeof(tr->aim.detail1), qlcg_i18n_content_text("海拔 %s | 气温 %.1f℃ | 湿润 %.0f%%"),
                  elev_str, ci.temperature, ci.moisture * 100.0f);

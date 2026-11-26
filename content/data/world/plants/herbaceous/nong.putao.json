@@ -1,0 +1,38 @@
+{
+  "plants": [
+    {
+      "id": "nong.putao",
+      "name": "葡萄",
+      "latin": "Vitis vinifera",
+      "archetype": "bramble",
+      "climate": "temperate",
+      "seed": 983,
+      "tags": [
+        "kaihua",
+        "jieguo"
+      ],
+      "params": {
+        "height": 1.8,
+        "spread": 0.41,
+        "stakeHeight": 1.84,
+        "bloomCount": 4,
+        "fruitCount": 2
+      },
+      "palette": {
+        "barkLight": "barkLight",
+        "foliage": "mulberry",
+        "foliageDark": "foliageDeep",
+        "bloom": "yamBloom",
+        "fruit": "grapeBerry"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    }
+  ]
+}

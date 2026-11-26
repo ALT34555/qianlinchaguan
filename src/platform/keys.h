@@ -2,6 +2,8 @@
 #define QLCG_KEYS_H
 
 enum {
+    QL_KEY_MOUSE_LEFT = 1,
+    QL_KEY_MOUSE_RIGHT = 2,
     QL_KEY_PROCESSKEY = 229,
     QL_KEY_PACKET = 231,
     QL_KEY_BACK = 8,

@@ -1,0 +1,38 @@
+{
+  "plants": [
+    {
+      "id": "nong.huanggua",
+      "name": "黄瓜",
+      "latin": "Cucumis sativus",
+      "archetype": "bramble",
+      "climate": "temperate",
+      "seed": 981,
+      "tags": [
+        "kaihua",
+        "jieguo"
+      ],
+      "params": {
+        "height": 1.74,
+        "spread": 0.36,
+        "stakeHeight": 1.78,
+        "bloomCount": 3,
+        "fruitCount": 2
+      },
+      "palette": {
+        "barkLight": "cropTeaShade",
+        "foliage": "cropCarrotLeaf",
+        "foliageDark": "cropTeaShade",
+        "bloom": "bloomGold",
+        "fruit": "cucumberSkin"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    }
+  ]
+}
