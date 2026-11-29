@@ -5,8 +5,8 @@
 #include "planet_macro.h"
 #include "surface_internal.h"
 #include "world_caves_internal.h"
-#include "model/rock_material.h"
-#include "model/rock_def.h"
+#include "model/rocks/rock_material.h"
+#include "model/rocks/rock_def.h"
 #include "core/mesh_ray.h"
 #include "../../core/math_util.h"
 #include <math.h>

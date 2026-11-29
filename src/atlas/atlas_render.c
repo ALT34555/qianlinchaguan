@@ -107,7 +107,7 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
             uint32_t main_color=owner->main_color;
             uint32_t color=ui_rgb_hex(main_color,(uint8_t)(255*opacity));
             if(!filter && lot && visible==4 && lot->type!=LOT_LAND) {
-                const ChunkTypeDef *def=qlcg_get_chunk_type(lot->type);
+                const ChunkTypeDef *def=qlcg_lot_type_def(lot->type);
                 if(def) ui_draw_poly(ui,px,py,4,ui_rgb_hex(def->map_color>>8,116));
             }
             if(visible==4 && (filter==FILTER_FLAG || (exception && !source->districts))) {
@@ -202,7 +202,7 @@ static void draw_chunk_label(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui
         ChunkInspectInfo info;
         qlcg_world_inspect_chunk(w,cx,cz,&info);
         *entry=(ChunkLabel){w,owner,cx,cz,w->delta_version,w->surface_revision,w->territory_revision,
-            owner->delta_version,owner->surface_revision,owner->territory_revision,farms,0,w->opt.artificial_enabled,info.type_def};
+            owner->delta_version,owner->surface_revision,owner->territory_revision,farms,0,w->opt.artificial_enabled,qlcg_inspect_display_type(&info)};
     }
     entry->draw=cache->draw;
     if (!entry->type) return;
@@ -255,6 +255,7 @@ static void draw_vector_layer(AtlasRenderer *ar, const MacroWorld *w, UiContext 
         /* 文明图层 */
         if (layer->id == LAYER_CIVILIZATION && w->opt.artificial_enabled) {
             draw_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity,0);
+            qlcg_atlas_draw_water_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity,false);
             qlcg_atlas_draw_polities(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},layer->opacity);
         }
 
@@ -511,12 +512,16 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
                 draw_map_pass(ar,ar->uploaded_border_depth==ar->display.border_depth?-6:-4,1,&tile_view,&textures_dirty);
             }
             draw_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},1,ar->quick_filter);
+            if (ar->quick_filter==FILTER_CLAIMED)
+                qlcg_atlas_draw_water_claims(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h},1,true);
             textures_dirty=true;
         } else if (ar->quick_filter != FILTER_NONE) {
             flush_map_ui(ui,&textures_dirty);
             draw_map_pass(ar, -2, 1.0f, &tile_view,&textures_dirty);
         }
 
+        qlcg_atlas_draw_roads(ar,w,ui,(AtlasViewport){vp_x,vp_y,vp_w,vp_h});
+        textures_dirty=true;
         if(ar->astronomy_overlay&&w->opt.astronomy_enabled&&clk) {
             bool refresh=!ar->eclipse_ready||ar->eclipse_seed!=w->opt.seed||ar->eclipse_mode!=clk->mode;
             refresh=refresh||ar->eclipse_tilt!=w->opt.axial_tilt_deg||ar->eclipse_prograde!=w->opt.prograde;

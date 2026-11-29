@@ -49,14 +49,13 @@ void solve_climate_and_hydrology(MacroWorld *w) {
     qlcg_gen_climate(w);
     qlcg_build_hydrology(w);
 
-    /* 瀑落、湿地与六大特殊地貌 */
+    /* 湿地与六大特殊地貌 */
     for (int i = 0; i < N; ++i) {
         if (w->height[i] <= 0.0f) continue;
         float aridity = w->rainfall[i] / fmaxf(150.0f, w->evaporation[i]);
         float rw = w->river_width[i];
         int rec = w->receiver[i];
         float drop = (rec >= 0) ? w->height[i] - w->height[rec] : 0.0f;
-        if (rec >= 0 && rw >= 8.0f && drop > 95.0f) w->waterfall_flag[i] = 1;
         if (rec >= 0 && rw >= 6.0f && drop < 12.0f && w->moisture[i] > 0.72f && w->height[i] < 160.0f) {
             w->wetland_flag[i] = 1;
         }

@@ -466,7 +466,7 @@ static LakeShoreField lake_field_at(const MacroWorld *w, int cell, int bucket,
         out=(LakeShoreField){1,w->lakes[p->lake].level,(float)-field,
             (float)(bedv*w->height_scale),
             (float)(fmax(4,C/w->columns*.002)*w->height_scale),
-            (float)(wob*w->height_scale)};
+            (float)(wob*w->height_scale),p->lake+1};
     }
     return out;
 }
@@ -527,6 +527,19 @@ int qlcg_lake_island_at(const MacroWorld *w, int lake, double *ox, double *oz) {
         return 1;
     }
     return 0;
+}
+
+bool qlcg_lake_body_bounds(const MacroWorld *w,int body,double bounds[4]) {
+    const struct LakeTemplateCache *cache=w->lake_templates;
+    if (!cache || body<=0 || body>cache->body_cap) return false;
+    const LakeBody *lake=cache->bodies+body-1;
+    if (!lake->count || !lake->a || !lake->d) return false;
+    double size=(double)w->circumference/w->columns;
+    double x=lake->cx*size-w->circumference*.5;
+    double z=lake->cz*size-w->circumference*qlcg_world_z_offset(w);
+    double rx=size*.5/fabs(lake->a)+2*CHUNK_SIZE,rz=size*.5/fabs(lake->d)+2*CHUNK_SIZE;
+    bounds[0]=x-rx; bounds[1]=z-rz; bounds[2]=x+rx; bounds[3]=z+rz;
+    return true;
 }
 
 float qlcg_lake_height(const LakeShoreField *f, float natural) {    if (!f->lake) return natural;

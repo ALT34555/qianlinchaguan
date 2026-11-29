@@ -1,7 +1,7 @@
 #ifndef QLCG_TERRAIN_VISIBILITY_H
 #define QLCG_TERRAIN_VISIBILITY_H
 #include "terrain_view.h"
-typedef struct { float plane[6][4]; } TerrainFrustum;
+typedef struct { float plane[6][4], range_xz[3]; } TerrainFrustum;
 void qlcg_frustum_set(TerrainFrustum *f,const float m[16]);
 bool qlcg_frustum_bounds(const TerrainFrustum *f,const TerrainBounds *b);
 bool qlcg_frustum_sphere(const TerrainFrustum *f,float x,float y,float z,float r);

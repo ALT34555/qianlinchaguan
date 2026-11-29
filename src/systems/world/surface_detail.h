@@ -43,6 +43,7 @@ double qlcg_natural_detail_height(const MacroWorld *w,double wx,double wz);
 double qlcg_natural_base_height(const MacroWorld *w,double wx,double wz);
 double qlcg_detail_terrace_height(double height,double step,double transition);
 void qlcg_terrain_detail_free(MacroWorld *w);
+void qlcg_terrain_detail_keep_after_prop_edit(MacroWorld *w, uint32_t prior_revision);
 TerrainDetailStats qlcg_terrain_detail_stats(const MacroWorld *w);
 
 #endif

@@ -1,6 +1,6 @@
 #include "shore_models.h"
 #include "plant_forms.h"
-#include "rock_def.h"
+#include "rocks/rock_def.h"
 
 #include <string.h>
 

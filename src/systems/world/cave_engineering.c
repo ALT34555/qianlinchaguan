@@ -4,6 +4,7 @@
 #include "world_caves_internal.h"
 #include "world_farm_surface.h"
 #include "world_lot.h"
+#include "world_road.h"
 #include "world_surface_dirty.h"
 #include <math.h>
 #include <stdlib.h>
@@ -116,12 +117,14 @@ CaveWorkResult qlcg_cave_route_commit(MacroWorld *w,const CaveRoute *route) {
     if(!w->cave_works)w->cave_works=calloc(1,sizeof(CaveWorks));
     if(!w->cave_works || !qlcg_cave_append_route(w->cave_works,route))return CAVE_WORK_LIMIT;
     qlcg_cave_index_routes(w->cave_works);
+    qlcg_road_attach_tunnel(w,0x80000000u+qlcg_cave_route_count(w)-1,route);
     mark_route(w,route);
     return CAVE_WORK_OK;
 }
 bool qlcg_cave_route_undo(MacroWorld *w,unsigned count) {
     if(!count || count!=qlcg_cave_route_count(w))return false;
     CaveWorks *e=w->cave_works;int id=--e->route_count,n=0;
+    qlcg_road_detach_tunnel(w,0x80000000u+(unsigned)id);
     qlcg_cave_forget_route(w,0x80000000u+(unsigned)id);
     for(int i=0;i<e->ref_count;i++)if(e->refs[i].id!=id)e->refs[n++]=e->refs[i];
     e->ref_count=n;mark_route(w,&e->routes[id]);return true;

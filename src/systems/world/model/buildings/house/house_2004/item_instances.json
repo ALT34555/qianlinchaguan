@@ -1,0 +1,261 @@
+{
+  "house_2004_room_1_living": [
+    ["item_seating_stone_bench_1",-2.5,2.52,2.4,0],
+    ["item_seating_stone_bench_1",2.5,2.52,2.4,0],
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_pergola_1",0,2.52000005,0,0],
+    ["item_decorating_storage_jar_2",0.8,2.52000001,0.8,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_room_1_granary": [
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_grain_drying_mat_2",-1.4,2.52,-0.6,0],
+    ["item_decorating_olive_drying_mat_1",1.3,2.52,-0.6,0],
+    ["item_decorating_drying_rack_1",-0.40347109,2.54,0.51874562,0.4],
+    ["item_decorating_grain_sack_1",1.4,2.52000001,1.2,0],
+    ["item_decorating_grain_sack_2",0.85,2.52000001,1.3,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_room_1_terrace": [
+    ["item_seating_stone_bench_2",-2.45,2.52,2.23,0],
+    ["item_seating_stone_bench_2",2.45,2.52,2.23,0],
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_table_stone_table_2",1.4,2.52000001,0.7,0],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_sundial_1",0,2.52,0,0],
+    ["item_decorating_terrace_jar_1",-2.19916316,2.5184538,-2.2,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_room_1_workshop": [
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_pottery_rack_1",0,2.52000001,-0.1,0],
+    ["item_decorating_pottery_shade_1",-1.8,2.52000001,-0.1,0]
+  ],
+  "house_2004_room_1_bakery": [
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_drying_mat_4",1.2,2.525,-0.8,0],
+    ["item_decorating_drying_mat_5",1.2,2.525,0.8,0],
+    ["item_decorating_drying_mat_6",-0.4,2.525,1.2,0]
+  ],
+  "house_2004_room_1_dome": [
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_decorating_faceted_blue_dome_1",0,2.52,0,0]
+  ],
+  "house_2004_room_2_loggia": [
+    ["item_lighting_oil_lamp_3",0.65,3.82165,1.02845,0],
+    ["item_seating_stone_bench_3",0,2.66,-1.83,0],
+    ["item_seating_stone_bench_4",-1.6,2.52,1.76,0],
+    ["item_seating_stone_bench_4",1.6,2.52,1.76,0],
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_roofs_flat_roof_13",0,4.66,-0.74150003,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_room_2_belvedere": [
+    ["item_lighting_oil_lamp_3",0,3.82165,1.24345,0],
+    ["item_windows_window_46",0,3.1635,-2.701,3.14159265],
+    ["item_seating_stone_bench_5",0,2.52,1.88,0],
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_roofs_flat_roof_14",0,4.33,-0.75,0],
+    ["item_decorating_faceted_blue_dome_2",0,4.6,-0.75,0],
+    ["item_decorating_amphora_1",-1.9,2.52,1.62,0],
+    ["item_decorating_amphora_2",1.85,2.52,1.67,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_room_2_merchant": [
+    ["item_lighting_oil_lamp_3",0,3.82165,1.24345,0],
+    ["item_windows_window_46",0,3.1635,-2.701,3.14159265],
+    ["item_walls_wall_86",0,0.2,-3.4,3.14159265],
+    ["item_windows_window_28",-1.6,1.275,-3.407,3.14159265],
+    ["item_windows_window_28",1.6,1.275,-3.407,3.14159265],
+    ["item_walls_wall_86",-3.4,0.2,0,-1.57079633],
+    ["item_windows_window_38",-3.407,1.025,0,-1.57079633],
+    ["item_walls_wall_86",3.4,0.2,0,1.57079633],
+    ["item_windows_window_38",3.407,1.025,0,1.57079633],
+    ["item_walls_wall_86",0,0.2,3.4,0],
+    ["item_windows_window_28",-2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_windows_window_28",2.16,1.05,3.407,0,0.79166667,1.06666667,1],
+    ["item_roofs_flat_roof_4",0,2.36,0,0],
+    ["item_roofs_gable_roof_1",0,4.59247767,-0.75,0],
+    ["item_decorating_amphora_3",-1.575,2.52,1.98,0],
+    ["item_decorating_amphora_4",-0.525,2.52,1.98,0],
+    ["item_decorating_amphora_3",0.525,2.52,1.98,0],
+    ["item_decorating_amphora_4",1.575,2.52,1.98,0],
+    ["item_stairs_ladder_1",-3.78512153,0.09625263,1.2,-1.57079633]
+  ],
+  "house_2004_yard_1_woodrack": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0]
+  ],
+  "house_2004_yard_1_dryingrack": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_15",-2.44,0.1,0.65,0]
+  ],
+  "house_2004_yard_1_pen_stone": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0]
+  ],
+  "house_2004_yard_1_pen_wood": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_16",2.43,0.09999999,-2.27,0]
+  ],
+  "house_2004_yard_1_pen_shade": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0]
+  ],
+  "house_2004_yard_1_seafood": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_17",0.15,0.09999999,2.24,0]
+  ],
+  "house_2004_yard_1_stove": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_18",2.33,0.09999999,-0.53,0]
+  ],
+  "house_2004_yard_1_dyevat": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_19",-2.28,0.10000001,-0.2,0]
+  ],
+  "house_2004_yard_1_forge": [
+    ["item_workbenches_forge_1",-1.23750001,0.09999999,-1.5875,0],
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_table_wooden_table_20",-2.4,0.09999999,1.37,0]
+  ],
+  "house_2004_yard_1_cistern": [
+    ["item_fences_fence_23",-3.83,0.09999999,0,0],
+    ["item_fences_fence_23",3.83,0.09999999,0,0],
+    ["item_fences_fence_24",0,0.09999999,-3.83,0],
+    ["item_fences_fence_25",0,0.1,3.83,0],
+    ["item_seating_stone_bench_5",-2.86,0.1,0.02,1.57079633,1.02173913,1,1],
+    ["item_seating_stone_bench_5",2.86,0.1,0.02,-1.57079633,1.02173913,1,1]
+  ],
+  "house_2004_yard_1_olivepress": [
+    ["item_fences_fence_23",-3.83,0.09999999,0,0],
+    ["item_fences_fence_23",3.83,0.09999999,0,0],
+    ["item_fences_fence_24",0,0.09999999,-3.83,0],
+    ["item_fences_fence_25",0,0.1,3.83,0]
+  ],
+  "house_2004_yard_1_herbs": [
+    ["item_fences_fence_16",-3.86,0.09999999,0,0],
+    ["item_fences_fence_16",3.86,0.09999999,0,0],
+    ["item_fences_fence_17",0,0.09999999,-3.86,0],
+    ["item_fences_fence_17",0,0.09999999,3.86,0],
+    ["item_gardening_herb_bed_1",-1.71,0.1,-0.67,0],
+    ["item_gardening_herb_bed_1",1.71,0.1,-0.67,0],
+    ["item_seating_stone_bench_4",-1.71,0.1,2.68,0,1.05714286,1,1],
+    ["item_seating_stone_bench_4",1.71,0.1,2.68,0,1.05714286,1,1]
+  ],
+  "house_2004_door_1_wooden": [
+    ["item_doors_door_61",0,0.09999998,0.02573081,0]
+  ],
+  "house_2004_door_1_shield": [
+    ["item_doors_door_62",0,0.09999998,0.0525,0]
+  ],
+  "house_2004_door_1_plants": [
+    ["item_doors_door_63",0,0.09999998,0.17,0]
+  ],
+  "house_2004_door_1_mosaic": [
+    ["item_doors_door_64",0,0.09999998,0.12501,0]
+  ]
+}

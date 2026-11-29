@@ -376,7 +376,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
         float mean = valid && w->temperature ? w->temperature[cell] : 15.0f;
         float moisture = valid && w->moisture ? w->moisture[cell] : 0.5f;
         float ampl = qlcg_world_flat(w) ? 0.65f : fabsf(sinf(-c->center_z / qlcg_world_depth(w) * QLCG_PI));
-        bool saline = (valid && w->saline && w->saline[cell]) || qlcg_chunk_material(c->site_chunk_type) == 3;
+        bool saline = (valid && w->saline && w->saline[cell]) || qlcg_chunk_material(c->site_natural_chunk_type) == 3;
         QlcgClimateSeason cs;
         qlcg_climate_season_at(w, cell, date, &cs);
         static const float forced_temperature[4] = {0.0f, 1.0f, 0.0f, -1.0f};

@@ -1,4 +1,4 @@
-#include "../systems/world/model/building_model.h"
+#include "../systems/world/model/buildings/building_model.h"
 #include "terrain_doll_scene.h"
 #include "terrain_tools.h"
 #include "terrain_settlement.h"
@@ -100,6 +100,16 @@ static void avatar_branch(float bones[],int root,float angle) {
     turn[13]=pivot[1]*(1-c)+s*pivot[2];
     turn[14]=pivot[2]*(1-c)-s*pivot[1];
     for (int i=root;i<root+3;++i) qlcg_mat4_mul(turn,bones+16*i,bones+16*i);
+}
+
+void qlcg_terrain_doll_gaze(float bones[],float yaw) {
+    float pivot[3],turn[16],c=cosf(yaw),s=sinf(yaw);
+    avatar_bone_point(bones,DOLL_NECK_BONE,pivot);
+    qlcg_mat4_identity(turn);
+    turn[0]=turn[10]=c;turn[2]=-s;turn[8]=s;
+    turn[12]=pivot[0]*(1-c)-s*pivot[2];
+    turn[14]=pivot[2]*(1-c)+s*pivot[0];
+    for (int i=DOLL_NECK_BONE;i<DOLL_NECK_BONE+3;i++) qlcg_mat4_mul(turn,bones+16*i,bones+16*i);
 }
 
 static void avatar_pose(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,const GameSettings *s,

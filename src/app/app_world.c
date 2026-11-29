@@ -1,6 +1,7 @@
 #include "atlas/atlas_vegetation.h"
 /* 世界生命周期：生成 / 进入 / 载入 / 空降 */
 #include "app/app_state.h"
+#include "systems/world/world_water_claims.h"
 #include "systems/world/world_caves.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
@@ -12,6 +13,7 @@
 #include "systems/world/world_infinite.h"
 #include "systems/world/faction_naming.h"
 #include "systems/world/world_delta.h"
+#include "systems/world/model/buildings/items/items.h"
 #include <limits.h>
 #include "systems/calendar/lunar_calendar.h"
 #include "systems/calendar/jd_astronomy.h"
@@ -35,19 +37,24 @@ int app_creator_month_days(WorldCreatorOptions *opt) {
     return m?m->days:29;
 }
 
+/* 依选定历法换算日期 */
+int app_creator_date_jdn(const WorldCreatorOptions *opt) {
+    int year=opt->start_year,month=opt->start_month,day=opt->start_day;
+    if (opt->calendar_mode==CALENDAR_YUAN) return qlcg_yuan_to_jdn(year,month,day);
+    if (opt->calendar_mode==CALENDAR_LUNAR) {
+        const QlcgLunarMonth *m=qlcg_lunar_month(year,abs(month),month<0);
+        return (m?m->start_jdn:qlcg_spring_festival_jdn(year))+day-1;
+    }
+    return qlcg_gregorian_to_jdn(year,month,day);
+}
+
 /* 新世界依所选历法确定开局日 */
 static void app_new_world_clock(CalendarClock *clk, WorldCreatorOptions *opt) {
     if (qlcg_dev_world_clock(clk, opt)) return;
     if (opt->initial_civ_limit<=QLCG_CIV_LEGACY_CONTINUOUS) {
         opt->start_day=qlcg_clampi(opt->start_day,1,app_creator_month_days(opt));
-        int year=opt->start_year,month=opt->start_month,day=opt->start_day;
-        int jdn,zone=creator_zone();
-        if (opt->calendar_mode==CALENDAR_YUAN) jdn=qlcg_yuan_to_jdn(year,month,day);
-        else if (opt->calendar_mode==CALENDAR_LUNAR) {
-            const QlcgLunarMonth *m=qlcg_lunar_month(year,abs(month),month<0);
-            jdn=(m?m->start_jdn:qlcg_spring_festival_jdn(year))+day-1;
-            zone=QLCG_CHINESE_TZ_MIN;
-        } else jdn=qlcg_gregorian_to_jdn(year,month,day);
+        int jdn=app_creator_date_jdn(opt);
+        int zone=opt->calendar_mode==CALENDAR_LUNAR?QLCG_CHINESE_TZ_MIN:creator_zone();
         qlcg_calendar_init_jd(clk,opt->calendar_mode,jdn,.5-zone/1440.,opt->creation_time_speed);
         return;
     }
@@ -134,6 +141,7 @@ void app_release_world(void) {
     g_app.region = NULL;
     qlcg_world_free(g_app.world);
     g_app.world = NULL;
+    qlcg_building_item_fit_clear();
 }
 
 /* 空降到指定区块并采样 3D 山川（< 1s） */
@@ -182,7 +190,7 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
         qlcg_atlas_release_world(&g_app.atlas);qlcg_atlas_upload_world(&g_app.atlas,target);
         qlcg_atlas_center_on(&g_app.atlas,target,(cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE,true);
         g_app.atlas.has_selection=false;g_app.atlas.hover_info=(ChunkInspectInfo){0};
-        g_app.river_craft=(RiverCraft){0};
+        g_app.river_craft=(RiverCraft){0};g_app.road_craft=(RoadCraft){0};
         qlcg_astra_upload(&g_app.terrain.astronomy,&target->opt);
     }
 
@@ -220,7 +228,7 @@ static void app_replace_world(MacroWorld *world) {
     qlcg_atlas_release_world(&g_app.atlas);
     g_app.atlas.astronomy_overlay=false;
     g_app.atlas.eclipse_ready=false;
-    g_app.river_craft=(RiverCraft){0};
+    g_app.river_craft=(RiverCraft){0};g_app.road_craft=(RoadCraft){0};
     qlcg_astra_release(&g_app.terrain.astronomy);
     if (g_app.region) qlcg_terrain_clear_chunks(&g_app.terrain);
     qlcg_region_free(g_app.region);
@@ -289,6 +297,7 @@ void app_enter_world_from_creator(void) {
         app_push_toast_k(UI_TOAST_ERROR,NULL,message);
         return;
     }
+    if (!qlcg_water_seed_sea(g_app.world)) return;
     qlcg_world_finish_preview(g_app.world);
     WorldCreatorOptions *opt = &g_app.world->opt;
     ui_u8_copy(opt->world_name, sizeof(opt->world_name), g_app.creator_opt.world_name);
@@ -336,7 +345,7 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
         qlcg_river_archive_free(rivers);free(rivers);
         app_push_toast_k(UI_TOAST_ERROR,NULL,tr("world.load.failed"));return false;
     }
-    MacroWorld *loaded=qlcg_world_generate_with_rivers(&g_app.creator_opt,rivers->river_archive);
+    MacroWorld *loaded=qlcg_world_generate_for_load(&g_app.creator_opt,rivers->river_archive,slot->disk_version);
     free(rivers);
     if (!loaded || !qlcg_saves_restore_deltas(loaded, slot, offset, size)) {
         if (loaded) qlcg_world_free(loaded);
@@ -350,15 +359,16 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
         app_push_toast_k(UI_TOAST_ERROR,NULL,tr(upgraded==-2?"world.load.editedTerrain":"world.load.incompatibleTerrain"));
         return false;
     }
-    char converted_id[64]={0};
+    char converted_id[64]={0}, converted_name[256];
     if(upgraded) {
         CalendarClock converted_clock;
         qlcg_calendar_init(&converted_clock,slot->calendar_mode,slot->year,slot->month,slot->day,slot->mystery_time_speed);
         converted_clock.unix_ms=slot->unix_ms;
-        char name[256],message[256];int converted_slot;
-        snprintf(name,sizeof(name),"%.220s · C11-14",slot->world_name);
+        char prefix[221],message[256];int converted_slot;
+        ui_u8_copy(prefix,sizeof(prefix),slot->world_name);
+        snprintf(converted_name,sizeof(converted_name),"%s · C11-14",prefix);
         if(!qlcg_saves_write_slot_named(loaded,&converted_clock,&slot->atlas_display,slot->player_x,slot->player_y,slot->player_z,
-            slot->player_yaw,slot->player_pitch,slot->flying,slot->mystery_menu_auto_pause,"",name,SAVE_SLOT_MANUAL_1,
+            slot->player_yaw,slot->player_pitch,slot->flying,slot->mystery_menu_auto_pause,"",converted_name,SAVE_SLOT_MANUAL_1,
             "C11-14",converted_id,sizeof(converted_id),&converted_slot,message,sizeof(message))) {
             qlcg_world_free(loaded);app_push_toast_k(UI_TOAST_ERROR,NULL,message);return false;
         }
@@ -383,7 +393,7 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     g_app.world_menu_auto_pause = slot->mystery_menu_auto_pause;
     snprintf(g_app.save_name, sizeof(g_app.save_name), "%s",
              slot->world_name[0] ? slot->world_name : slot->opt.world_name);
-    if(converted_id[0]) snprintf(g_app.save_name,sizeof(g_app.save_name),"%.220s · C11-14",slot->world_name);
+    if(converted_id[0]) ui_u8_copy(g_app.save_name,sizeof(g_app.save_name),converted_name);
     g_app.clock.unix_ms = slot->unix_ms;
     qlcg_calendar_advance(&g_app.clock, 0.0f);
     qlcg_calendar_snapshot(&g_app.clock, 0, &g_app.snap);

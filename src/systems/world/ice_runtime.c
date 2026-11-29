@@ -123,7 +123,12 @@ void qlcg_ice_cell_key(const MacroWorld *w, float wx, float wz, int64_t *gx, int
     double cz = floor((double)wz / (double)ICE_CELL_M);
     if (w && w->circumference > 1.0f) {
         double n = floor((double)w->circumference / (double)ICE_CELL_M + .5);
-        if (n > 1.0) {
+        if (n > 1.0 && qlcg_world_flat(w)) {
+            double west = floor(n * .5);
+            /* 保留根片旧键，副片不再取模。 */
+            if (cx >= -west && cx < 0) cx += n;
+            else if (cx >= n - west) cx += west;
+        } else if (n > 1.0) {
             double r = fmod(cx, n);
             if (r < 0.0) r += n;
             cx = r;

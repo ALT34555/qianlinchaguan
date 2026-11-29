@@ -1,0 +1,211 @@
+{
+  "house_1001_room_1_main": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_wing": [
+    ["item_roofs_roof_13",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_12",-2.16,0.85,3.57118185,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_kitchen": [
+    ["item_fire_sources_stove_1",-2.3,0.2,-2.25,0],
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_storage": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_corridor": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_granary": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_winery": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_weaver": [
+    ["item_seating_seat_4",2.92,0.1,3.78,1.57079633],
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_herbal": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_room_1_workshop": [
+    ["item_roofs_roof_12",0,2.56,0,0],
+    ["item_walls_wall_78",0,0.19999996,-3.4,3.14159265],
+    ["item_windows_window_9",0,1.6,-3.4,3.14159265],
+    ["item_walls_wall_78",-3.4,0.19999996,0,-1.57079633],
+    ["item_windows_window_10",-3.4,0.8,0,-1.57079633],
+    ["item_walls_wall_78",3.4,0.19999996,0,1.57079633],
+    ["item_windows_window_10",3.4,0.8,0,1.57079633],
+    ["item_walls_wall_78",0,0.19999996,3.4,0],
+    ["item_windows_window_11",-2.16,0.85,3.4,0],
+    ["item_windows_window_11",2.16,0.85,3.4,0]
+  ],
+  "house_1001_yard_1_wild": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_poultry": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_pigsty": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_cattleshed": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_veggie": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_herb": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_garden": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_doghouse": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_well": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_cookhouse": [
+    ["item_fire_sources_stove_1",-1.26,0.1,-1.62,0],
+    ["item_seating_seat_5",-1.3,0.1,1.57,3.14159265],
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_laundry": [
+    ["item_seating_seat_10",-1.55,0.1,1.53,3.14159265,1.05357143,1,1],
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_yard_1_nursery": [
+    ["item_fences_fence_9",-3.9,0.28,0,0],
+    ["item_fences_fence_9",3.9,0.28,0,0],
+    ["item_fences_fence_9",0,0.28,-3.9,0,95,1,0.01052632],
+    ["item_fences_fence_11",0,0.00500001,3.9,0]
+  ],
+  "house_1001_door_1_wicker": [
+    ["item_doors_wicker_door_1",0,-2e-8,0.01145898,0]
+  ],
+  "house_1001_door_1_wooden": [
+    ["item_doors_door_23",0,-2e-8,0,0]
+  ],
+  "house_1001_door_1_bolted": [
+    ["item_doors_bolted_door_1",0,-2e-8,-0.005,0]
+  ],
+  "house_1001_door_1_curtained": [
+    ["item_doors_curtain_1",0,-2e-8,0.0025,0]
+  ]
+}

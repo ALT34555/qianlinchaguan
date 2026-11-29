@@ -2,7 +2,16 @@
 #define QLCG_CHUNK_TYPES_H
 
 #include "../../core/config.h"
-enum { QLCG_CHUNK_FARM_FIRST=9010, QLCG_CHUNK_FARM_LAST=9019 };
+enum {
+    QLCG_CHUNK_OWNED=9000, QLCG_CHUNK_FLAG=9001, QLCG_CHUNK_PRIVATE_RESIDENCE=9301,
+    QLCG_CHUNK_DRY_FIELD=9510, QLCG_CHUNK_PADDY=9511,
+    QLCG_CHUNK_TERRACE=9512, QLCG_CHUNK_GARDEN=9513,
+    QLCG_CHUNK_FARM_FIRST=QLCG_CHUNK_DRY_FIELD, QLCG_CHUNK_FARM_LAST=9519
+};
+
+static inline bool qlcg_chunk_is_farm(int id) {
+    return id>=QLCG_CHUNK_FARM_FIRST && id<=QLCG_CHUNK_FARM_LAST;
+}
 
 /* 区块类型定义（对齐 ChunkTypes */
 typedef struct {
@@ -62,7 +71,7 @@ const char          *qlcg_chunk_type_name(const ChunkTypeDef *def);
 const char          *qlcg_chunk_type_description(const ChunkTypeDef *def);
 int                   qlcg_classify_chunk(bool is_water, bool is_river, bool is_fall, bool is_wetland,
                                           bool is_saline, float elev, float temp, float aridity,
-                                          float relief, float slope, float relative, int claim_type);
+                                          float relief, float slope, float relative);
 /* 区块类型→自然基质 1..5；无效 0 */
 int                   qlcg_chunk_material(int type_id);
 const char           *qlcg_climate_band_name(int band);

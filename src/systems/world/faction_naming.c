@@ -110,16 +110,16 @@ static bool format_name(char *out, size_t cap, const char *pattern,
 
 bool qlcg_culture_checked(const WorldCreatorOptions *opt, const char *code) {
     if (opt->culture[0])
-        return strcmp(opt->culture, "mixed") == 0 || strcmp(opt->culture, code) == 0;
+        return strcmp(opt->culture, "mixed") == 0 || strcmp(qlcg_i18n_legacy_code(opt->culture), code) == 0;
     for (int i = 0; i < QLCG_MAX_LOCALES; ++i) {
-        if (strncmp(opt->culture_choices[i], code, sizeof(opt->culture_choices[i])) == 0)
+        if (strncmp(qlcg_i18n_legacy_code(opt->culture_choices[i]), code, sizeof(opt->culture_choices[i])) == 0)
             return true;
     }
     return false;
 }
 
 static const char *culture_for_name(const WorldCreatorOptions *opt, uint32_t random) {
-    if (opt->culture[0] && strcmp(opt->culture, "mixed") != 0) return opt->culture;
+    if (opt->culture[0] && strcmp(opt->culture, "mixed") != 0) return qlcg_i18n_legacy_code(opt->culture);
 
     const char *choices[QLCG_MAX_LOCALES];
     int count = 0;
@@ -134,7 +134,7 @@ static const char *culture_for_name(const WorldCreatorOptions *opt, uint32_t ran
 
 void qlcg_faction_name_leader(TerritoryFaction *f) {
     if (f->leader_name[0] || !f->auto_name[0]) return;
-    const char *culture = f->culture[0] ? f->culture : "zh-CN";
+    const char *culture = f->culture[0] ? f->culture : "hans";
     const char *pattern = qlcg_i18n_name_text(culture, "flags", "leader.format");
     const char *strip = qlcg_i18n_name_text(culture, "flags", "leader.strip");
     const char *place = strstr(pattern, "{place}");
@@ -206,6 +206,16 @@ void qlcg_faction_generate_name(TerritoryFaction *f,int type,const WorldCreatorO
     generate_name(f,type,opt,NULL);
 }
 
+void qlcg_faction_seed_leader_names(MacroWorld *w) {
+    for (int i=0;i<w->faction_count;i++) {
+        TerritoryFaction *f=w->factions+i;
+        if (!f->active || !f->leader_id) continue;
+        const char *name=f->is_player && w->opt.ren_ming[0]?w->opt.ren_ming:
+            qlcg_culture_pick_name(w,f,f->leader_id,false);
+        if (name && *name) copy_name(f->leader_name,sizeof(f->leader_name),name);
+    }
+}
+
 void qlcg_faction_fill_missing_names(MacroWorld *w) {
     if (!w->chunk_claims) return;
     FlagNames used={0};
@@ -235,12 +245,15 @@ void qlcg_world_set_culture(MacroWorld *world, const WorldCreatorOptions *opt) {
         if (!world->life_clock_ready) faction->leader_name[0]=0;
         generate_name(faction,faction->origin_type_id,&world->opt,&used);
     }
-    if (!world->life_clock_ready) qlcg_world_seed_cultures(world);
+    if (!world->life_clock_ready) {
+        qlcg_world_seed_cultures(world);
+        qlcg_faction_seed_leader_names(world);
+    }
     ++world->territory_revision;
 }
 
 const char *qlcg_faction_display_name(const TerritoryFaction *faction) {
     if (faction->name[0]) return faction->name;
     if (faction->auto_name[0]) return faction->auto_name;
-    return qlcg_i18n_name_text(faction->culture[0] ? faction->culture : "zh-CN", "flags", "fallback.0");
+    return qlcg_i18n_name_text(faction->culture[0] ? faction->culture : "hans", "flags", "fallback.0");
 }

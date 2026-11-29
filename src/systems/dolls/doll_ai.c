@@ -1,5 +1,6 @@
 #include "doll_ai.h"
 #include "doll_dialogue.h"
+#include "doll_personality.h"
 #include "../world/model/model_json.h"
 #include "platform/platform.h"
 #include "core/binary.h"
@@ -300,7 +301,7 @@ static void reset_registry(void) {
     reset_caravan_types(&registry);
     bind_registry(&registry);
 }
-void qlcg_doll_types_reset(void) {native_count=0;reset_registry();}
+void qlcg_doll_types_reset(void) {native_count=0;reset_registry();qlcg_doll_personalities_reset();}
 static void ensure(void) {if(!ready)qlcg_doll_types_reset();}
 static bool number(const JsVal *obj,const char *key,double low,double high,double fallback,double *out) {
     const JsVal *v=qlcg_js_get(obj,key);double n=v?qlcg_js_num(v,NAN):fallback;
@@ -548,7 +549,12 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
     }
     if(ok) {
         section="references";index=-1;
-        ok=(types||behaviors||actions||schedules||defaults)&&bind_registry(next);
+        bool personality=qlcg_js_has(json,"personalities") || qlcg_js_has(json,"temporal_axes");
+        ok=(types||behaviors||actions||schedules||defaults||personality)&&bind_registry(next);
+        if (ok && personality) {
+            section="personality";
+            ok=qlcg_doll_personalities_load(json,commit,error,cap);
+        }
     }
     if(ok&&commit)registry=*next;
     if(!ok&&error&&cap&&!*error) {
@@ -584,7 +590,8 @@ int qlcg_doll_types_load_dir(const char *path) {
     free(files);return loaded;
 }
 void qlcg_doll_types_init(void) {
-    reset_registry();qlcg_doll_types_load_dir("content/data/dolls");qlcg_doll_types_load_dir("userdata/mods/dolls");
+    reset_registry();qlcg_doll_personalities_reset();
+    qlcg_doll_types_load_dir("content/data/dolls");qlcg_doll_types_load_dir("userdata/mods/dolls");
 }
 int qlcg_doll_type_count(void) {ensure();return registry.types;}
 const QlcgDollDialogues *qlcg_doll_dialogues(const QlcgDollType *type) {

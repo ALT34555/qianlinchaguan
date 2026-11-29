@@ -1,4 +1,5 @@
 #include "planet_macro.h"
+#include "world_water_claims_internal.h"
 #include <math.h>
 
 static void publish_change(MacroWorld *w,uint32_t before_delta,uint32_t before_surface,QlcgSurfaceBounds bounds) {
@@ -14,6 +15,8 @@ static void publish_change(MacroWorld *w,uint32_t before_delta,uint32_t before_s
 void qlcg_world_surface_dirty(MacroWorld *w,uint32_t before_delta,uint32_t before_surface,
                              double x0,double z0,double x1,double z1,bool wrap_x) {
     if(!isfinite(x0)||!isfinite(x1)||!isfinite(z0)||!isfinite(z1)||x0>x1||z0>z1) return;
+    if (before_delta!=w->delta_version || before_surface!=w->surface_revision)
+        qlcg_water_bounds_changed(w,x0,z0,x1,z1);
     publish_change(w,before_delta,before_surface,(QlcgSurfaceBounds){x0,z0,x1,z1,wrap_x,false});
 }
 

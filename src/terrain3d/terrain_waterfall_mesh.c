@@ -59,6 +59,8 @@ static void meet_channel(WaterfallVertex *v,const RegionData *c) {
     v->y+=.085f;
 }
 
+static const float waterfall_min_strength=.005f;
+
 static void append_polygon(WaterfallMesh *mesh,const RegionData *c,WaterfallVertex *p,int n,bool channel,bool cave) {
     if(n<3)return;
     const float half=CHUNK_SIZE*.5f;
@@ -72,7 +74,7 @@ static void append_polygon(WaterfallMesh *mesh,const RegionData *c,WaterfallVert
         }
         max_strength=fmaxf(max_strength,p[i].strength);
     }
-    if(max_strength<=.005f || !reserve(mesh,(n-2)*3))return;
+    if(max_strength<=waterfall_min_strength || !reserve(mesh,(n-2)*3))return;
     for(int i=2;i<n;i++){
         mesh->vertices[mesh->count++]=p[0];
         mesh->vertices[mesh->count++]=p[i-1];
@@ -81,6 +83,9 @@ static void append_polygon(WaterfallMesh *mesh,const RegionData *c,WaterfallVert
 }
 
 static void add_face(WaterfallMesh *mesh,const RegionData *c,WaterfallVertex *p,int n,bool channel,bool cave) {
+    float strength=0;
+    for(int i=0;i<n;i++)strength=fmaxf(strength,p[i].strength);
+    if(strength<=waterfall_min_strength)return;
     const float half=CHUNK_SIZE*.5f;
     WaterfallVertex q[16];
     for(int axis=0;axis<2 && n;axis++){

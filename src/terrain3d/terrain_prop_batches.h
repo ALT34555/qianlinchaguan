@@ -4,13 +4,14 @@
 #include "terrain_view.h"
 
 typedef struct { bool near3d, cross, bill; } PropBands;
+typedef struct { float x, z, radius; } PlantContact;
 typedef struct {
     uint64_t serial;
     uint32_t revision;
     PropBands *plants,*rocks;
     int plant_cap,rock_cap,rock_count,nt,nr,nc,nb;
     float x,z,extent;
-    int vd,season;
+    int vd,detail,season;
     bool far_all, simple;
 } PropChunkCache;
 struct TerrainPropCache {
@@ -22,6 +23,8 @@ struct TerrainPropCache {
     PlantInstGPU *instances;
     FarPropInst *cross,*bill;
     int tree_cap,rock_cap,cross_cap,bill_cap;
+    PlantContact *contacts;
+    int contact_cap, contact_count;
 };
 bool qlcg_prop_buffer_reserve(void **data, int *capacity, int count, size_t stride);
 void qlcg_prop_batches_upload(TerrainRenderer *tr, const RegionData *reg,

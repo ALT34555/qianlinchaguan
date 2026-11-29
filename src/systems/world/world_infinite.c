@@ -1,4 +1,5 @@
 #include "world_infinite.h"
+#include "world_water_claims.h"
 #include "hydrology_archive.h"
 #include "../../core/math_util.h"
 #include <stdlib.h>
@@ -158,7 +159,7 @@ static MacroWorld *ensure_neighbor(MacroWorld *w,int dx,int dz) {
         if (o.initial_civ_limit>QLCG_CIV_USE_HABITABILITY) o.initial_civ_limit=QLCG_CIV_LEGACY_HABITAT;
         next=qlcg_world_generate_with_rivers(&o,archive);
         if(!next) return NULL;
-        if(!qlcg_infinite_attach(w,next)) { qlcg_world_free(next); return NULL; }
+        if(!qlcg_water_seed_sea(next) || !qlcg_infinite_attach(w,next)) { qlcg_world_free(next); return NULL; }
     }
     return next;
 }

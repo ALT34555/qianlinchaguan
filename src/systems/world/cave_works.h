@@ -14,7 +14,7 @@ typedef struct {
     float flame_height;
 } CaveTorchPose;
 typedef struct { float x,z,feet,head; } CaveOccupant;
-typedef struct {
+typedef struct CaveRouteData {
     uint8_t count,width_q,height_q;
     CavePoint points[CAVE_ROUTE_POINTS];
 } CaveRoute;

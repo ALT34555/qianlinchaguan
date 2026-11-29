@@ -5,6 +5,7 @@
 typedef struct {
     int lake;
     float level, d, bed, rise, wob;
+    int body;
 } LakeShoreField;
 
 void qlcg_lakes_free(MacroWorld *w);
@@ -20,5 +21,6 @@ int qlcg_lake_channel_target(const MacroWorld *w,int cell,double from_x,double f
 LakeShoreField qlcg_lake_field(const MacroWorld *w, double wx, double wz);
 LakeShoreField qlcg_lake_field_cell(const MacroWorld *w, int cell);
 int qlcg_lake_island_at(const MacroWorld *w, int lake, double *ox, double *oz);
+bool qlcg_lake_body_bounds(const MacroWorld *w,int body,double bounds[4]);
 float qlcg_lake_height(const LakeShoreField *f, float natural);
 #endif

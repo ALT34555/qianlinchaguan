@@ -1,0 +1,2 @@
+{{"house_1003_room_1_const","退台泥砖·单层立架工地",&site_meshes[16],{8,0,8},{-4,0,-4},{4,1.92,4},site_extension_16_s,2,site_extension_16_d,1,"house_1003","house_1003_room_1_const",QLCG_BUILDING_ROOM,&house_1003_construction_collision,47,0,qlcg_building_material_pool+252428,8,1},426376,2832,4248},
+{{"house_1003_yard_1_const","泥砖院落整平工地",&site_meshes[17],{8,0,8},{-3.945,0,-3.945},{3.945,1.113532,3.945},NULL,0,site_extension_17_d,1,"house_1003","house_1003_yard_1_const",QLCG_BUILDING_YARD,&house_1003_construction_collision,48,0,qlcg_building_material_pool+245939,26,48},468856,2225,2856},

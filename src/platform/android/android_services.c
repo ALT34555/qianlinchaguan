@@ -25,8 +25,10 @@ double qlcg_platform_now_ms(void) {
 void qlcg_platform_local_time(QlLocalTime *out) {
     struct timespec t;
     struct tm local;
-    clock_gettime(CLOCK_REALTIME, &t);
-    localtime_r(&t.tv_sec, &local);
+    if (clock_gettime(CLOCK_REALTIME,&t)!=0 || !localtime_r(&t.tv_sec,&local)) {
+        *out=(QlLocalTime){0};
+        return;
+    }
     unpack_time(&local, out);
     out->millisecond = (int)(t.tv_nsec / 1000000);
 }

@@ -1,0 +1,32 @@
+{
+  "tent_0005_room_1_wayfarer": [
+    ["item_doors_door_154",0,-0.025,1.42750001,0],
+    ["item_tent_tent_25",0.01378099,-0.03603417,-0.0416578,0],
+    ["item_seating_stool_2",0.89,-0.00299582,1.02,0.16],
+    ["item_decorating_teacup_14",1.38,0,0.73,0]
+  ],
+  "tent_0005_room_1_indigo_hoop": [
+    ["item_doors_door_155",0,-0.025,1.3175,0],
+    ["item_tent_tent_26",0,-0.02502677,0.00167869,0]
+  ],
+  "tent_0005_room_1_madder_peak": [
+    ["item_doors_door_156",0,-0.025,1.1875,0],
+    ["item_tent_tent_27",0.02333481,-0.02502425,-0.08647173,0]
+  ],
+  "tent_0005_yard_1_tea_service": [
+    ["item_seating_bench_85",-0.46,0.03102165,0.87,0],
+    ["item_decorating_teapot_10",-0.30368338,0.7,-0.35,0],
+    ["item_decorating_teacup_15",0.24,0.7,-0.45737663,0],
+    ["item_decorating_teacup_15",0.47,0.7,-0.47737663,0],
+    ["item_decorating_teacup_15",0.28,0.7,-0.21737663,0],
+    ["item_decorating_teacup_15",0.55,0.7,-0.19737663,0]
+  ],
+  "tent_0005_yard_1_straw_sandals": [
+    ["item_seating_bench_86",-0.58,0.03134503,0.69,0]
+  ],
+  "tent_0005_yard_1_tally_desk": [
+    ["item_decorating_abacus_1",0.34,0.85862561,-0.34244259,0],
+    ["item_decorating_ledger_2",-0.48,0.8735,-0.17,0],
+    ["item_decorating_payment_chest_1",0.54,0,0.25555681,0]
+  ]
+}

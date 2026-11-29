@@ -221,9 +221,9 @@ static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
                               !w->factions[owner].auto_name[0];
             int type = qlcg_classify_chunk(
                 is_wat, is_riv, false, w->wetland_flag[i] != 0,
-                w->saline[i] != 0, h, t, aridity, relief, slope, relative, w->chunk_claims||needs_name ? 0 : claim
+                w->saline[i] != 0, h, t, aridity, relief, slope, relative
             );
-            w->chunk_type[i] = (int16_t)(needs_name ? 9001 : type);
+            w->chunk_type[i] = (int16_t)type;
             if (needs_name) qlcg_faction_generate_name(&w->factions[owner], type, &w->opt);
 
             float sh = qlcg_clampf(0.76f + (-dx * 16.0f - dz * 12.0f), 0.46f, 1.24f);

@@ -1,9 +1,11 @@
 #if defined(__ANDROID__) && defined(QLCG_GAME_ACTIVITY)
 #include "app/app_state.h"
 #include "egl_backend.h"
+#include "bridge.h"
 #include "ui/pages/game/view_atlas_layers.h"
 #include "ui/ui_touch_gesture.h"
 #include "app/frame_pacer.h"
+#include <android/configuration.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <time.h>
 #include <string.h>
@@ -25,7 +27,9 @@ static struct android_app *host;
 static QlEgl egl;
 static bool initialized,graphics,resumed,focused,save_requested;
 static int mouse_pointer=-1;
-static float pinch,scroll_remainder;
+static float pinch,build_angle,scroll_remainder,last_pointer_x,last_pointer_y;
+static int pinch_first=-1,pinch_second=-1;
+static bool release_pending,release_click,release_double_tap;
 static UiTouchGesture gesture;
 static bool pan_canvas,horizontal_drag,inventory_pointer;
 static double last_ms;
@@ -33,6 +37,10 @@ static double last_ms;
 void app_apply_hidpi_scale(void) { app_sync_layout_axes(); }
 void app_set_mouse_lock(bool on) { (void)on;g_app.terrain.mouse_captured=false; }
 bool qlcg_platform_key_down(unsigned key) { (void)key;return false; }
+void qlcg_platform_device_language(char language[3]) {
+    memset(language,0,3);
+    if (host && host->config) AConfiguration_getLanguage(host->config,language);
+}
 void qlcg_platform_prepare(void) {}
 void qlcg_platform_capture(void) {}
 void qlcg_platform_poll(void) {}
@@ -57,6 +65,7 @@ static void clear_input(void) {
     game_inventory_pointer_cancel();
     game_build_pointer_cancel();
     g_app.atlas.dragging=false;mouse_pointer=-1;pinch=scroll_remainder=0;
+    pinch_first=pinch_second=-1;release_pending=false;
     g_app.river_craft.drawing=false;
     memset(&gesture,0,sizeof(gesture));pan_canvas=horizontal_drag=inventory_pointer=false;
     g_app.ui.mouse_clicked=g_app.ui.mouse_dblclicked=false;
@@ -76,6 +85,7 @@ static void command(struct android_app *app,int32_t cmd) {
         } else if(!graphics) {
             if(!qlcg_egl_open(&egl,app->window,0,0))break;
             graphics=app_graphics_restore();
+            if(!graphics)qlcg_egl_close(&egl);
         }
         last_ms=qlcg_time_ms();clear_input();break;
     case APP_CMD_TERM_WINDOW:
@@ -95,6 +105,9 @@ static void command(struct android_app *app,int32_t cmd) {
 }
 static uint32_t text_id;
 static JNIEnv *game_env;
+static void clear_text_exception(void) {
+    if((*game_env)->ExceptionCheck(game_env))(*game_env)->ExceptionClear(game_env);
+}
 static uint32_t byte_offset(const char *text,int units) {
     uint32_t at=0;int n=0;
     while(text[at] && n<units) { uint32_t next=ui_u8_next(text,at);n+=next-at==4?2:1;at=next; }
@@ -107,8 +120,22 @@ static int utf16_offset(const char *text,uint32_t bytes) {
 }
 static void text_received(void *unused,const GameTextInputState *state) {
     (void)unused;UiEditField *f=app_text_target();if(!f || !state->text_UTF8)return;
-    jstring str=(*game_env)->NewStringUTF(game_env,state->text_UTF8);if(!str)return;
+    char bounded[6*4095+1];
+    size_t size=0;
+    while(size<sizeof(bounded)-4 && state->text_UTF8[size]){
+        const unsigned char *p=(const unsigned char *)state->text_UTF8+size;
+        if(p[0]<0x80)size++;
+        else if(p[0]>=0xc0 && p[0]<0xe0 && (p[1]&0xc0)==0x80)size+=2;
+        else if(p[0]>=0xe0 && p[0]<0xf0 && (p[1]&0xc0)==0x80 && (p[2]&0xc0)==0x80)size+=3;
+        else if(p[0]>=0xf0 && p[0]<=0xf4 && (p[1]&0xc0)==0x80 &&
+                (p[2]&0xc0)==0x80 && (p[3]&0xc0)==0x80)size+=4;
+        else break;
+    }
+    memcpy(bounded,state->text_UTF8,size);bounded[size]=0;
+    jstring str=(*game_env)->NewStringUTF(game_env,bounded);
+    if(!str){clear_text_exception();return;}
     const jchar *u=(*game_env)->GetStringChars(game_env,str,NULL);
+    if(!u){(*game_env)->DeleteLocalRef(game_env,str);clear_text_exception();return;}
     jsize length=(*game_env)->GetStringLength(game_env,str);
     wchar_t wide[4096];size_t used=0;
     for(jsize i=0;u && i<length && used<4095;i++) {
@@ -126,8 +153,31 @@ static void text_received(void *unused,const GameTextInputState *state) {
         f->ed->caret=byte_offset(f->buf,state->selection.end);
         f->ed->anchor=byte_offset(f->buf,state->selection.start);g_app.ui.input_dirty=true;
     }
-    if(u)(*game_env)->ReleaseStringChars(game_env,str,u);(*game_env)->DeleteLocalRef(game_env,str);
+    (*game_env)->ReleaseStringChars(game_env,str,u);(*game_env)->DeleteLocalRef(game_env,str);
 }
+
+static bool send_text(const UiEditField *f) {
+    wchar_t wide[4096];jchar units[8192];size_t n=0;
+    if(!qlcg_utf8_to_wide(f->buf,wide,4096))return false;
+    for(size_t i=0;wide[i];i++) {
+        uint32_t cp=wide[i];
+        if(cp>0xFFFF){cp-=0x10000;units[n++]=0xD800+(cp>>10);units[n++]=0xDC00+(cp&1023);}
+        else units[n++]=(jchar)cp;
+    }
+    jstring value=(*game_env)->NewString(game_env,units,(jsize)n);
+    if(!value){clear_text_exception();return false;}
+    const char *text=(*game_env)->GetStringUTFChars(game_env,value,NULL);
+    if(text){
+        GameTextInputState state={text,(*game_env)->GetStringUTFLength(game_env,value),
+            {utf16_offset(f->buf,f->ed->anchor),utf16_offset(f->buf,f->ed->caret)},{-1,-1}};
+        GameActivity_setTextInputState(host->activity,&state);
+        (*game_env)->ReleaseStringUTFChars(game_env,value,text);
+    }
+    (*game_env)->DeleteLocalRef(game_env,value);
+    if(!text)clear_text_exception();
+    return text!=NULL;
+}
+
 static void sync_text(void) {
     static char previous[16384];static uint32_t caret,anchor,request_frame;
     bool incoming=host->textInputState!=0;
@@ -138,52 +188,76 @@ static void sync_text(void) {
     request_frame=g_app.ui.ime_request_frame;
     bool selection_changed=f && (f->ed->caret!=caret || f->ed->anchor!=anchor || strcmp(previous,f->buf));
     if(focus_changed || (!incoming && selection_changed)) {
+        if(f && !send_text(f))return;
+        if(!f)GameActivity_hideSoftInput(host->activity,0);
         text_id=id;
-        if(f) {
-            wchar_t wide[4096];jchar units[8192];size_t n=0;
-            qlcg_utf8_to_wide(f->buf,wide,4096);
-            for(size_t i=0;wide[i];i++) {
-                uint32_t cp=wide[i];if(cp>0xFFFF) { cp-=0x10000;units[n++]=0xD800+(cp>>10);units[n++]=0xDC00+(cp&1023); }
-                else units[n++]=(jchar)cp;
-            }
-            jstring value=(*game_env)->NewString(game_env,units,(jsize)n);
-            const char *text=(*game_env)->GetStringUTFChars(game_env,value,NULL);
-            GameTextInputState state={text,(int32_t)strlen(text),{utf16_offset(f->buf,f->ed->anchor),utf16_offset(f->buf,f->ed->caret)},{-1,-1}};
-            GameActivity_setTextInputState(host->activity,&state);
-            (*game_env)->ReleaseStringUTFChars(game_env,value,text);(*game_env)->DeleteLocalRef(game_env,value);
-        } else GameActivity_hideSoftInput(host->activity,0);
     }
     if(f && (focus_changed || requested))GameActivity_showSoftInput(host->activity,0);
     if(f) { ui_u8_copy(previous,sizeof(previous),f->buf);caret=f->ed->caret;anchor=f->ed->anchor; }
 }
 static bool all_motion(const GameActivityMotionEvent *event) { (void)event;return true; }
+static void mouse_release(UiContext *ui) {
+    ui->mouse_down=ui->touch_drag_horizontal=false;
+    ui->mouse_clicked=release_click;
+    ui->touch_double_tap=release_double_tap;
+    release_pending=false;
+}
+
+static bool hud_pointer(int id) {
+    const UiTouch *touch=&g_app.touch;
+    if(id==touch->stick_pointer)return true;
+    for(int i=0;i<UI_TOUCH_BTN_COUNT;i++)if(id==touch->btn_pointer[i])return true;
+    return false;
+}
+
+static void pinch_motion(const GameActivityMotionEvent *event,int action,int index) {
+    bool building=game_build_open();
+    bool atlas=(pan_canvas || pinch>0) && g_app.view_mode==VIEW_MODE_ATLAS && !g_app.esc_paused && g_app.world;
+    const GameActivityPointerAxes *a=NULL,*b=NULL;
+    if(building || atlas)for(uint32_t i=0;i<event->pointerCount;i++) {
+        const GameActivityPointerAxes *p=&event->pointers[i];
+        if((action==AMOTION_EVENT_ACTION_POINTER_UP && (int)i==index) || hud_pointer(p->id))continue;
+        if(!a)a=p;
+        else {b=p;break;}
+    }
+    if(!b || action==AMOTION_EVENT_ACTION_UP){
+        pinch=0;pinch_first=pinch_second=-1;
+        return;
+    }
+    if(a->id>b->id){const GameActivityPointerAxes *tmp=a;a=b;b=tmp;}
+    float x=pointer_x(b)-pointer_x(a),y=pointer_y(b)-pointer_y(a);
+    float length=hypotf(x,y),angle=atan2f(y,x);
+    if(action==AMOTION_EVENT_ACTION_MOVE && a->id==pinch_first && b->id==pinch_second && pinch>1 && length>1){
+        if(building)game_build_gesture(pinch/length,remainderf(angle-build_angle,6.2831853f));
+        else qlcg_atlas_zoom_step(&g_app.atlas,g_app.world,logf(length/pinch)/logf(1.42f),
+            (pointer_x(a)+pointer_x(b))*.5f,(pointer_y(a)+pointer_y(b))*.5f,
+            g_app.atlas.last_vp_x,g_app.atlas.last_vp_y,g_app.atlas.last_vp_w,g_app.atlas.last_vp_h);
+    }
+    if(!gesture.cancelled){
+        app_river_craft_pointer(false,false);
+        game_inventory_pointer_cancel();
+        game_build_pointer_cancel();
+    }
+    if(g_app.touch.look_pointer==a->id || g_app.touch.look_pointer==b->id){
+        ui_touch_up(&g_app.touch,&g_app.ui,g_app.touch.look_pointer);
+        g_app.touch.look_dx=g_app.touch.look_dy=0;
+    }
+    pinch=length;pinch_first=a->id;pinch_second=b->id;build_angle=angle;
+    ui_gesture_cancel(&gesture);
+    g_app.atlas.dragging=false;
+    g_app.ui.mouse_down=g_app.ui.mouse_clicked=g_app.ui.mouse_pressed=false;
+    g_app.ui.touch_double_tap=g_app.ui.touch_drag_horizontal=false;
+    release_pending=false;
+}
+
 static void motion(const GameActivityMotionEvent *event) {
     UiContext *ui=&g_app.ui;
     int action=event->action&AMOTION_EVENT_ACTION_MASK;
     int index=(event->action&AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)>>AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     float density=fmaxf(1,ui->device_density);
     if(action==AMOTION_EVENT_ACTION_CANCEL) { clear_input();return; }
-    static float build_angle;
-    if(event->pointerCount>=2 && game_build_open()) {
-        float dx=pointer_x(&event->pointers[1])-pointer_x(&event->pointers[0]);
-        float dy=pointer_y(&event->pointers[1])-pointer_y(&event->pointers[0]);
-        float len=hypotf(dx,dy),angle=atan2f(dy,dx);
-        if(pinch>0 && len>1) game_build_gesture(pinch/len,remainderf(angle-build_angle,6.2831853f));
-        pinch=len;build_angle=angle;ui_gesture_cancel(&gesture);
-        ui->mouse_down=ui->mouse_clicked=ui->mouse_pressed=false;
-        if(action==AMOTION_EVENT_ACTION_POINTER_UP) {pinch=0;mouse_pointer=-1;}
-        return;
-    }
-    if(event->pointerCount>=2 && pan_canvas && g_app.view_mode==VIEW_MODE_ATLAS && !g_app.esc_paused && g_app.world) {
-        float x0=pointer_x(&event->pointers[0]),y0=pointer_y(&event->pointers[0]);
-        float x1=pointer_x(&event->pointers[1]),y1=pointer_y(&event->pointers[1]);
-        float length=hypotf(x0-x1,y0-y1);
-        if(pinch>0 && length>0)qlcg_atlas_zoom_step(&g_app.atlas,g_app.world,logf(length/pinch)/logf(1.42f),
-            (x0+x1)*.5f,(y0+y1)*.5f,g_app.atlas.last_vp_x,g_app.atlas.last_vp_y,g_app.atlas.last_vp_w,g_app.atlas.last_vp_h);
-        pinch=length;ui_gesture_cancel(&gesture);
-        g_app.atlas.dragging=false;ui->mouse_down=ui->mouse_clicked=ui->mouse_pressed=false;
-        ui->touch_double_tap=ui->touch_drag_horizontal=false;
-    } else pinch=0;
+    bool press=action==AMOTION_EVENT_ACTION_DOWN || action==AMOTION_EVENT_ACTION_POINTER_DOWN;
+    if(!press)pinch_motion(event,action,index);
     for(uint32_t i=0;i<event->pointerCount;i++) {
         int id=event->pointers[i].id;
         float x=pointer_x(&event->pointers[i]),y=pointer_y(&event->pointers[i]);
@@ -195,25 +269,28 @@ static void motion(const GameActivityMotionEvent *event) {
             ui->mouse_x=(int)x;ui->mouse_y=(int)y;
             ui->toast_blocked=app_toast_over_ui(ui);
             bool taken=!game_scene_over_ui(ui) && ui_touch_down(&g_app.touch,ui,id,x,y);
-            if(taken || mouse_pointer>=0) {
+            if(taken || mouse_pointer>=0 || pinch_first>=0) {
                 ui->mouse_x=previous_x;ui->mouse_y=previous_y;
                 ui->toast_blocked=previous_toast;
             } else {
+                release_pending=false;
                 mouse_pointer=id;ui->mouse_down=true;ui->mouse_pressed=true;ui->mouse_clicked=false;
                 inventory_pointer=game_inventory_pointer_down(ui) || game_build_pointer_down(ui);
                 ui_gesture_down(&gesture,x,y,qlcg_time_ms());
+                last_pointer_x=x;last_pointer_y=y;
                 horizontal_drag=false;ui->touch_drag_horizontal=false;scroll_remainder=0;
                 pan_canvas=g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_ATLAS &&
-                    g_app.world && !game_atlas_over_ui(ui) && !g_app.river_craft.active && g_app.atlas.eng_tool==ENG_TOOL_NONE;
+                    g_app.world && !game_atlas_over_ui(ui) && !g_app.river_craft.active && !g_app.road_craft.active && g_app.atlas.eng_tool==ENG_TOOL_NONE;
                 app_river_craft_pointer(true,true);
             }
         } else if(action==AMOTION_EVENT_ACTION_MOVE) {
-            ui_touch_move(&g_app.touch,ui,id,x,y);
+            if(id!=pinch_first && id!=pinch_second)ui_touch_move(&g_app.touch,ui,id,x,y);
             if(id==mouse_pointer && !gesture.cancelled) {
                 bool was_dragged=gesture.dragged;
                 bool dragged=ui_gesture_move(&gesture,x,y,density);
-                float dx=x-(was_dragged?ui->mouse_x:gesture.start_x);
-                float dy=y-(was_dragged?ui->mouse_y:gesture.start_y);
+                float dx=x-(was_dragged?last_pointer_x:gesture.start_x);
+                float dy=y-(was_dragged?last_pointer_y:gesture.start_y);
+                last_pointer_x=x;last_pointer_y=y;
                 ui->mouse_x=(int)x;ui->mouse_y=(int)y;
                 if(dragged) {
                     if(pan_canvas) {
@@ -238,18 +315,25 @@ static void motion(const GameActivityMotionEvent *event) {
             if(id==mouse_pointer) {
                 ui->mouse_x=(int)x;ui->mouse_y=(int)y;
                 bool clicked=ui_gesture_up(&gesture,x,y,qlcg_time_ms(),density);
-                ui->mouse_clicked=clicked && (!inventory_pointer || g_app.inventory_ui.open || game_build_stores_open());
-                ui->touch_double_tap=ui->mouse_clicked && gesture.double_tap;
-                ui->mouse_down=ui->touch_drag_horizontal=false;ui->mouse_pressed=false;
+                release_click=clicked && (!inventory_pointer || g_app.inventory_ui.open || game_build_stores_open());
+                release_double_tap=release_click && gesture.double_tap;
+                if(ui->mouse_pressed)release_pending=true;
+                else mouse_release(ui);
                 app_river_craft_pointer(false,false);g_app.atlas.dragging=false;mouse_pointer=-1;pan_canvas=inventory_pointer=false;
             }
         }
     }
+    if(press)pinch_motion(event,action,index);
 }
 
 void android_main(struct android_app *app) {
     initialized=graphics=resumed=focused=save_requested=false;text_id=0;
-    host=app;(*app->activity->vm)->AttachCurrentThread(app->activity->vm,&game_env,NULL);app->onAppCmd=command;android_app_set_motion_event_filter(app,all_motion);
+    host=app;
+    if((*app->activity->vm)->AttachCurrentThread(app->activity->vm,&game_env,NULL)!=JNI_OK){
+        GameActivity_finish(app->activity);
+        return;
+    }
+    app->onAppCmd=command;android_app_set_motion_event_filter(app,all_motion);
     FramePacer pacer;qlcg_frame_pacer_init(&pacer);
     while(!app->destroyRequested) {
         struct android_poll_source *source;int events;
@@ -270,6 +354,7 @@ void android_main(struct android_app *app) {
             }
         }
         if(!initialized || !graphics || !resumed || !focused)continue;
+        if(release_pending)mouse_release(&g_app.ui);
         struct android_input_buffer *input=android_app_swap_input_buffers(app);
         if(input) {
             for(uint64_t i=0;i<input->motionEventsCount;i++)motion(&input->motionEvents[i]);
@@ -295,6 +380,7 @@ void android_main(struct android_app *app) {
         qlcg_frame_pacer_wait(&pacer,start,g_app.settings.frame_rate);
     }
     if(initialized) { if(g_app.world)app_save_current(SAVE_SLOT_AUTO,false);app_shutdown(); }
+    qlcg_android_release_activity(game_env,app->activity->javaGameActivity);
     (*app->activity->vm)->DetachCurrentThread(app->activity->vm);
 }
 #endif

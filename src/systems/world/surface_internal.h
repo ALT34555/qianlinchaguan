@@ -14,11 +14,18 @@ PropInstance *qlcg_region_add_plant(RegionData *reg, int species, int category,
                                     int visual_season, int variant, uint32_t roll);
 float qlcg_sample_natural_height(const MacroWorld *w, float wx, float wz);
 void qlcg_chunk_shape(const float height[9],float *relief,float *slope,float *relative);
-void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const float heights[9],
-                                      const SurfaceWater *water,bool is_fall,ChunkInspectInfo *out);
+typedef struct {
+    float height,flow_x,flow_z;
+    uint8_t water_kind;
+    bool salt_source;
+} QlcgNaturalSurfacePoint;
+void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const QlcgNaturalSurfacePoint ground[9],
+                                      const SurfaceWater *water,ChunkInspectInfo *out);
 void qlcg_surface_apply_deltas(const MacroWorld *w,float wx,float wz,
                                 float *h,float *wl,float *wet,float *desert,float *forest);
 void qlcg_surface_deltas_free(MacroWorld *w);
+typedef struct { int kind,body; RiverStation station; float height,level; } QlcgOwnershipWater;
+QlcgOwnershipWater qlcg_surface_ownership_water(const MacroWorld *w,float x,float z);
 bool qlcg_surface_deltas_prepare(MacroWorld *w);
 void qlcg_sample_surface_map(const MacroWorld *w, double wx, double wz,
                               float *out_h, float *out_wl, float *out_temp, float *out_wet_gain);

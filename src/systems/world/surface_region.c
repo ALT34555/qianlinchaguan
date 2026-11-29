@@ -1,10 +1,11 @@
 #include "world_lot.h"
-#include "model/editor_buildings.h"
+#include "model/buildings/editor_buildings.h"
 /* 区域着色与植被散布 */
 #include "planet_macro.h"
 #include "world_settlement.h"
 #include "world_civ_economy.h"
 #include "world_farm_surface.h"
+#include "world_road.h"
 #include "world_delta.h"
 #include "world_prop_edit.h"
 #include "surface_internal.h"
@@ -30,8 +31,8 @@
 #include "model/plant_material.h"
 #include "model/plant_def.h"
 #include "model/plant_phenology.h"
-#include "model/rock_material.h"
-#include "model/rock_def.h"
+#include "model/rocks/rock_material.h"
+#include "model/rocks/rock_def.h"
 #include "model/shore_models.h"
 #include "plant_distribution.h"
 #include "rock_distribution.h"
@@ -372,8 +373,9 @@ static void scatter_flag(RegionData *reg,const MacroWorld *w) {
     fl->b=(float)(territory->main_color&0xFF)/255;
     fl->trim_color=territory->trim_color;
     fl->faction_id=(int16_t)territory->id;
-    snprintf(fl->label,sizeof(fl->label),"%s · %s",qlcg_faction_display_name(territory),
-             qlcg_settlement_claim_type(w,reg->center_cx,reg->center_cz)==2?"置旗地主旗":"有主界标");
+    bool main_flag=qlcg_settlement_claim_type(w,reg->center_cx,reg->center_cz)==2;
+    const char *kind=main_flag?qlcg_flag_site_name(w,reg->center_cx,reg->center_cz):"有主界标";
+    snprintf(fl->label,sizeof(fl->label),"%s · %s%s",qlcg_faction_display_name(territory),kind,main_flag?"主旗":"");
 }
 
 /* 散布植被、岩石与旗帜 */
@@ -382,6 +384,7 @@ typedef struct {
     QlcgClimateSeason cs;
     const TerritoryFaction *settlement;
     const QlcgLot *lot,*neighbors[9];
+    const MacroWorld *road_world;
     QlcgFarmSurface farm;
     QlcgGuildShape guild_shapes[QLCG_GUILD_BOX_MAX];
     int guild_shape_n,zone_cached,scatter_pool[96],scatter_pool_n;
@@ -394,6 +397,11 @@ static bool farm_cleared(const ScatterJob *job,float x,float z,float padding) {
     return job->farm.type&&(qlcg_farm_surface_inside(&job->farm,x,z,padding)||fabsf(x)<1+padding||fabsf(z)<1+padding);
 }
 static bool structure_cleared(const ScatterJob *job,float x,float z,float pad) {
+    if(job->road_world) {
+        const RegionData *r=job->reg;
+        RoadSurface s=qlcg_road_surface(job->road_world,r->center_cx,r->center_cz,r->center_x+x,r->center_z+z);
+        if(s.edge>=0 && s.clearance> -pad) return true;
+    }
     if(job->caravan_half>0) return fabsf(x)<=job->caravan_half+pad && fabsf(z)<=job->caravan_half+pad;
     if(!job->lot) return job->settlement && qlcg_settlement_clearing(job->camp_yaw,x,z,pad);
     if(job->lot->type==LOT_FLAG && !job->lot->count)
@@ -411,13 +419,13 @@ static bool plant_cleared(const ScatterJob *job,float x,float z) {
            qlcg_cave_portal_overlap(job->reg,x,z,1.5f);
 }
 static void clear_guild_plants(const ScatterJob *job,RegionData *reg) {
-    if(!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
+    if(!job->road_world&&!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
     int count=0;
     for(int i=0;i<reg->tree_count;i++)if(!plant_cleared(job,reg->trees[i].x,reg->trees[i].z))reg->trees[count++]=reg->trees[i];
     reg->tree_count=count;
 }
 static void clear_guild_props(const ScatterJob *job,RegionData *reg) {
-    if(!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
+    if(!job->road_world&&!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
     clear_guild_plants(job,reg);
     int count=0;
     for(int i=0;i<reg->rock_count;i++) {
@@ -436,10 +444,11 @@ static void clear_guild_props(const ScatterJob *job,RegionData *reg) {
 }
 static void refresh_site_type(RegionData *reg,const MacroWorld *w,const QlcgFarmSurface *farm) {
     int type=farm && farm->type?farm->type->chunk_type:0;
+    reg->site_artificial_chunk_type=qlcg_civ_artificial_chunk_type(w,reg->center_cx,reg->center_cz,type);
     int middle=(reg->height/2)*reg->width+reg->width/2;
-    if (reg->water_form!=WATER_FORM_CUTOFF && reg->heights && reg->water_levels &&
-        reg->water_levels[middle]>reg->heights[middle]+.02f) type=0;
-    reg->site_chunk_type=qlcg_civ_chunk_type(w,reg->center_cx,reg->center_cz,reg->site_natural_chunk_type,type);
+    reg->has_farm_surface=type && reg->site_artificial_chunk_type!=QLCG_CHUNK_FLAG &&
+        (reg->water_form==WATER_FORM_CUTOFF || !reg->heights || !reg->water_levels ||
+         qlcg_farm_surface_dry(reg->heights[middle],reg->water_levels[middle]));
 }
 static uint64_t appearance_hash(uint64_t key,const void *data,size_t size) {
     const uint8_t *bytes=data;
@@ -453,6 +462,11 @@ uint64_t qlcg_chunk_territory_appearance(RegionData *reg,const MacroWorld *w) {
         float shape[]={farm.plot.x,farm.plot.z,farm.plot.width,farm.plot.depth,farm.plot.yaw};
         key=appearance_hash(key,shape,sizeof(shape));
         key=appearance_hash(key,&farm.type,sizeof(farm.type));
+        for(int i=0;i<farm.extra_count;i++) {
+            const QlcgFarmPiece *p=farm.extra+i;
+            float bounds[]={p->plot.x,p->plot.z,p->plot.width,p->plot.depth,p->plot.yaw};
+            key=appearance_hash(key,bounds,sizeof(bounds));key=appearance_hash(key,&p->type,sizeof(p->type));
+        }
     }
     const TerritoryFaction *flag=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
     if(flag) {
@@ -468,7 +482,7 @@ uint64_t qlcg_chunk_territory_appearance(RegionData *reg,const MacroWorld *w) {
         key=appearance_hash(key,&lot->revision,sizeof(lot->revision));
         if(lot->type==LOT_PRESET) key=appearance_hash(key,&lot->pack,sizeof(lot->pack));
     }
-    if(lot && (lot->extra_x || lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
+    if(lot && (lot->parcel_count || lot->extra_x || lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
         if(!x && !z) continue;
         const QlcgLot *adj=qlcg_lot_neighbor(w,lot,reg->center_cx,reg->center_cz,x,z);
         if(adj && adj->count) key=appearance_hash(key,&adj->revision,sizeof(adj->revision));
@@ -494,10 +508,12 @@ static void scatter_begin(ScatterJob *job,RegionData *reg,const MacroWorld *w,in
     reg->rock_count = 0;
     reg->grass_count = 0;
     reg->flag_count = 0;
+    job->reg=reg;
+    job->road_world=qlcg_road_chunk_used(w,reg->center_cx,reg->center_cz)?w:NULL;
     job->lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
     const QlcgLot *tent=job->lot?NULL:qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
     job->caravan_half=tent?qlcg_lot_tent_half(tent->pack):0;
-    if(job->lot && (job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
+    if(job->lot && (job->lot->parcel_count || job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
         job->neighbors[(z+1)*3+x+1]=(x || z)?qlcg_lot_neighbor(w,job->lot,reg->center_cx,reg->center_cz,x,z):NULL;
     }
     job->settlement=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
@@ -518,7 +534,7 @@ static void scatter_begin(ScatterJob *job,RegionData *reg,const MacroWorld *w,in
     int passes = (int)ceilf(density.understory);
     /* 采样间距对齐 base 的 8m 区块网格 */
     int stride = qlcg_clampi((int)roundf(8.0f / reg->step), 1, 8);
-    int rock_material = qlcg_chunk_material(reg->site_chunk_type);
+    int rock_material = qlcg_chunk_material(reg->site_natural_chunk_type);
     if (!rock_material)
         rock_material = site_material(w, reg->site_cell, WATER_KIND_DRY, 0);
 
@@ -904,9 +920,9 @@ struct RegionBuildJob {
     QlcgFarmSurface farm;
     QlcgFoundations foundations;
     RecolorSite recolor;
-    float inspect_heights[9];
+    QlcgNaturalSurfacePoint inspect_ground[9];
     SurfaceWater center_water;
-    bool is_fall,effects_allocation_failed,markers,artificial_enabled;
+    bool effects_allocation_failed,markers,artificial_enabled;
     uint32_t delta,surface,territory,caravan,ore;
 };
 RegionBuildJob *qlcg_chunk_build_begin(const MacroWorld *w,int cx,int cz,int season,const GameSettings *settings) {
@@ -947,17 +963,14 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
             int idx = z * reg->width + x;
             SurfaceWater sw;
             IceSite site;
+            int ix=x==1?0:(x==reg->width/2?1:(x==reg->width-2?2:-1));
+            QlcgNaturalSurfacePoint *ground=ix>=0 && iz>=0?job->inspect_ground+iz*3+ix:NULL;
             qlcg_sample_surface_water_prepared(w,&job->foundations,wx,wz,season_idx,
                                       &reg->heights[idx], &reg->water_levels[idx],
                                       &reg->temperatures[idx], &reg->wetness[idx],
                                       &reg->desert[idx], &reg->forest[idx],
-                                      &reg->aridities[idx], &reg->uplifts[idx], &sw, &site);
-            int ix=x==1?0:(x==reg->width/2?1:(x==reg->width-2?2:-1));
-            if(ix>=0&&iz>=0) {
-                job->inspect_heights[iz*3+ix]=reg->heights[idx];
-                job->is_fall=job->is_fall||sw.kind==WATER_KIND_FALL;
-                if(ix==1&&iz==1) job->center_water=sw;
-            }
+                                      &reg->aridities[idx], &reg->uplifts[idx], &sw, &site,ground);
+            if(ix==1&&iz==1) job->center_water=sw;
             reg->water_levels[idx] = sw.level;
             reg->shore_depth[idx] = sw.shore_depth;
             reg->has_source_drop |= sw.near_source_drop;
@@ -996,10 +1009,10 @@ bool qlcg_chunk_build_step(RegionBuildJob *job) {
     if (reg->ice) qlcg_ice_chunk_attach(w, reg);
 
     ChunkInspectInfo ci;
-    qlcg_world_inspect_sampled_chunk(w,reg->center_cx,reg->center_cz,job->inspect_heights,&job->center_water,job->is_fall,&ci);
+    qlcg_world_inspect_sampled_chunk(w,reg->center_cx,reg->center_cz,job->inspect_ground,&job->center_water,&ci);
     reg->site_cell       = qlcg_world_cell_at_wxz(w,reg->center_x,reg->center_z);
     reg->climate_season  = qlcg_clampi(season_idx, 0, 3);
-    reg->site_chunk_type = ci.type_id;
+    reg->site_artificial_chunk_type = ci.artificial_type_id;
     reg->site_natural_chunk_type = ci.natural_type_id;
     reg->site_height     = ci.elevation;
 

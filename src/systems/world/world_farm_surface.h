@@ -7,11 +7,21 @@ typedef struct {
     QlcgFarmPlot plot;
     const QlcgFarmlandType *type;
     float cosine,sine;
+} QlcgFarmPiece;
+typedef struct {
+    union {
+        QlcgFarmPiece first;
+        struct { QlcgFarmPlot plot;const QlcgFarmlandType *type;float cosine,sine; };
+    };
+    int extra_count;
+    QlcgFarmPiece extra[8];
 } QlcgFarmSurface;
 
-enum { QLCG_FARM_FOOTPRINT_POINTS=5 };
+enum { QLCG_FARM_FOOTPRINT_POINTS=5, QLCG_FARM_CROP_ROWS=6 };
 
 void qlcg_farm_surface_footprint(const QlcgFarmPlot *plot,float points[QLCG_FARM_FOOTPRINT_POINTS][2]);
+void qlcg_farm_crop_position(const QlcgFarmPlot *plot,float c,float s,int col,int row,float position[2]);
+int qlcg_farm_crop_season(const QlcgFarmPlot *plot,bool player_owned);
 bool qlcg_farm_surface_dry(float ground,float water);
 bool qlcg_farm_surface_plot(QlcgFarmSurface *surface,const QlcgFarmPlot *plot);
 bool qlcg_farm_surface_at(QlcgFarmSurface *surface,const MacroWorld *world,int cx,int cz);

@@ -5,8 +5,8 @@
 #include "world_delta.h"
 #include "world_prop_edit.h"
 #include "surface_internal.h"
-#include "model/rock_material.h"
-#include "model/rock_def.h"
+#include "model/rocks/rock_material.h"
+#include "model/rocks/rock_def.h"
 #include "core/math_util.h"
 #include <math.h>
 

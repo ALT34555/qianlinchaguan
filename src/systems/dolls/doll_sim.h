@@ -2,10 +2,15 @@
 #define QLCG_DOLL_SIM_H
 #include "doll_ai.h"
 #include "../world/world_civ_economy.h"
-#include "../world/model/camp_layout.h"
+#include "../world/model/buildings/camp_layout.h"
 #include "../world/model/doll_model.h"
 
 enum { QLCG_DOLL_RESIDENTS = 3 };
+typedef struct {
+    bool active,has_foot_y,terrain_target,has_model_base,flat_model_base;
+    float dx,height,dz,foot_y,base_dx,base_dz;
+} QlcgDollWorkPose;
+
 typedef struct {
     uint32_t id;
     int slot,role,state;
@@ -16,6 +21,7 @@ typedef struct {
     QlcgDollDayKind day_kind;
     float scale,gait,gait_phase;
     QlcgDollBody body;
+    QlcgDollWorkPose work;
 } QlcgDollSample;
 
 typedef struct {float speed,phase;} QlcgDollGait;
@@ -31,10 +37,10 @@ typedef struct {
     QlcgSettlementPart parts[QLCG_SETTLEMENT_PARTS];
     QlcgFarmPlot plots[QLCG_CIV_FARMS];
     int part_count,plot_count;
-    float yaw,cosine,sine,campfire[2],priest_center[2];
+    float yaw,cosine,sine,campfire[2],priest_center[2],field_station[2];
     uint32_t builder_slots;
     float worksites[QLCG_CIV_POP_MAX][3];
-    bool has_world,has_altar,has_lot_fire;
+    bool has_world,has_altar,has_lot_fire,has_field_station;
 } QlcgDollCamp;
 QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,int utc_offset_minutes);
 void qlcg_doll_prepare_camp(const MacroWorld *world,const TerritoryFaction *f,QlcgDollCamp *camp);
@@ -49,6 +55,8 @@ bool qlcg_doll_sample_world(const MacroWorld *world,const TerritoryFaction *f,in
 QlcgDollAction qlcg_doll_render_action(const QlcgDollSample *sample);
 float qlcg_doll_render_phase(const QlcgDollSample *sample,double real_seconds);
 void qlcg_doll_render_pose(const QlcgDollSample *sample,double real_seconds,float out[QLCG_DOLL_BONE_COUNT*16]);
+void qlcg_doll_render_work_pose(const QlcgDollSample *sample,double real_seconds,float blend,
+                                float out[QLCG_DOLL_BONE_COUNT*16]);
 float qlcg_doll_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f);
 const char *qlcg_doll_state_name(int state);
 #endif

@@ -203,7 +203,10 @@ static bool partition(Survey *s) {
             v->basin=g->cells[a].basin;
             WaterBasin *b=g->basins+v->basin;
             b->count++;b->baseline+=v->baseline;
-            if(v->p.x<b->minx)b->minx=v->p.x;if(v->p.x>b->maxx)b->maxx=v->p.x;
+            int x=v->p.x;
+            if(!qlcg_world_flat(s->world) && s->world->equator_chunks)
+                x=b->anchor.x+qlcg_water_wrap_node(s->world,x-b->anchor.x);
+            if(x<b->minx)b->minx=x;if(x>b->maxx)b->maxx=x;
             if(v->p.z<b->minz)b->minz=v->p.z;if(v->p.z>b->maxz)b->maxz=v->p.z;
             int j=qlcg_water_cell(g,neighbor(s->world,v->p,5));
             if(j>=0 && !sill(g,v->basin,g->cells[j].basin,y-.5f))return false;

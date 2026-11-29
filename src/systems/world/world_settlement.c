@@ -1,4 +1,4 @@
-#include "model/editor_buildings.h"
+#include "model/buildings/editor_buildings.h"
 #include "world_lot.h"
 #include "world_settlement.h"
 #include "../dolls/doll_affordance.h"
@@ -7,7 +7,7 @@
 #include "world_claims.h"
 #include "world_delta.h"
 #include "surface_stream.h"
-#include "model/building_model.h"
+#include "model/buildings/building_model.h"
 #include "../dolls/doll_life.h"
 #include "core/math_util.h"
 #include <math.h>
@@ -128,7 +128,7 @@ const QlcgDollLifeCamp *qlcg_settlement_auto_tea(const MacroWorld *world,const R
     return qlcg_doll_life_camp(owner,f);
 }
 
-#include "model/yard_colliders.inc"
+#include "model/buildings/yard_colliders.inc"
 
 static const BuildingCollider primitive_hut[]={
     {0,-.18f,3.48f,3.55f,-.30f,1.08f,true},
@@ -175,11 +175,11 @@ static const BuildingCollider stilt_hut[]={
 };
 #undef STILT
 
-static const BuildingCollider *building_colliders(const QlcgBuildingModel *model,
+static const BuildingCollider *direct_building_colliders(const QlcgBuildingModel *model,
                                                   BuildingCollider *door,int *count) {
     *count=0;
-    if(model->colliders) {*count=model->collider_count;return model->colliders;}
-    if(model->kind==3) {
+    if(model->collider_data) {*count=model->collider_count;return model->collider_data;}
+    if(model->kind==QLCG_BUILDING_ITEM) {
         static const BuildingCollider gate[]={{-.87f,0,.12f,.14f,0,1.8f},{.87f,0,.12f,.14f,0,1.8f},{0,0,1,.19f,1.64f,1.80f}};
         static const BuildingCollider wide_gate[]={{-1.87f,0,.12f,.14f,0,2.15f},{1.87f,0,.12f,.14f,0,2.15f},{0,0,2,.19f,1.99f,2.15f}};
         static const BuildingCollider shelter[]={{-1.2f,-.67f,.065f,.065f,0,2},{1.2f,-.67f,.065f,.065f,0,2},
@@ -231,15 +231,47 @@ static const BuildingCollider *building_colliders(const QlcgBuildingModel *model
 #undef USE_COLLIDERS
 }
 
+typedef struct {
+    const BuildingCollider *direct;
+    const QlcgBuildingModel *packed;
+    int count;
+} BuildingColliderView;
+
+static BuildingColliderView building_colliders(const QlcgBuildingModel *model,BuildingCollider *fallback) {
+    BuildingColliderView view={0};
+    if(!model)return view;
+    if(model->packed_collider_offset) {
+        view.packed=model;
+        view.count=model->collider_count;
+        return view;
+    }
+    view.direct=direct_building_colliders(model,fallback,&view.count);
+    return view;
+}
+
+static inline const BuildingCollider *building_collider_at(BuildingColliderView view,int i,BuildingCollider *box) {
+    if(view.direct)return view.direct+i;
+    qlcg_building_stored_collider(view.packed,i,box);
+    return box;
+}
+
+bool qlcg_building_collider_at(const QlcgBuildingModel *model,int ordinal,BuildingCollider *out) {
+    BuildingCollider fallback;
+    BuildingColliderView view=building_colliders(model,&fallback);
+    if(!out || ordinal<0 || ordinal>=view.count)return false;
+    const BuildingCollider *box=building_collider_at(view,ordinal,out);
+    if(box!=out)*out=*box;
+    return true;
+}
+
 bool qlcg_settlement_yard_footprint(const QlcgSettlementPart *part,float center[2],float half[2]) {
     const QlcgBuildingModel *model=qlcg_lot_model(part->model);
     if(!model||model->kind!=QLCG_BUILDING_YARD)return false;
-    BuildingCollider unused;
-    int count;
-    const BuildingCollider *boxes=building_colliders(model,&unused,&count);
+    BuildingCollider fallback,temp;
+    BuildingColliderView boxes=building_colliders(model,&fallback);
     float min_x=INFINITY,min_z=INFINITY,max_x=-INFINITY,max_z=-INFINITY;
-    for(int i=0;i<count;i++) {
-        const BuildingCollider *box=&boxes[i];
+    for(int i=0;i<boxes.count;i++) {
+        const BuildingCollider *box=building_collider_at(boxes,i,&temp);
         if(box->top<=.01f || box->bottom>=1.7f)continue;
         min_x=fminf(min_x,box->x-box->half_x);max_x=fmaxf(max_x,box->x+box->half_x);
         min_z=fminf(min_z,box->z-box->half_z);max_z=fmaxf(max_z,box->z+box->half_z);
@@ -266,8 +298,7 @@ typedef enum { BUILDING_OVERLAP, BUILDING_LANDING, BUILDING_CEILING } BuildingQu
 
 typedef struct {
     const RegionData *chunk;
-    const BuildingCollider *boxes;
-    int count;
+    BuildingColliderView boxes;
     float x,z,lo,hi,half,result;
     BuildingQuery query;
     float *hit;
@@ -282,8 +313,9 @@ static void query_workbench(float wx,float wz,int kind,int state,void *context) 
     if (fabsf(x)>2+half || fabsf(z)>2+half) return;
     float y=qlcg_region_height_at(q->chunk,lx,lz);
     const float epsilon=.0001f;
-    for (int i=0;i<q->count;i++) {
-        const BuildingCollider *box=q->boxes+i;
+    BuildingCollider temp;
+    for (int i=0;i<q->boxes.count;i++) {
+        const BuildingCollider *box=building_collider_at(q->boxes,i,&temp);
         if (!collider_overlaps(box,x,z,half)) continue;
         float bottom=y+box->bottom*QLCG_WORKBENCH_SCALE,top=y+box->top*QLCG_WORKBENCH_SCALE;
         if (q->query==BUILDING_OVERLAP && q->lo<top-epsilon && q->hi>bottom+epsilon) {
@@ -363,7 +395,7 @@ static bool query_camp_seat(const MacroWorld *w,const RegionData *chunk,const Ql
 }
 
 static float query_lot(const MacroWorld *w,const RegionData *chunk,const QlcgLot *lot,float lx,float lz,
-                       float lo,float hi,float half,BuildingQuery query,float result,QlcgSeatMount *seat) {
+                       float lo,float hi,float half,BuildingQuery query,float result,float workbench[3],QlcgSeatMount *seat) {
     if (seat && query_camp_seat(w,chunk,lot,lx,(lo+hi)*.5f,lz,half>0,seat)) return 1;
     if(!lot && (chunk->flag_count<=0 || fabsf(lx)>10+half || fabsf(lz)>10+half)) return result;
     QlcgSettlementPart generated[QLCG_SETTLEMENT_PARTS];
@@ -383,11 +415,11 @@ static float query_lot(const MacroWorld *w,const RegionData *chunk,const QlcgLot
         if(!model || local_x<model->bounds_min[0]-pick_margin || local_x>model->bounds_max[0]+pick_margin ||
            local_z<model->bounds_min[2]-pick_margin || local_z>model->bounds_max[2]+pick_margin) continue;
 
-        BuildingCollider door;
-        int box_count;
-        const BuildingCollider *boxes=building_colliders(model,&door,&box_count);
-        if(!box_count && !(seat && model->socket_count))continue;
-        const QlcgSettlementPart *parent=part->parent<0?part:&parts[part->parent];
+        BuildingCollider door,temp;
+        BuildingColliderView boxes=building_colliders(model,&door);
+        if(!boxes.count && !(seat && model->socket_count))continue;
+        const QlcgSettlementPart *parent=part;
+        while(parent->parent>=0) parent=&parts[parent->parent];
         float base,dx,dz;
         if(!qlcg_settlement_part_base(chunk,parent,&base,&dx,&dz)) continue;
         if (seat && query_part_seat(model,part,lx,lz,(lo+hi)*.5f,
@@ -396,11 +428,21 @@ static float query_lot(const MacroWorld *w,const RegionData *chunk,const QlcgLot
             return 1;
         }
         float y=base+(lx-parent->x)*dx+(lz-parent->z)*dz+part->y;
-        for(int j=0;j<box_count;j++) {
-            const BuildingCollider *box=&boxes[j];
+        for(int j=0;j<boxes.count;j++) {
+            const BuildingCollider *box=building_collider_at(boxes,j,&temp);
             if(!collider_overlaps(box,local_x,local_z,margin))continue;
             float bottom=y+box->bottom*part->scale,top=y+box->top*part->scale;
-            if(query==BUILDING_OVERLAP && lo<top-epsilon && hi>bottom+epsilon)return 1;
+            if(query==BUILDING_OVERLAP && lo<top-epsilon && hi>bottom+epsilon) {
+                if(workbench && !parts[i].planned && !parts[i].work_left) {
+                    const QlcgBuildingItem *item=qlcg_building_item_from_handle(part->model);
+                    if(item && item->category==QLCG_ITEM_WORKBENCH) {
+                        workbench[0]=(float)(chunk->center_x+part->x);
+                        workbench[1]=base+part->y+(part->x-parent->x)*dx+(part->z-parent->z)*dz;
+                        workbench[2]=(float)(chunk->center_z+part->z);
+                    }
+                }
+                return 1;
+            }
             if(query==BUILDING_LANDING && top<=hi+epsilon && top>=lo)result=fmaxf(result,top);
             if(query==BUILDING_CEILING && bottom>=lo-epsilon && bottom<=hi)result=fminf(result,bottom);
         }
@@ -416,20 +458,19 @@ static float query_colliders(const RegionData *reg,float x,float z,float lo,floa
     if(!chunk) return result;
     const MacroWorld *w=reg->stream->world;
     if(qlcg_chd_workbench_count(w,chunk->center_cx,chunk->center_cz)) {
-        const QlcgBuildingModel *bench=qlcg_building_model_find(QLCG_WORKBENCH_MODEL);
+        const QlcgBuildingModel *bench=qlcg_building_model_find_info(QLCG_WORKBENCH_MODEL);
         BuildingCollider fallback;
-        int count=0;
-        const BuildingCollider *boxes=bench?building_colliders(bench,&fallback,&count):NULL;
-        WorkbenchQuery placed={chunk,boxes,count,lx,lz,lo,hi,half,result,query,workbench};
+        BuildingColliderView boxes=building_colliders(bench,&fallback);
+        WorkbenchQuery placed={chunk,boxes,lx,lz,lo,hi,half,result,query,workbench};
         qlcg_chd_visit_workbenches(w,chunk->center_cx,chunk->center_cz,query_workbench,&placed);
         result=placed.result;
         if (query==BUILDING_OVERLAP && result>0) return result;
     }
     const QlcgLot *lot=qlcg_lot_scene_at(w,chunk->center_cx,chunk->center_cz);
-    result=query_lot(w,chunk,lot,lx,lz,lo,hi,half,query,result,seat);
+    result=query_lot(w,chunk,lot,lx,lz,lo,hi,half,query,result,workbench,seat);
     if (seat && seat->kind) {seat->x+=x-lx;seat->z+=z-lz;}
     if ((query==BUILDING_OVERLAP && result>0) ||
-        (lot && !lot->extra_x && !lot->extra_z)) return result;
+        (lot && !lot->parcel_count && !lot->extra_x && !lot->extra_z)) return result;
     if (!lot && !w->spanning_lots) {
         int edge=w->equator_chunks/2-1;
         int cx=chunk->center_cx,cz=chunk->center_cz;
@@ -437,14 +478,15 @@ static float query_colliders(const RegionData *reg,float x,float z,float lo,floa
     }
     for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
         if (!i && !j) continue;
-        if (lot && (lot->offset_x+i<0 || lot->offset_x+i>lot->extra_x ||
+        if (lot && lot->parcel_count && !qlcg_lot_neighbor(w,lot,chunk->center_cx,chunk->center_cz,i,j)) continue;
+        if (lot && !lot->parcel_count && (lot->offset_x+i<0 || lot->offset_x+i>lot->extra_x ||
                     lot->offset_z+j<0 || lot->offset_z+j>lot->extra_z)) continue;
         const RegionData *neighbor=qlcg_region_chunk_at(reg,x-lx+i*32,z-lz+j*32,NULL,NULL);
         if(!neighbor) continue;
         const QlcgLot *adj=qlcg_lot_at(w,neighbor->center_cx,neighbor->center_cz);
         if(adj && adj->count && (lot || ((adj->extra_x || adj->extra_z) &&
            adj->offset_x-i>=0 && adj->offset_x-i<=adj->extra_x && adj->offset_z-j>=0 && adj->offset_z-j<=adj->extra_z))) {
-            result=query_lot(w,neighbor,adj,lx-i*CHUNK_SIZE,lz-j*CHUNK_SIZE,lo,hi,half,query,result,seat);
+            result=query_lot(w,neighbor,adj,lx-i*CHUNK_SIZE,lz-j*CHUNK_SIZE,lo,hi,half,query,result,workbench,seat);
             if (seat && seat->kind) {seat->x+=x-lx+i*CHUNK_SIZE;seat->z+=z-lz+j*CHUNK_SIZE;}
         }
         if(query==BUILDING_OVERLAP && result>0) return result;

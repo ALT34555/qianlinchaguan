@@ -38,6 +38,7 @@
 #define QLCG_SAVE_FLASH_SECONDS 2.6f
 #include "terrain3d/terrain_view.h"
 #include "app_river_craft.h"
+#include "app_road_craft.h"
 #include "ui/pages/game/panel_inventory.h"
 
 typedef enum {
@@ -113,6 +114,7 @@ typedef struct {
     AtlasRenderer      atlas;
     TerrainRenderer    terrain;
     RiverCraft         river_craft;
+    RoadCraft          road_craft;
     InventoryUi        inventory_ui;
     struct {
         TerrainDollRef resident;
@@ -167,6 +169,7 @@ void app_infinite_step(void);
 bool app_rebuild_creator_world(void);
 bool app_sync_creator_preview(void);
 int app_creator_month_days(WorldCreatorOptions *opt);
+int app_creator_date_jdn(const WorldCreatorOptions *opt);
 void app_refresh_creator_clock(void);
 void app_enter_world_from_creator(void);
 /* 统一保存入口：成功清零自动存盘计时 */

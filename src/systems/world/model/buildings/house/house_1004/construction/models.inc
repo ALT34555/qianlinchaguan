@@ -1,0 +1,2 @@
+{{"house_1004_room_1_const","滨海浅石·单层立架工地",&site_meshes[18],{8,0,8},{-4,0,-4},{4,1.92,4},site_extension_18_s,2,site_extension_18_d,1,"house_1004","house_1004_room_1_const",QLCG_BUILDING_ROOM,&house_1004_construction_collision,49,0,qlcg_building_material_pool+252404,8,1},501268,2808,4032},
+{{"house_1004_yard_1_const","浅石院落整平工地",&site_meshes[19],{8,0,8},{-3.945,0,-3.945},{3.945,1.113532,3.945},NULL,0,site_extension_19_d,1,"house_1004","house_1004_yard_1_const",QLCG_BUILDING_YARD,&house_1004_construction_collision,44,0,qlcg_building_material_pool+243991,30,50},543028,1987,2628},

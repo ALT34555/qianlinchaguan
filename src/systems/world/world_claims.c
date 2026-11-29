@@ -125,6 +125,7 @@ bool qlcg_claims_set_vacant(MacroWorld *w,int x,int z,bool vacant) {
 void qlcg_claims_clear(MacroWorld *w) {
     struct WorldClaims *claims=w->chunk_claims;
     if(!claims) return;
+    w->claim_revision++;
     claims->count=claims->vacant_count=0;
     memset(claims->first_boundary,0,sizeof(claims->first_boundary));
     if(claims->index) memset(claims->index,0,claims->index_capacity*sizeof(*claims->index));
@@ -141,6 +142,7 @@ void qlcg_claims_dispose(struct WorldClaims *claims) {
     free(claims);
 }
 void qlcg_claims_free(MacroWorld *w) {
+    if (w->chunk_claims) w->claim_revision++;
     qlcg_claims_dispose(w->chunk_claims);
     w->chunk_claims=NULL;
 }
@@ -162,6 +164,7 @@ bool qlcg_claims_copy_for_edit(MacroWorld *w,struct WorldClaims **original) {
 }
 void qlcg_claims_apply_land(MacroWorld *w,int cx,int cz,int faction,bool claimed) {
     qlcg_terrain_edit_claim(w,cx,cz,claimed,w->terrain_edit_day);
+    if(!claimed && w->zone_count) qlcg_land_restore_purpose(w,cx,cz,faction,0);
     if (claimed && w->next_lot_expiry>0) qlcg_lot_claimed(w,cx,cz,faction);
 }
 static bool add_claim(MacroWorld *w,int cx,int cz,int faction,int type,bool preview) {
@@ -186,6 +189,7 @@ static bool add_claim(MacroWorld *w,int cx,int cz,int faction,int type,bool prev
     else claims->first[faction]=entry;
     claims->last[faction]=entry;
     claims->totals[faction]++;
+    w->claim_revision++;
     qlcg_district_claim_change(w,cx,cz,faction,1);
     if (!preview) qlcg_claims_apply_land(w,cx,cz,faction,true);
     for(int dir=0;dir<4;dir++) {
@@ -227,6 +231,7 @@ bool qlcg_claims_relocate_flag(MacroWorld *w,int faction,int cx,int cz,int tx,in
         old->type!=QLCG_FLAG_CHUNK || target->type!=QLCG_TERRITORY_CHUNK) return false;
     w->chunk_claims->items[old-w->chunk_claims->items].type=QLCG_TERRITORY_CHUNK;
     w->chunk_claims->items[target-w->chunk_claims->items].type=QLCG_FLAG_CHUNK;
+    w->claim_revision++;
     return true;
 }
 
@@ -368,6 +373,7 @@ static void remove_claim(MacroWorld *w,size_t slot,uint32_t day,bool preview) {
     if (old.next) claims->items[old.next-1].prev=old.prev;
     else claims->last[old.faction]=old.prev;
     claims->totals[old.faction]--;
+    w->claim_revision++;
     qlcg_district_claim_change(w,old.cx,old.cz,old.faction,-1);
     unindex(claims,old.cx,old.cz);
     size_t last=--claims->count;
@@ -391,7 +397,10 @@ static void remove_claim(MacroWorld *w,size_t slot,uint32_t day,bool preview) {
         uint8_t edge=(uint8_t)(1u<<((dir+2)%4));
         c->edges|=edge;c->blocked_edges&=(uint8_t)~edge;
     }
-    if (!preview) qlcg_terrain_edit_claim(w,old.cx,old.cz,false,day);
+    if (!preview) {
+        qlcg_terrain_edit_claim(w,old.cx,old.cz,false,day);
+        if(w->zone_count) qlcg_land_restore_purpose(w,old.cx,old.cz,old.faction,0);
+    }
 }
 
 static bool release_claim(MacroWorld *w,int cx,int cz,int faction,bool preview) {

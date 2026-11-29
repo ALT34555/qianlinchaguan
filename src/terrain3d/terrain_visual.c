@@ -4,6 +4,8 @@
 #include "paint_shaders.h"
 #include "paint_clouds.h"
 #include "terrain_surface_draw.h"
+#include "terrain_settlement.h"
+#include "terrain_prop_batches.h"
 #include "terrain_visibility.h"
 #include "terrain_metrics.h"
 #include "core/math_util.h"
@@ -15,6 +17,8 @@
 
 #define PAINT_STROKES 16000
 #define SHADOW_SIZE 2048
+#define SHADOW_NEAR_HALF 14.0f
+#define PLANT_SHADOW_SIZE 1024
 
 enum {
     PU_PAINTPALETTE, PU_PAINTPAPER, PU_PAINTSKY, PU_PAINTSNOW, PU_PAINTSNOWFAR, PU_PAINTFOG,
@@ -78,11 +82,30 @@ typedef struct {
 } PaintVisual;
 
 typedef struct {
-    GLuint fbo, texture, terrain, plant;
-    float vp[16], sun[3], center[3], time;
-    uint64_t revision, props,mesh;
+    GLuint fbo, texture;
+    float vp[16], sun[3], right[3];
+    double target[3], center[3];
+    bool valid;
+} ShadowCascade;
+
+typedef struct {
+    GLuint fbo, texture, program, vao, instances;
+    float area[3];
+    uint64_t revision;
+    bool failed;
+} PlantShadowMask;
+
+typedef struct {
+    ShadowCascade distant, nearby;
+    PlantShadowMask contacts;
+    GLuint terrain, plant, building, sprites;
+    uint64_t revision, props, mesh;
+    uint32_t settlements;
     double anchor_x, anchor_z;
-    bool valid, failed;
+    float center[2];
+    float time;
+    int distance, vegetation, detail, form;
+    bool wind, failed;
 } LightVisual;
 
 struct TerrainVisual {
@@ -121,6 +144,8 @@ static GLuint paint_program(const char *vs,const char *body,bool clouds) {
         "qlTerrain=vec4(0.0,0.0,uBottom==0?qlcgEditAlpha(vPos.xz):0.0,1.0);}\n":
         body==GB_PLANT_FS_BODY?
         "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(0.0,uIsRock==0?1.0:0.0,0.0,1.0);}\n":
+        body==PAINT_PROP_FS_BODY?
+        "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(0.0,0.0,0.0,uSurfaceBlend?0.0:1.0);}\n":
         "\n#undef main\nvoid main(){paint_material_main();qlTerrain=vec4(0.0,0.0,0.0,1.0);}\n";
     size_t n=strlen(GB_LIB_A)+strlen(GB_LIB_B)+strlen(cloud)+strlen(prefix)+strlen(source)+strlen(suffix)+1;
     char *fs=malloc(n),*vertex=compatible_source(vs);
@@ -240,78 +265,204 @@ static bool paint_prepare(PaintVisual *p,int width,int height,int samples) {
     if(!ready&&samples)ready=paint_target(p,width,height,0);
     if(ready)p->requested_samples=samples;return ready;
 }
-static void light_matrix(float *matrix,const float *eye,const float *center) {
-    float f[3]={center[0]-eye[0],center[1]-eye[1],center[2]-eye[2]};
-    float len=sqrtf(f[0]*f[0]+f[1]*f[1]+f[2]*f[2]);
-    for(int i=0;i<3;i++) f[i]/=fmaxf(len,0.001f);
-    float up[3]={0,1,0};if(fabsf(f[1])>0.97f) { up[1]=0;up[2]=1; }
-    float r[3]={f[1]*up[2]-f[2]*up[1],f[2]*up[0]-f[0]*up[2],f[0]*up[1]-f[1]*up[0]};
-    len=sqrtf(r[0]*r[0]+r[1]*r[1]+r[2]*r[2]);
-    for(int i=0;i<3;i++) r[i]/=fmaxf(len,0.001f);
-    float u[3]={r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]};
-    memset(matrix,0,16*sizeof(float));
-    for(int i=0;i<3;i++) { matrix[i*4]=r[i];matrix[i*4+1]=u[i];matrix[i*4+2]=-f[i]; }
-    matrix[12]=-(r[0]*eye[0]+r[1]*eye[1]+r[2]*eye[2]);
-    matrix[13]=-(u[0]*eye[0]+u[1]*eye[1]+u[2]*eye[2]);
-    matrix[14]=f[0]*eye[0]+f[1]*eye[1]+f[2]*eye[2];matrix[15]=1;
+static double shadow_dot(const float axis[3],const double point[3]) {
+    return axis[0]*point[0]+axis[1]*point[1]+axis[2]*point[2];
 }
 
-static bool light_init(LightVisual *l) {
-    if(l->fbo||l->failed) return l->fbo!=0;
-    l->failed=true;
-    const char *fs="void main(){}\n";
-    l->terrain=qlcg_gl_compile_program(TERR_VS_SRC,fs);
-    l->plant=qlcg_gl_compile_program(PLANT_VS_SRC,fs);
-    if(!l->terrain||!l->plant) return false;
-    l->texture=paint_texture(SHADOW_SIZE,SHADOW_SIZE,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT);
+static float shadow_depth_span(float half_extent) {
+    return fmaxf(800.0f,4.0f*half_extent);
+}
+
+static bool update_shadow_projection(ShadowCascade *c,const double target[3],const double anchor[3],
+    const float sun[3],bool rebased,float half_extent,float move_xz,float move_y,float sun_step) {
+    float sun_delta=fabsf(sun[0]-c->sun[0])+fabsf(sun[1]-c->sun[1])+fabsf(sun[2]-c->sun[2]);
+    bool rotate=!c->valid||sun_delta>=sun_step;
+    double dx=target[0]-c->target[0],dz=target[2]-c->target[2];
+    bool move=!c->valid||dx*dx+dz*dz>=move_xz*move_xz||fabs(target[1]-c->target[1])>=move_y;
+    if(!rotate&&!move&&!rebased) return false;
+
+    if(rotate) memcpy(c->sun,sun,sizeof(c->sun));
+    float f[3]={-c->sun[0],-c->sun[1],-c->sun[2]};
+    qlcg_unit3(f);
+    float *r=c->right,u[3];
+    if(rotate) {
+        /* 延续光源右轴，避免正午翻转 */
+        float along=qlcg_dot3(r,f);
+        for(int i=0;i<3;i++) r[i]-=along*f[i];
+        if(!c->valid||qlcg_dot3(r,r)<.25f) {
+            float up[3]={0,1,0};
+            if(fabsf(f[1])>.97f) { up[1]=0;up[2]=1; }
+            qlcg_cross3(f,up,r);
+        }
+        qlcg_unit3(r);
+    }
+    qlcg_cross3(r,f,u);
+
+    if(!c->valid) memcpy(c->center,target,sizeof(c->center));
+    else if(move) {
+        /* 在上一张贴图的网格上平移 */
+        double texel=2.0*half_extent/SHADOW_SIZE;
+        double rel[3]={target[0]-c->center[0],target[1]-c->center[1],target[2]-c->center[2]};
+        double x=floor(shadow_dot(r,rel)/texel+.5)*texel;
+        double y=floor(shadow_dot(u,rel)/texel+.5)*texel;
+        double z=floor(shadow_dot(f,rel)+.5);
+        for(int i=0;i<3;i++) c->center[i]+=r[i]*x+u[i]*y+f[i]*z;
+    }
+    if(move) memcpy(c->target,target,sizeof(c->target));
+
+    double local[3]={c->center[0]-anchor[0],c->center[1]-anchor[1],c->center[2]-anchor[2]};
+    float view[16]={0},proj[16]={0};
+    for(int i=0;i<3;i++) { view[i*4]=r[i];view[i*4+1]=u[i];view[i*4+2]=-f[i]; }
+    view[12]=(float)-shadow_dot(r,local);
+    view[13]=(float)-shadow_dot(u,local);
+    float depth=shadow_depth_span(half_extent);
+    view[14]=(float)(shadow_dot(f,local)-.4f*depth);view[15]=1;
+    proj[0]=proj[5]=1.0f/half_extent;
+    proj[10]=-2.0f/(depth-1.0f);proj[14]=-(depth+1.0f)/(depth-1.0f);proj[15]=1;
+    qlcg_mat4_mul(proj,view,c->vp);
+    c->valid=true;
+    return true;
+}
+
+static bool init_shadow_target(GLuint *fbo,GLuint *texture) {
+    *texture=paint_texture(SHADOW_SIZE,SHADOW_SIZE,GL_DEPTH_COMPONENT24,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
-    glGenFramebuffers(1,&l->fbo);glBindFramebuffer(GL_FRAMEBUFFER,l->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,l->texture,0);
+    glGenFramebuffers(1,fbo);glBindFramebuffer(GL_FRAMEBUFFER,*fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,*texture,0);
     GLenum none=GL_NONE;glDrawBuffers(1,&none);glReadBuffer(GL_NONE);
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
-        qlcg_gl_delete_framebuffers(1,&l->fbo);l->fbo=0;return false;
+        qlcg_gl_delete_framebuffers(1,fbo);*fbo=0;
+        qlcg_gl_delete_textures(1,texture);*texture=0;
+        return false;
+    }
+    return true;
+}
+
+static bool light_init(LightVisual *l) {
+    if(l->distant.fbo||l->failed) return l->distant.fbo!=0;
+    l->failed=true;
+    const char *fs="void main(){}\n";
+    l->terrain=qlcg_gl_compile_program(TERR_VS_SRC,fs);
+    l->plant=qlcg_gl_compile_program(PLANT_VS_SRC,fs);
+    l->building=qlcg_gl_compile_program(PROP_VS_SRC,fs);
+    l->sprites=qlcg_gl_compile_program(FAR_VS_SRC,
+        "in vec2 vUV;uniform sampler2D uAtlas;\n"
+        "void main(){if(texture(uAtlas,vUV).a<0.45)discard;}\n");
+    if(!l->terrain||!l->plant||!l->building) return false;
+    if(!init_shadow_target(&l->distant.fbo,&l->distant.texture)) return false;
+    if(!init_shadow_target(&l->nearby.fbo,&l->nearby.texture)) {
+        qlcg_gl_delete_framebuffers(1,&l->distant.fbo);l->distant.fbo=0;
+        qlcg_gl_delete_textures(1,&l->distant.texture);l->distant.texture=0;
+        return false;
     }
     l->failed=false;
     return true;
 }
 
-static void light_render(TerrainRenderer *tr,const RegionData *reg,const TerrainVisualFrame *f) {
-    LightVisual *l=&tr->visual->light;
-    if(f->sky.sun_dir[1]<=0) { l->valid=false;return; }
-    GLint framebuffer=f->output,depth_func;
-    const GLint *viewport=f->viewport;
-    if(!light_init(l)) { glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);return; }
-    float center[3]={floorf(f->camera[0]/4)*4,f->camera[1]+8,floorf(f->camera[2]/4)*4};
-    const float *sun=f->sky.sun_dir;
-    float delta=fabsf(sun[0]-l->sun[0])+fabsf(sun[1]-l->sun[1])+fabsf(sun[2]-l->sun[2]);
-    if(l->valid&&l->revision==reg->stream->revision&&l->props==tr->props_revision&&l->mesh==tr->mesh_version&&
-       l->anchor_x==tr->anchor_x&&l->anchor_z==tr->anchor_z&&delta<0.004f&&
-       hypotf(center[0]-l->center[0],center[2]-l->center[2])<8&&fabsf(center[1]-l->center[1])<4&&
-       (!f->settings->natural_physics||f->weather.wind<0.1f||fabsf(f->time-l->time)<0.12f)) {
-        glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);return;
+static bool plant_shadow_mask_init(PlantShadowMask *mask) {
+    if(mask->failed||mask->fbo) return mask->fbo!=0;
+    mask->failed=true;
+    mask->program=qlcg_gl_compile_program(
+        "layout(location=0) in vec3 aDisk;uniform vec3 uArea;uniform float uTexel;\n"
+        "out vec2 vUV;out float vStrength;\n"
+        "void main(){\n"
+        "    vUV=vec2((gl_VertexID&1)==0?-1.0:1.0,gl_VertexID<2?-1.0:1.0);\n"
+        "    float r=max(aDisk.z,uTexel);vStrength=aDisk.z/r;\n"
+        "    gl_Position=vec4((aDisk.xy+vUV*r-uArea.xy)*(2.0*uArea.z),0.0,1.0);\n"
+        "}\n",
+        "in vec2 vUV;in float vStrength;out vec4 FragColor;\n"
+        "void main(){float a=(1.0-smoothstep(0.04,1.0,dot(vUV,vUV)))*vStrength;\n"
+        "    FragColor=vec4(a,0.0,0.0,a);}\n");
+    if(!mask->program)return false;
+    glActiveTexture(GL_TEXTURE0);
+    mask->texture=paint_texture(PLANT_SHADOW_SIZE,PLANT_SHADOW_SIZE,GL_R8,GL_RED,GL_UNSIGNED_BYTE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glGenFramebuffers(1,&mask->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,mask->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,mask->texture,0);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
+        qlcg_gl_delete_framebuffers(1,&mask->fbo);mask->fbo=0;
+        qlcg_gl_delete_textures(1,&mask->texture);mask->texture=0;
+        return false;
     }
-    glGetIntegerv(GL_DEPTH_FUNC,&depth_func);
-    float eye[3]={center[0]+sun[0]*320,center[1]+sun[1]*320,center[2]+sun[2]*320};
-    float view[16],proj[16]={0};light_matrix(view,eye,center);
-    proj[0]=proj[5]=1.0f/128;proj[10]=-2.0f/799;proj[14]=-801.0f/799;proj[15]=1;
-    qlcg_mat4_mul(proj,view,l->vp);
-    TerrainFrustum frustum;qlcg_frustum_set(&frustum,l->vp);
-    glBindFramebuffer(GL_FRAMEBUFFER,l->fbo);glViewport(0,0,SHADOW_SIZE,SHADOW_SIZE);
+    glGenVertexArrays(1,&mask->vao);
+    glGenBuffers(1,&mask->instances);
+    glBindVertexArray(mask->vao);
+    glBindBuffer(GL_ARRAY_BUFFER,mask->instances);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(PlantContact),0);
+    glVertexAttribDivisor(0,1);
+    mask->failed=false;
+    return true;
+}
+
+static void plant_shadow_mask_render(TerrainRenderer *tr,const RegionStream *stream,const TerrainVisualFrame *f) {
+    PlantShadowMask *mask=&tr->visual->light.contacts;
+    const struct TerrainPropCache *cache=tr->prop_cache;
+    if(!cache||cache->contact_count==0||tr->props_contact_cutoff<0||f->sky.sun_dir[1]<=.01f) return;
+    int pixels=PLANT_SHADOW_SIZE/(2*(tr->props_distance+2));
+    float texel=(float)CHUNK_SIZE/(float)pixels;
+    float area[3]={
+        (float)((stream->center_cx+.5)*CHUNK_SIZE-tr->anchor_x),
+        (float)((stream->center_cz+.5)*CHUNK_SIZE-tr->anchor_z),
+        1.0f/(texel*PLANT_SHADOW_SIZE)
+    };
+    bool upload=mask->revision!=tr->props_contact_revision;
+    if(mask->fbo&&!upload&&!memcmp(area,mask->area,sizeof(area)))return;
+    if(!plant_shadow_mask_init(mask)) { glBindFramebuffer(GL_FRAMEBUFFER,f->output);return; }
+    GLboolean depth=glIsEnabled(GL_DEPTH_TEST),cull=glIsEnabled(GL_CULL_FACE),blend=glIsEnabled(GL_BLEND);
+    GLint blend_func[4];
+    glGetIntegerv(GL_BLEND_SRC_RGB,blend_func);glGetIntegerv(GL_BLEND_DST_RGB,blend_func+1);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA,blend_func+2);glGetIntegerv(GL_BLEND_DST_ALPHA,blend_func+3);
+    GLfloat clear[4];glGetFloatv(GL_COLOR_CLEAR_VALUE,clear);
+    glBindFramebuffer(GL_FRAMEBUFFER,mask->fbo);
+    glViewport(0,0,PLANT_SHADOW_SIZE,PLANT_SHADOW_SIZE);
+    glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
+    glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(mask->program);
+    glUniform3fv(qlcg_gl_uniform(mask->program,"uArea"),1,area);
+    glUniform1f(qlcg_gl_uniform(mask->program,"uTexel"),texel);
+    glBindVertexArray(mask->vao);
+    if(upload) {
+        glBindBuffer(GL_ARRAY_BUFFER,mask->instances);
+        glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)((size_t)cache->contact_count*sizeof(*cache->contacts)),
+                     cache->contacts,GL_DYNAMIC_DRAW);
+    }
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP,0,4,cache->contact_count);
+    memcpy(mask->area,area,sizeof(area));mask->revision=tr->props_contact_revision;
+    glBindVertexArray(0);glBindFramebuffer(GL_FRAMEBUFFER,f->output);
+    glViewport(f->viewport[0],f->viewport[1],f->viewport[2],f->viewport[3]);
+    glClearColor(clear[0],clear[1],clear[2],clear[3]);
+    glBlendFuncSeparate(blend_func[0],blend_func[1],blend_func[2],blend_func[3]);
+    if(!blend)glDisable(GL_BLEND);
+    if(depth)glEnable(GL_DEPTH_TEST);
+    if(cull)glEnable(GL_CULL_FACE);
+}
+
+static void render_shadow_cascade(TerrainRenderer *tr,const RegionData *reg,const TerrainVisualFrame *f,
+    const ShadowCascade *cascade,float reach,int plant_view,bool wind) {
+    LightVisual *l=&tr->visual->light;
+    const float *vp=cascade->vp;
+    TerrainFrustum frustum;qlcg_frustum_set(&frustum,vp);
+    frustum.range_xz[0]=(float)(cascade->target[0]-tr->anchor_x);
+    frustum.range_xz[1]=(float)(cascade->target[2]-tr->anchor_z);
+    frustum.range_xz[2]=reach;
+    glBindFramebuffer(GL_FRAMEBUFFER,cascade->fbo);glViewport(0,0,SHADOW_SIZE,SHADOW_SIZE);
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(l->terrain);
-    glUniformMatrix4fv(qlcg_gl_uniform(l->terrain,"uMVP"),1,GL_FALSE,l->vp);
+    glUniformMatrix4fv(qlcg_gl_uniform(l->terrain,"uMVP"),1,GL_FALSE,vp);
     glUniform3f(qlcg_gl_uniform(l->terrain,"uCamPos"),0,0,0);
     TerrainDrawBatch batch = {0};
     for(int i=0;i<reg->stream->count;i++) {
-        int slot=reg->stream->active[i];const RegionData *c=reg->stream->slots[slot].data;
+        int slot=reg->stream->active[i];
         TerrainChunkGPU *g=tr->chunks+slot;
-        if(!c||!g->terrain_ready||!qlcg_frustum_bounds(&frustum,&g->bounds)) continue;
-        float x=(float)((double)c->center_x-tr->anchor_x),z=(float)((double)c->center_z-tr->anchor_z);
-        if(fabsf(x-center[0])>192||fabsf(z-center[2])>192) continue;
+        if(!reg->stream->slots[slot].data||!g->terrain_ready||!qlcg_frustum_bounds(&frustum,&g->bounds)) continue;
         if(g->cliff_vao&&g->cliff_vertex_count) {
             glBindVertexArray(g->cliff_vao);glDrawArrays(GL_TRIANGLES,0,g->cliff_vertex_count);
         }
@@ -322,7 +473,7 @@ static void light_render(TerrainRenderer *tr,const RegionData *reg,const Terrain
     }
     qlcg_terrain_draw_surfaces(tr,&batch,true);
     glUseProgram(l->plant);
-    glUniformMatrix4fv(qlcg_gl_uniform(l->plant,"uMVP"),1,GL_FALSE,l->vp);
+    glUniformMatrix4fv(qlcg_gl_uniform(l->plant,"uMVP"),1,GL_FALSE,vp);
     glUniform3f(qlcg_gl_uniform(l->plant,"uCamPos"),0,0,0);
     glUniform1f(qlcg_gl_uniform(l->plant,"uTime"),f->time);
     GLint height=qlcg_gl_uniform(l->plant,"uHeight"),shrub=qlcg_gl_uniform(l->plant,"uShrub");
@@ -330,20 +481,73 @@ static void light_render(TerrainRenderer *tr,const RegionData *reg,const Terrain
     for(int kind=0;kind<2;kind++) {
         PlantBatch *batches=kind?tr->rocks:tr->plants;
         int count=kind?tr->rock_batch_count:tr->plant_batch_count;
-        glUniform1f(qlcg_gl_uniform(l->plant,"uEnable"),!kind&&f->settings->natural_physics?1:0);
+        glUniform1f(qlcg_gl_uniform(l->plant,"uEnable"),!kind&&wind?1:0);
         for(int i=0;i<count;i++) {
             PlantBatch *b=batches+i;if(!b->vao||b->inst_count<=0) continue;
-            int visible=qlcg_batch_visible(b,l->vp,&frustum,QL_VIEW_SHADOW);
+            int visible=qlcg_batch_visible(b,vp,&frustum,plant_view);
             if(!visible)continue;
             glUniform1f(height,kind?1:b->height);
             glUniform1f(shrub,b->category==PLANT_CAT_GUAN?1:0);
             glUniform1f(grass,b->category==PLANT_CAT_CAO?1:0);
-            if(visible)glDrawElementsInstanced(GL_TRIANGLES,b->idx_count,GL_UNSIGNED_INT,0,visible);
+            glDrawElementsInstanced(GL_TRIANGLES,b->idx_count,GL_UNSIGNED_INT,0,visible);
         }
     }
-    memcpy(l->sun,sun,sizeof(l->sun));memcpy(l->center,center,sizeof(l->center));
-    l->mesh=tr->mesh_version;l->revision=reg->stream->revision;l->props=tr->props_revision;l->time=f->time;
-    l->anchor_x=tr->anchor_x;l->anchor_z=tr->anchor_z;l->valid=true;
+    if(l->sprites&&tr->sprites.tex&&(tr->far_cross_count||tr->far_bill_count)) {
+        glUseProgram(l->sprites);
+        glUniformMatrix4fv(qlcg_gl_uniform(l->sprites,"uMVP"),1,GL_FALSE,vp);
+        glUniform3f(qlcg_gl_uniform(l->sprites,"uCamPos"),0,0,0);
+        float x=cascade->right[0],z=cascade->right[2],length=hypotf(x,z);
+        glUniform3f(qlcg_gl_uniform(l->sprites,"uCamRight"),length>.001f?x/length:1,0,length>.001f?z/length:0);
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tr->sprites.tex);
+        GLint mode=qlcg_gl_uniform(l->sprites,"uMode");
+        for(int i=0;i<2;i++) {
+            int visible=qlcg_far_visible(tr,i,vp,&frustum,plant_view);
+            if(!visible)continue;
+            glUniform1i(mode,i);
+            glDrawElementsInstanced(GL_TRIANGLES,i?tr->far_bill_idx:tr->far_cross_idx,GL_UNSIGNED_SHORT,0,visible);
+        }
+    }
+    glUseProgram(l->building);
+    glUniformMatrix4fv(qlcg_gl_uniform(l->building,"uMVP"),1,GL_FALSE,vp);
+    qlcg_terrain_settlement_draw(tr,reg,reg->stream->world,&frustum,l->building,true);
+}
+
+static void light_render(TerrainRenderer *tr,const RegionData *reg,const TerrainVisualFrame *f) {
+    LightVisual *l=&tr->visual->light;
+    if(f->sky.sun_dir[1]<=.01f) { l->distant.valid=false;l->nearby.valid=false;return; }
+    plant_shadow_mask_render(tr,reg->stream,f);
+    l->center[0]=f->camera[0];l->center[1]=f->camera[2];
+    int distance=qlcg_clampi(f->settings->shadow_distance,0,f->settings->render_distance);
+    bool resized=l->distance!=distance;
+    l->distance=distance;
+    if(resized) l->distant.valid=false;
+    if(!distance) { l->nearby.valid=false;return; }
+    float radius=(float)(distance*CHUNK_SIZE);
+    GLint framebuffer=f->output,depth_func;
+    const GLint *viewport=f->viewport;
+    if(!light_init(l)) { glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);return; }
+    const float *sun=f->sky.sun_dir;
+    uint32_t settlements=qlcg_terrain_settlement_revision(tr);
+    bool rebased=l->anchor_x!=tr->anchor_x||l->anchor_z!=tr->anchor_z;
+    double anchor[3]={tr->anchor_x,0,tr->anchor_z};
+    double near_target[3]={anchor[0]+f->camera[0],f->camera[1],anchor[2]+f->camera[2]};
+    double far_target[3]={near_target[0],near_target[1]+8.0,near_target[2]};
+    bool far_projection=update_shadow_projection(&l->distant,far_target,anchor,sun,rebased,radius,8,4,.002f);
+    bool near_projection=update_shadow_projection(&l->nearby,near_target,anchor,sun,rebased,SHADOW_NEAR_HALF,2,2,.0004f);
+    bool scene_dirty=l->revision!=reg->stream->revision||l->props!=tr->props_revision||l->mesh!=tr->mesh_version||
+        l->settlements!=settlements||resized||l->vegetation!=tr->props_distance||
+        l->detail!=tr->props_detail_distance||l->form!=tr->props_form;
+    bool wind=f->settings->natural_physics&&tr->plant_batch_count>0&&tr->plant_inst_total>0;
+    bool far_dirty=far_projection||scene_dirty;
+    bool near_dirty=near_projection||scene_dirty||l->wind!=wind||(wind&&l->time!=f->time);
+    if(!far_dirty&&!near_dirty) { glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);return; }
+    glGetIntegerv(GL_DEPTH_FUNC,&depth_func);
+    if(far_dirty) render_shadow_cascade(tr,reg,f,&l->distant,radius+8.0f,QL_VIEW_SHADOW,false);
+    if(near_dirty) render_shadow_cascade(tr,reg,f,&l->nearby,radius+2.0f,QL_VIEW_SHADOW_NEAR,wind);
+    l->mesh=tr->mesh_version;l->revision=reg->stream->revision;l->props=tr->props_revision;
+    l->anchor_x=tr->anchor_x;l->anchor_z=tr->anchor_z;l->settlements=settlements;
+    l->wind=wind;l->time=f->time;
+    l->vegetation=tr->props_distance;l->detail=tr->props_detail_distance;l->form=tr->props_form;
     glBindVertexArray(0);glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);
     glDepthFunc(depth_func);
     glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
@@ -467,8 +671,9 @@ GLuint qlcg_visual_program(const TerrainRenderer *tr,GLuint native,TerrainVisual
 
 void qlcg_visual_program_init(GLuint program) {
     if(!program)return;
-    const char *names[]={"uShadowTex","uGroundTex0","uGroundTex1","uAtlas","uAstralMap","uWaterReflection0","uWaterReflection1","uCaveSoil"};
-    const int slots[]={6,0,1,0,0,4,5,2};
+    const char *names[]={"uShadowTex","uShadowNearTex","uGroundTex0","uGroundTex1","uAtlas","uAstralMap","uWaterReflection0",
+        "uWaterReflection1","uCaveSoil","uSurfaceSceneColor","uPlantShadowMask"};
+    const int slots[]={6,7,0,1,0,0,4,5,2,3,5};
     glUseProgram(program);
     for(size_t i=0;i<sizeof(slots)/sizeof(slots[0]);i++)glUniform1i(qlcg_gl_uniform(program,names[i]),slots[i]);
 }
@@ -546,11 +751,25 @@ void qlcg_visual_bind(TerrainRenderer *tr,GLuint program) {
     glUniform1f(qlcg_gl_uniform(program,"uSnowAmt"),fmaxf(tr->plant_season==3?0.85f:0,f->weather.snow));
     glUniform1f(qlcg_gl_uniform(program,"uHaze"),s->weather_atmosphere?qlcg_clampf(sky->cloud_cov*0.5f,0,1):0);
     LightVisual *l=&tr->visual->light;
-    glUniform1i(qlcg_gl_uniform(program,"uShadowOn"),l->valid&&sky->sun_dir[1]>0.01f);
+    bool shadows=l->distant.valid&&l->nearby.valid&&sky->sun_dir[1]>.01f;
+    float radius=shadows?(float)(l->distance*CHUNK_SIZE):0.0f;
+    glUniform1i(qlcg_gl_uniform(program,"uShadowOn"),shadows);
+    glUniform4f(qlcg_gl_uniform(program,"uShadowRange"),l->center[0],l->center[1],radius,
+                799.0f/(shadow_depth_span(radius)-1.0f));
+    GLint area_location=qlcg_gl_uniform(program,"uPlantShadowArea");
+    if(area_location>=0) {
+        const PlantShadowMask *mask=&l->contacts;
+        bool ready=mask->fbo&&mask->revision==tr->props_contact_revision&&tr->prop_cache&&
+            tr->prop_cache->contact_count>0&&sky->sun_dir[1]>.01f;
+        glUniform3f(area_location,mask->area[0],mask->area[1],ready?mask->area[2]:0);
+        if(ready) { glActiveTexture(GL_TEXTURE0+5);glBindTexture(GL_TEXTURE_2D,mask->texture); }
+    }
     glUniform1i(qlcg_gl_uniform(program,"uDebugShadow"),0);
-    glUniformMatrix4fv(qlcg_gl_uniform(program,"uShadowVP"),1,GL_FALSE,l->vp);
+    glUniformMatrix4fv(qlcg_gl_uniform(program,"uShadowVP"),1,GL_FALSE,l->distant.vp);
+    glUniformMatrix4fv(qlcg_gl_uniform(program,"uShadowNearVP"),1,GL_FALSE,l->nearby.vp);
     glUniform2f(qlcg_gl_uniform(program,"uShadowTexel"),1.0f/SHADOW_SIZE,1.0f/SHADOW_SIZE);
-    glActiveTexture(GL_TEXTURE0+6);glBindTexture(GL_TEXTURE_2D,l->texture);
+    glActiveTexture(GL_TEXTURE0+6);glBindTexture(GL_TEXTURE_2D,l->distant.texture);
+    glActiveTexture(GL_TEXTURE0+7);glBindTexture(GL_TEXTURE_2D,l->nearby.texture);
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -645,7 +864,8 @@ void qlcg_visual_end(TerrainRenderer *tr) {
 void qlcg_visual_reset(TerrainRenderer *tr) {
     if(!tr->visual) return;
     qlcg_clouds_free(tr->visual->clouds);tr->visual->clouds=NULL;
-    tr->visual->light.valid=false;
+    tr->visual->light.distant.valid=false;
+    tr->visual->light.nearby.valid=false;
     tr->visual->paint.revision=UINT64_MAX;
     tr->visual->paint.drawing=false;
 }
@@ -660,7 +880,13 @@ void qlcg_visual_free(TerrainRenderer *tr) {
     qlcg_gl_delete_program(p->sky);qlcg_gl_delete_program(p->edge);qlcg_gl_delete_program(p->stroke);
     GLuint vaos[]={p->vao,p->stroke_vao};qlcg_gl_delete_vertex_arrays(2,vaos);
     qlcg_gl_delete_buffers(1,&p->stroke_vbo);
-    qlcg_gl_delete_framebuffers(1,&l->fbo);qlcg_gl_delete_textures(1,&l->texture);
+    qlcg_gl_delete_framebuffers(1,&l->distant.fbo);qlcg_gl_delete_textures(1,&l->distant.texture);
+    qlcg_gl_delete_framebuffers(1,&l->nearby.fbo);qlcg_gl_delete_textures(1,&l->nearby.texture);
     qlcg_gl_delete_program(l->terrain);qlcg_gl_delete_program(l->plant);
+    qlcg_gl_delete_program(l->building);qlcg_gl_delete_program(l->sprites);
+    PlantShadowMask *mask=&l->contacts;
+    qlcg_gl_delete_program(mask->program);
+    qlcg_gl_delete_framebuffers(1,&mask->fbo);qlcg_gl_delete_textures(1,&mask->texture);
+    qlcg_gl_delete_vertex_arrays(1,&mask->vao);qlcg_gl_delete_buffers(1,&mask->instances);
     free(tr->visual);tr->visual=NULL;
 }

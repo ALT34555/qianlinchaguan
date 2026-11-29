@@ -1,5 +1,5 @@
 #include "rock_distribution.h"
-#include "model/rock_def.h"
+#include "model/rocks/rock_def.h"
 #include "../../core/math_util.h"
 
 /* 基质与已有气候量估算风化 */

@@ -1,0 +1,93 @@
+{
+  "flag_1001_room_1_straw_hall": [
+    ["item_windows_window_83",-1.61,1.03,1.705,0],
+    ["item_windows_window_83",1.61,1.03,1.705,0],
+    ["item_windows_window_84",-2.35,1.09999999,-0.64,-1.57079633],
+    ["item_windows_window_84",2.4095,1.09999999,-0.64,-1.57079633],
+    ["item_decorating_ceramic_jar_12",-1.89,0.01,2.12,0],
+    ["item_decorating_ceramic_jar_13",-2.35,0.015,2.02,0]
+  ],
+  "flag_1001_room_1_front_gallery": [
+    ["item_windows_window_83",-1.61,1.03,1.705,0],
+    ["item_windows_window_83",1.61,1.03,1.705,0],
+    ["item_windows_window_84",-2.35,1.09999999,-0.64,-1.57079633],
+    ["item_windows_window_84",2.4095,1.09999999,-0.64,-1.57079633],
+    ["item_decorating_ceramic_jar_5",-1.95,0.014,2.41,0]
+  ],
+  "flag_1001_room_1_shaded_lattice": [
+    ["item_windows_window_83",-1.61,1.03,1.705,0],
+    ["item_windows_window_83",1.61,1.03,1.705,0],
+    ["item_windows_window_84",-2.35,1.09999999,-0.64,-1.57079633],
+    ["item_windows_window_84",2.4095,1.09999999,-0.64,-1.57079633],
+    ["item_decorating_ceramic_jar_14",-2.12,0.013,2.11,0]
+  ],
+  "flag_1001_room_1_side_bench": [
+    ["item_seating_bench_74",-1.61,0.002,2.14,0],
+    ["item_windows_window_83",-1.61,1.03,1.705,0],
+    ["item_windows_window_83",1.61,1.03,1.705,0],
+    ["item_windows_window_84",-2.35,1.09999999,-0.64,-1.57079633],
+    ["item_windows_window_84",2.4095,1.09999999,-0.64,-1.57079633],
+    ["item_table_tea_table_2",-2.96,0.012,2.2,0],
+    ["item_decorating_teapot_3",-2.92980542,0.51,2.13,0],
+    ["item_decorating_teacup_7",-2.86,0.51,2.34403057,0],
+    ["item_seating_stump_2",-2.78,0,1.41,1.15,0.934264,1,0.934264]
+  ],
+  "flag_1001_yard_1_workbench": [
+    ["item_workbenches_workbench_1",-0.77592186,-0.00316163,-0.75,0,1,1.16665528,1],
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_seating_stump_2",-0.7,0,0.58,3.14159265]
+  ],
+  "flag_1001_yard_1_hearth": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_fire_sources_hearth_7",-0.58350282,-0.04013016,-0.65416165,0],
+    ["item_decorating_teapot_4",-1.39356676,0.67,-1.93,0],
+    ["item_decorating_ceramic_jar_15",-2.04,0.67,-1.89,0],
+    ["item_decorating_teacup_8",-0.9,0.67,-1.91368181,0],
+    ["item_seating_stump_2",0.54,0,-0.1,-1.1,0.95092,1,0.95092],
+    ["item_seating_stump_2",-1.36,0,0.15,2.4,0.99904,1,0.99904]
+  ],
+  "flag_1001_yard_1_storage": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_decorating_ceramic_jar_3",-1.96,0.35,-1.62,0],
+    ["item_decorating_ceramic_jar_4",-1.09,0.35,-1.55,0],
+    ["item_decorating_ceramic_jar_5",-0.62,0.35,-0.96,0],
+    ["item_decorating_ceramic_jar_6",0.64,0.01,-1.76,0],
+    ["item_decorating_ceramic_jar_7",0.48,0.01,-0.96,0]
+  ],
+  "flag_1001_yard_1_drying": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0]
+  ],
+  "flag_1001_yard_1_water": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_decorating_ceramic_jar_16",-0.9,0.4,-1.17,0],
+    ["item_decorating_ceramic_jar_8",0.51,0.01,-1.08,0],
+    ["item_decorating_ceramic_jar_9",0.85,0.01,-0.5,0],
+    ["item_decorating_ceramic_jar_10",-2.42,0.01,-1.22,0]
+  ],
+  "flag_1001_yard_1_kindling": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0]
+  ],
+  "flag_1001_yard_1_seedbed": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_gardening_garden_bed_6",-1.27,0.00740491,-1.92499999,0],
+    ["item_gardening_garden_bed_6",-1.27,0.00740491,-0.75499999,0],
+    ["item_decorating_ceramic_jar_11",0.58,0.01,-1.37,0]
+  ],
+  "flag_1001_yard_1_tea_seats": [
+    ["item_fences_fence_1",-3.72,0.00400001,0.01696858,0],
+    ["item_fences_fence_2",-0.00036915,0.00400001,-3.71203794,0],
+    ["item_decorating_teapot_1",-0.76208816,0.64,-0.99,0,0.98876306,0.98876516,0.98876404],
+    ["item_decorating_teacup_5",-0.47,0.64,-0.85526136,0],
+    ["item_decorating_teacup_6",-1.01,0.64,-0.71498903,0],
+    ["item_seating_stump_2",-0.6,0,0.15,3.14159265],
+    ["item_seating_stump_2",0.42,0,-1.05,-1.57079633],
+    ["item_seating_stump_2",-1.98,0,-0.88,1.57079633]
+  ]
+}

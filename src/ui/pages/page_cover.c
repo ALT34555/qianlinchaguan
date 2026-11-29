@@ -158,8 +158,9 @@ void render_rail_language_popup(UiContext *ui) {
     ui_panel(ui, x, y, w, builtin_h, 5.0f * z, tk_of(ui, QL_SURFACE_HI),
              tk_of(ui, QL_LINE_SOFT), tk_of(ui, QL_SHADOW_SM));
     for (int i = 0; i < QLCG_BUILTIN_LOCALES; ++i) {
-        if (draw_language_row(ui, i, x + 1.0f, y + (float)i * row_h, w - 2.0f, row_h))
-            picked = i;
+        int index = qlcg_i18n_display_index(i);
+        if (draw_language_row(ui, index, x + 1.0f, y + (float)i * row_h, w - 2.0f, row_h))
+            picked = index;
     }
 
     if (mod_h > 0.0f) {

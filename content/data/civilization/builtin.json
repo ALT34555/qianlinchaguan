@@ -3,7 +3,7 @@
   "farmland_types": [
     {
       "id": "qlcg.dry_field",
-      "chunk_type": 9010,
+      "chunk_type": 9510,
       "name": "旱田",
       "soil_rgb": "#705135",
       "width": 30,
@@ -13,7 +13,7 @@
     },
     {
       "id": "qlcg.paddy_field",
-      "chunk_type": 9011,
+      "chunk_type": 9511,
       "name": "水田",
       "soil_rgb": "#514A35",
       "width": 30,
@@ -23,7 +23,7 @@
     },
     {
       "id": "qlcg.terrace_field",
-      "chunk_type": 9012,
+      "chunk_type": 9512,
       "name": "梯田",
       "soil_rgb": "#796044",
       "width": 30,
@@ -33,7 +33,7 @@
     },
     {
       "id": "qlcg.garden_field",
-      "chunk_type": 9013,
+      "chunk_type": 9513,
       "name": "园圃",
       "soil_rgb": "#61452F",
       "width": 30,

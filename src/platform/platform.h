@@ -34,6 +34,7 @@ bool qlcg_platform_dir_next(QlDirectory *dir, QlDirectoryEntry *entry);
 void qlcg_platform_dir_close(QlDirectory *dir);
 bool qlcg_platform_key_down(unsigned key);
 bool qlcg_platform_dark(void);
+void qlcg_platform_device_language(char language[3]);
 bool qlcg_platform_clip_get(char *dst, size_t cap);
 bool qlcg_platform_clip_set(const char *text);
 bool qlcg_platform_window_open(int width, int height);

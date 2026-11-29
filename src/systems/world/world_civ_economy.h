@@ -69,7 +69,7 @@ bool qlcg_civ_territory_farm(const QlcgCivTerritory *territory,QlcgFarmPlot *out
 bool qlcg_civ_farm_at(const MacroWorld *w,int cx,int cz,QlcgFarmPlot *out);
 int qlcg_civ_farm_chunk_type(const MacroWorld *w,int cx,int cz);
 /* farm_type小于0时查询农田 */
-int qlcg_civ_chunk_type(const MacroWorld *w,int cx,int cz,int natural_type,int farm_type);
+int qlcg_civ_artificial_chunk_type(const MacroWorld *w,int cx,int cz,int known_farm_type);
 uint32_t qlcg_civ_farms_revision(const MacroWorld *w);
 void qlcg_civ_economy_invalidate_farms(MacroWorld *w,bool land);
 QlcgCivCost qlcg_civ_expand_cost(void);

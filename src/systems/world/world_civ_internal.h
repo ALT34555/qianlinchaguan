@@ -1,6 +1,7 @@
 #ifndef QLCG_WORLD_CIV_INTERNAL_H
 #define QLCG_WORLD_CIV_INTERNAL_H
 #include "world_civ_economy.h"
+#include "world_water_claims.h"
 #include "../civilization/civ_content.h"
 
 typedef struct {
@@ -22,6 +23,11 @@ typedef struct {
     uint64_t touch_serial;
     CivFarm farms[QLCG_CIV_FARMS];
     bool crew_ready,start_pending;
+    struct {
+        bool blocked;
+        int jdn;
+        uint32_t land,claims,work,farms,caravans;
+    } temple_site;
     uint32_t crew_land,crew_work,carpenter_slots,mason_slots;
     QlcgConstructionCrew crew;
 } CivHousehold;
@@ -49,5 +55,13 @@ const char *qlcg_civ_ore_item_id(const char *stock_id);
 bool qlcg_civ_warehouse_change_ore(CivHousehold *h,const char *stock_id,int delta);
 bool qlcg_civ_warehouse_migrate_ore(CivHousehold *h,bool from_stock);
 bool qlcg_civ_warehouse_fold_inventory(CivHousehold *h,const Inventory *inv);
+
+typedef struct {
+    MacroWorld *world;
+    int faction,x,z,cell;
+    QlcgWaterTarget water;
+} QlcgCivExpansion;
+bool qlcg_civ_expansion_candidate(MacroWorld *w,const TerritoryFaction *f,QlcgCivExpansion *claim);
+bool qlcg_civ_expansion_commit(QlcgCivExpansion *claim,const TerritoryFaction *f,bool warehouse);
 
 #endif

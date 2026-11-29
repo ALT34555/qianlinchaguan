@@ -44,6 +44,8 @@ static const InventoryItemInfo builtin_items[INV_BUILTIN_END] = {
     ITEM(IRON_ORE,iron_ore,1,1,10,2000,MATERIALS,HANDS, .stock_id="ore.iron"),
     ITEM(TORCH,torch,1,1,1,450,TOOLS,SLOT(MAIN_HAND), .model.grip={0,.19f,0}, .indestructible=true),
     ITEM(FLAG,flag,3,1,1,650,TOOLS,HANDS, .indestructible=true),
+    ITEM(STEEL,steel,1,1,12,2000,MATERIALS,HANDS, .materials=6),
+    ITEM(OIL,oil,1,1,12,900,MATERIALS,HANDS, .energy=12),
 };
 #undef HELP
 #undef ITEM

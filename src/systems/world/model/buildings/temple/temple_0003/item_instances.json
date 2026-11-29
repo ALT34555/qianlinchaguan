@@ -1,0 +1,55 @@
+{
+  "temple_0003_room_1_three_tables": [
+    ["item_doors_door_69",-3.47665,0.22,0.9,-1.57079633],
+    ["item_lighting_lamp_37",-1.58,0.223,0.64783996,0],
+    ["item_lighting_lamp_37",1.58,0.223,0.64783996,0]
+  ],
+  "temple_0003_room_1_sun_bowl": [
+    ["item_doors_door_69",-3.47665,0.19,0.9,-1.57079633],
+    ["item_fire_sources_brazier_14",0,0.463,0.17,0],
+    ["item_stairs_stone_steps_17",0,0.193,-0.12,0]
+  ],
+  "temple_0003_room_1_sundial_roof": [
+    ["item_seating_bench_66",-2.2568,0.263,0.86,1.57079633],
+    ["item_seating_bench_66",2.2568,0.263,0.86,1.57079633],
+    ["item_doors_door_69",3.47665,0.26,-0.9,1.57079633]
+  ],
+  "temple_0003_room_1_four_canopies": [
+    ["item_doors_door_69",-3.47665,0.22,-0.9,-1.57079633],
+    ["item_lighting_lamp_37",-0.62,0.223,-1.51216004,0],
+    ["item_lighting_lamp_37",0.62,0.223,-1.51216004,0]
+  ],
+  "temple_0003_yard_1_wash_basin": [
+    ["item_seating_bench_66",-1.81,0,-0.12,1.57079633,1.00578035,1,1],
+    ["item_seating_bench_66",1.81,0,-0.12,1.57079633,1.00578035,1,1]
+  ],
+  "temple_0003_yard_1_ember_terrace": [
+    ["item_seating_bench_66",1.31,0,0.97,0,0.87861272,1,1],
+    ["item_fire_sources_brazier_15",0,0.12,-0.61,0]
+  ],
+  "temple_0003_yard_1_herb_troughs": [
+    ["item_gardening_herb_bed_34",-1.39,0,-0.37,0],
+    ["item_gardening_herb_bed_34",1.39,0,-0.37,0]
+  ],
+  "temple_0003_yard_1_lamp_walk": [
+    ["item_lighting_lamp_37",-1.38,0.85,1.74783996,0],
+    ["item_lighting_lamp_37",-1.38,1.28,0.25783996,0],
+    ["item_lighting_lamp_37",-1.38,1.65,-1.21216004,0],
+    ["item_lighting_lamp_37",1.38,0.85,1.74783996,0],
+    ["item_lighting_lamp_37",1.38,1.28,0.25783996,0],
+    ["item_lighting_lamp_37",1.38,1.65,-1.21216004,0]
+  ],
+  "temple_0003_yard_1_resting_loggia": [
+    ["item_seating_bench_66",-1.14,0,-1.41,0,1.08092486,1,1],
+    ["item_seating_bench_66",1.14,0,-1.41,0,1.08092486,1,1]
+  ],
+  "temple_0003_yard_1_tide_channel": [
+    ["item_seating_bench_66",-1.64,0,-0.95,1.57079633,0.82080925,1,1],
+    ["item_seating_bench_66",1.64,0,-0.95,1.57079633,0.82080925,1,1]
+  ],
+  "temple_0003_yard_1_scent_niches": [
+    ["item_lighting_lamp_37",0,0,-1.39216004,0],
+    ["item_gardening_flower_bed_3",-1.52,0,0.48,0],
+    ["item_gardening_flower_bed_3",1.52,0,0.48,0]
+  ]
+}

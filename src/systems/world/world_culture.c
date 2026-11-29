@@ -2,6 +2,7 @@
 #include "faction_naming.h"
 #include "model/model_json.h"
 #include "world_infinite.h"
+#include "save_fields.h"
 #include "../../core/math_util.h"
 #include <math.h>
 #include <string.h>
@@ -193,6 +194,7 @@ const QlcgCulture *qlcg_culture_for_faction(const MacroWorld *w,const TerritoryF
 }
 
 static const CulturePool *pool_for_language(const char *language) {
+    language=qlcg_i18n_legacy_code(language);
     for (unsigned i=0;i<pool_count;i++)
         if (!strcmp(pools[i].language,language)) return pools+i;
     return NULL;
@@ -206,11 +208,15 @@ const char *qlcg_culture_language_label(const char *language) {
 
 int qlcg_culture_languages(const char *codes[QLCG_MAX_LOCALES],const char *labels[QLCG_MAX_LOCALES]) {
     load_catalog();
-    for (unsigned i=0;i<pool_count;i++) {
-        codes[i]=pools[i].language;
-        labels[i]=pools[i].label;
+    int count=0;
+    for (int row=0;row<qlcg_i18n_count();row++) {
+        const QlLocaleMeta *meta=qlcg_i18n_meta(qlcg_i18n_display_index(row));
+        const CulturePool *pool=pool_for_language(meta->code);
+        if (!pool) continue;
+        codes[count]=pool->language;
+        labels[count++]=pool->label;
     }
-    return (int)pool_count;
+    return count;
 }
 
 static const CulturePool *site_pool(const MacroWorld *w,const TerritoryFaction *f,uint32_t site) {
@@ -308,7 +314,7 @@ static void culture_fields(QlCodec *io,QlcgCulture *c,const WorldCreatorOptions 
     c->origin_cx=qlcg_io_i32(io,c->origin_cx);
     c->origin_cz=qlcg_io_i32(io,c->origin_cz);
     qlcg_io_string(io,c->name,sizeof(c->name));
-    qlcg_io_string(io,c->language,sizeof(c->language));
+    qlcg_fields_locale(io,c->language,sizeof(c->language));
     c->expansion_willingness=(uint8_t)qlcg_io_uint(io,c->expansion_willingness,1);
     qlcg_io_string(io,c->observances.ritual,sizeof(c->observances.ritual));
     qlcg_io_string(io,c->observances.festival,sizeof(c->observances.festival));

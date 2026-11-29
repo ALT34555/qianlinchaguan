@@ -4,6 +4,7 @@
 #include "app/app_doll_control.h"
 #include "systems/dolls/doll_caravan.h"
 #include "systems/world/world_infinite.h"
+#include "systems/world/world_claims.h"
 #include "ui/ui_scroll.h"
 #include <stdlib.h>
 
@@ -15,9 +16,12 @@ static MacroWorld *selection(void) {
         g_app.esc_paused || g_app.settings_in_drawer || game_inventory_modal() || g_app.chat_open) return NULL;
     return qlcg_infinite_find(g_app.world,ar->sel_plane_x,ar->sel_plane_z);
 }
-static bool in_chunk(const QlcgDollLifeResident *r) {
+static bool in_chunk(const MacroWorld *place,const QlcgDollLifeResident *r) {
     const ChunkInspectInfo *cell=&g_app.atlas.sel_info;
-    return r && (int)floorf(r->wx/CHUNK_SIZE)==cell->cx && (int)floorf(r->wz/CHUNK_SIZE)==cell->cz;
+    if (!r || (int)floorf(r->wz/CHUNK_SIZE)!=cell->cz) return false;
+    int cx=(int)floorf(r->wx/CHUNK_SIZE),selected=cell->cx;
+    return cx==selected || (!qlcg_world_flat(place) &&
+        qlcg_claims_canonical(place,&cx,cell->cz) && qlcg_claims_canonical(place,&selected,cell->cz) && cx==selected);
 }
 typedef struct {
     QlcgDollRef ref;
@@ -44,7 +48,7 @@ static void roster_prepare(UiContext *ui,const MacroWorld *place) {
     for (size_t i=0;i<place->placed_used;i++) {
         QlcgDollRef ref=place->placed_refs[i];
         const QlcgDollLifeResident *r=qlcg_doll_resolve(place,ref,NULL,NULL);
-        if (!in_chunk(r)) continue;
+        if (!in_chunk(place,r)) continue;
         const TerritoryFaction *f=roster.territory.faction;
         if (f && ref.plane_x==roster.territory.owner->opt.plane_x && ref.plane_z==roster.territory.owner->opt.plane_z &&
             !strcmp(f->uid,ref.camp_uid)) continue;

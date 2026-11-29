@@ -1,6 +1,6 @@
 /* 1121-地名库 */
 
-static const char *const ZH_CN_PLACES[] = {
+static const char *const HANS_PLACES[] = {
     /* CHS_恒宇 */
     "安枢", "敖燧", "岸闾", "隘枢", "艾燧",
     "安冥台", "敖机驿", "岸枢关", "隘燧滩", "柏燧",
@@ -148,7 +148,7 @@ static const char *const EN_PLACES[] = {
     "Woodcester", "Yeoviltun",
 };
 
-static const char *const ZH_HANT_PLACES[] = {
+static const char *const HANT_PLACES[] = {
     /* CHT_九玄 */
     "安墟", "安闕", "靄雲", "艾陵", "傲雪",
     "暗淵", "玄安", "安瀾", "安岫", "宛陽",

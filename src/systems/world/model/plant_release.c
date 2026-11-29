@@ -30,7 +30,9 @@ static int decode_record(FILE *file, LpGeometry *g) {
     if (fread(data,1,bytes,file)!=bytes) {free(data);return 0;}
     g->positions=malloc(verts*3*sizeof(float)); g->normals=malloc(verts*3*sizeof(float));
     g->colors=malloc(verts*3); g->wind_parts=malloc(verts); g->indices=malloc(verts*sizeof(uint32_t));
-    if (!g->positions || !g->normals || !g->colors || !g->wind_parts || !g->indices) goto invalid;
+    if (sockets) g->sockets=malloc((size_t)sockets*sizeof(*g->sockets));
+    if (!g->positions || !g->normals || !g->colors || !g->wind_parts || !g->indices ||
+        (sockets && !g->sockets)) goto invalid;
     const unsigned char *p=data+points*12;
     double max_radius2=0;
     for (int f=0;f<faces;f++,p+=22) {

@@ -198,7 +198,6 @@ void qlcg_build_hydrology(MacroWorld *w) {
         potential[i] = score;
     }
     memset(catchment, 0, (size_t)n * sizeof(double));
-    memset(potential, 0, (size_t)n * sizeof(double));
 
     /* 4. 产流 */
     double input = 0.0;

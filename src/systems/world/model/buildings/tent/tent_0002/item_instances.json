@@ -1,0 +1,48 @@
+{
+  "tent_0002_room_1_antler_hide": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_92",0,-0.025,0.92749998,0],
+    ["item_tent_tent_16",0.01473236,-0.02503521,0.03695071,0],
+    ["item_seating_mat_6",0,0,0.25,0],
+    ["item_decorating_lintel_bone_hanging_1",-0.07079997,1.26940423,0.42973589,0]
+  ],
+  "tent_0002_room_1_sled_lean": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_93",-0.25,-0.025,0.7775,0],
+    ["item_tent_tent_17",0.01030464,-0.02504898,0.03506126,0],
+    ["item_seating_mat_6",0,0,0.25,0]
+  ],
+  "tent_0002_room_1_red_seam": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_94",0.06,-0.025,0.9675,0],
+    ["item_tent_tent_18",0.01632944,-0.0250378,0.19779752,0],
+    ["item_seating_mat_6",0,0,0.25,0]
+  ],
+  "tent_0002_yard_1_hide_frame": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0002_yard_1_drag_sled": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0002_yard_1_horn_sort": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0002_yard_1_scrape_block": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_seating_mat_6",0,0,0.86,0]
+  ],
+  "tent_0002_yard_1_trail_cache": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0002_yard_1_pack_rest": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_seating_mat_6",0.4,0,0.3,0]
+  ],
+  "tent_0002_yard_1_wood_stack": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0002_yard_1_bone_awl": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_seating_mat_6",-0.48,0,0.38,0]
+  ]
+}

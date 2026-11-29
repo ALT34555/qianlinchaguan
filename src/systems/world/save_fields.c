@@ -1,6 +1,14 @@
 #include "save_fields.h"
 #include "world_caves.h"
+#include "../../core/i18n.h"
+#include <string.h>
 _Static_assert(QLCG_SETTINGS_PREFIX_BINDS==11 && LAYER_ID_COUNT==15 && QLCG_MAX_LOCALES==16,"storage schema counts");
+
+void qlcg_fields_locale(QlCodec *io, char *code, size_t capacity) {
+    if (!io->reading && memchr(code, '\0', capacity)) qlcg_i18n_migrate_code(code);
+    qlcg_io_string(io,code,capacity);
+    if (io->reading && io->ok) qlcg_i18n_migrate_code(code);
+}
 
 void qlcg_fields_profile(QlCodec *io, PlayerProfile *s) {
     qlcg_io_string(io,s->name,256);
@@ -55,7 +63,7 @@ void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
     qlcg_io_string(io,s->font_id,96);
     s->mirror_reflections=qlcg_io_bool(io,s->mirror_reflections);
     qlcg_io_string(io,s->resolution,16);
-    qlcg_io_string(io,s->locale,32);
+    qlcg_fields_locale(io,s->locale,sizeof(s->locale));
     s->touch_controls=qlcg_io_bool(io,s->touch_controls);
     s->joystick_style=(int)qlcg_io_i32(io,(int32_t)s->joystick_style);
     s->touch_opacity=qlcg_io_f32(io,s->touch_opacity);
@@ -103,6 +111,10 @@ void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
         s->damage_numbers = qlcg_io_bool(io, s->damage_numbers);
     if (!io->reading || io->bytes < io->limit)
         s->gameplay_hints = qlcg_io_bool(io, s->gameplay_hints);
+    if (!io->reading || io->bytes < io->limit) {
+        s->shadow_distance = qlcg_io_i32(io, s->shadow_distance);
+        s->plant_detail_distance = qlcg_io_i32(io, s->plant_detail_distance);
+    }
 }
 
 void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
@@ -142,11 +154,11 @@ void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
     s->natural_evolution=qlcg_io_f32(io,s->natural_evolution);
     s->flag_independence=qlcg_io_bool(io,s->flag_independence);
     s->monsoon_direction=(int)qlcg_io_i32(io,(int32_t)s->monsoon_direction);
-    qlcg_io_string(io,s->culture,32);
+    qlcg_fields_locale(io,s->culture,sizeof(s->culture));
     s->axial_tilt_deg=qlcg_io_f32(io,s->axial_tilt_deg);
     s->prograde=qlcg_io_bool(io,s->prograde);
     for (int i=0;i<QLCG_MAX_LOCALES;i++) {
-        qlcg_io_string(io,s->culture_choices[i],32);
+        qlcg_fields_locale(io,s->culture_choices[i],sizeof(s->culture_choices[i]));
     }
     s->map_mode=(WorldMapMode)qlcg_io_i32(io,(int32_t)s->map_mode);
     s->world_seed=(uint32_t)qlcg_io_uint(io,(uint64_t)s->world_seed,4);
@@ -215,7 +227,7 @@ void qlcg_fields_faction(QlCodec *io, TerritoryFaction *s) {
     qlcg_io_i32(io,s->is_player?2:1);
     qlcg_io_i32(io,0);
     s->origin_type_id=(int)qlcg_io_i32(io,(int32_t)s->origin_type_id);
-    qlcg_io_string(io,s->culture,32);
+    qlcg_fields_locale(io,s->culture,sizeof(s->culture));
     qlcg_io_string(io,s->auto_name,96);
     qlcg_io_bytes(io,s->occupations,3);
     s->leader_id=(uint32_t)qlcg_io_uint(io,s->leader_id,4);

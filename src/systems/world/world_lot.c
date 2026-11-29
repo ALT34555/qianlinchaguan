@@ -1,12 +1,13 @@
 #include "world_town.h"
 #include "world_lot.h"
+#include "world_water_claims.h"
 #include "world_polity.h"
 #include "world_delta.h"
 #include "surface_stream.h"
 #include "systems/dolls/doll_life.h"
 #include "systems/dolls/doll_caravan.h"
-#include "model/editor_buildings.h"
-#include "model/flag_plot.h"
+#include "model/buildings/editor_buildings.h"
+#include "model/buildings/flag_plot.h"
 #include "world_claims.h"
 #include "climate_season.h"
 #include <limits.h>
@@ -15,6 +16,7 @@
 #include "model/plant_def.h"
 #include "world_settlement.h"
 #include "core/binary.h"
+#include "core/i18n.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
@@ -66,6 +68,14 @@ static void lot_index_remove(MacroWorld *w,const QlcgLotEntry *e) {
     }
 }
 
+const ChunkTypeDef *qlcg_lot_type_def(int type) {
+    static const ChunkTypeDef custom={LOT_CUSTOM,"9002","custom_lot","自定义用地",0x668C71FFu,false,false,false,false,true,"自由建造的领地区块"};
+    static const ChunkTypeDef preset={LOT_PRESET,"9003","preset_camp","预设营地",0xB18C60FFu,false,false,false,false,true,"已规划的合院营地"};
+    if (type==LOT_CUSTOM) return &custom;
+    if (type==LOT_PRESET) return &preset;
+    return qlcg_get_chunk_type(type);
+}
+
 const QlcgLotEntry *qlcg_lot_entry(const MacroWorld *w,int cx,int cz) {
     return w && w->lots && qlcg_claims_canonical(w,&cx,cz)?lot_find(w,cx,cz):NULL;
 }
@@ -104,6 +114,15 @@ const QlcgLot *qlcg_lot_scene_at(const MacroWorld *w,int cx,int cz) {
     return lot?lot:qlcg_caravan_site(w,cx,cz);
 }
 const QlcgLot *qlcg_lot_neighbor(const MacroWorld *w,const QlcgLot *lot,int cx,int cz,int dx,int dz) {
+    if(lot && lot->parcel_count) {
+        QlcgParcel cell={dx*32-16,dz*32-16,32,32};
+        for(unsigned i=0;i<lot->parcel_count;i++) if(qlcg_parcel_intersects(lot->parcels[i],cell)) {
+            const QlcgLot *next=qlcg_lot_at(w,cx+dx,cz+dz);
+            QlcgParcel p=lot->parcels[i];p.x-=dx*32;p.z-=dz*32;
+            for(unsigned j=0;next && j<next->parcel_count;j++) if(qlcg_parcel_equal(next->parcels[j],p)) return next;
+        }
+        return NULL;
+    }
     if(!lot || lot->type!=LOT_CUSTOM) return NULL;
     int x=lot->offset_x+dx,z=lot->offset_z+dz;
     if(x<0 || z<0 || x>lot->extra_x || z>lot->extra_z) return NULL;
@@ -120,6 +139,40 @@ static QlcgLotEntry *project_member(const MacroWorld *w,const QlcgLot *anchor,in
     QlcgLotEntry *e=lot_find(w,cx,cz);
     return e && e->lot.type==anchor->type && e->lot.extra_x==anchor->extra_x && e->lot.extra_z==anchor->extra_z &&
         e->lot.offset_x==x && e->lot.offset_z==z?e:NULL;
+}
+static bool has_finished_house_room(const QlcgLot *lot,const QlcgParcel *area) {
+    for (int i=0;i<lot->count;i++) {
+        const QlcgSettlementPart *part=lot->parts+i;
+        if (part->planned || part->work_left || part->model>=QLCG_BUILDING_ITEM_BASE ||
+            (area && !qlcg_parcel_contains(*area,part->x,part->z))) continue;
+        const QlcgBuildingModel *model=part->model<LOT_EXT_BASE?qlcg_building_model_info(part->model):qlcg_extra_model(part->model);
+        if (model && model->kind==QLCG_BUILDING_ROOM && !strncmp(model->pack,"house_",6)) return true;
+    }
+    return false;
+}
+bool qlcg_lot_is_private_residence(const MacroWorld *owner,int cx,int cz,const QlcgLot *lot) {
+    if (!lot || (lot->type!=LOT_PRESET && lot->type!=LOT_CUSTOM)) return false;
+    if (has_finished_house_room(lot,NULL)) return true;
+    for(unsigned i=0;i<lot->parcel_count;i++) {
+        QlcgParcel rect=qlcg_parcel_world(lot->parcels[i],cx,cz);
+        if(qlcg_chunk_is_farm(rect.type)) continue;
+        int west=(int)floor(rect.x/32.),north=(int)floor(rect.z/32.);
+        int east=(int)floor((rect.x+rect.width-1)/32.),south=(int)floor((rect.z+rect.depth-1)/32.);
+        for(int z=north;z<=south;z++) for(int x=west;x<=east;x++) {
+            if(x==cx && z==cz) continue;
+            const QlcgLot *member=qlcg_lot_local(owner,x,z);
+            QlcgParcel local=qlcg_parcel_local(rect,x,z);
+            if(member && has_finished_house_room(member,&local)) return true;
+        }
+    }
+    if (!lot->extra_x && !lot->extra_z) return false;
+    int west=cx-lot->offset_x,north=cz-lot->offset_z;
+    for (int z=0;z<=lot->extra_z;z++) for (int x=0;x<=lot->extra_x;x++) {
+        if (x==lot->offset_x && z==lot->offset_z) continue;
+        const QlcgLotEntry *member=project_member(owner,lot,west,north,x,z);
+        if (member && has_finished_house_room(&member->lot,NULL)) return true;
+    }
+    return false;
 }
 void qlcg_lot_work_amount(const MacroWorld *w,int cx,int cz,const QlcgLot *lot,int *total,int *left) {
     *total=*left=0;
@@ -201,9 +254,140 @@ bool qlcg_lot_copy(QlcgLot *out,const QlcgLot *src) {
     *out=copy;
     return true;
 }
+bool qlcg_lot_planting_same_place(const QlcgBuildingSocket *a,const QlcgBuildingSocket *b) {
+    return fabs(a->position[0]-b->position[0])<.01 && fabs(a->position[1]-b->position[1])<.01 &&
+           fabs(a->position[2]-b->position[2])<.01;
+}
+
+static bool planting_slot(const QlcgBuildingSocket *socket) {
+    return !socket->plant_model && !strncmp(socket->name,"socket_plant_",13);
+}
+
+static bool planting_accepts(const QlcgBuildingSocket *socket,int species) {
+    const char *key=qlcg_pd_category_key(qlcg_plant_species_category(species));
+    const char *id=qlcg_plant_species_id(species);
+    if(!key || !id || !planting_slot(socket)) return false;
+    size_t state=socket->plant_state?1+strlen(socket->plant_state):0;
+    if(strlen(id)+state>=QLCG_LOT_PLANT_ID_BYTES || strlen(socket->name)>=QLCG_LOT_PLANT_ID_BYTES) return false;
+    size_t n=strlen(key);
+    const char *role=socket->name+13;
+    return !strncmp(role,key,n) && (role[n]=='_' || !role[n]);
+}
+
+bool qlcg_lot_planting_accepts(const QlcgSettlementPart *part,int socket,int species) {
+    if(!part || species<0 || species>=UINT16_MAX || !qlcg_building_item_from_handle(part->model)) return false;
+    const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+    return (unsigned)socket<(unsigned)model->socket_count && socket<=UINT16_MAX && planting_accepts(model->sockets+socket,species);
+}
+
+int qlcg_lot_planting_species(const QlcgSettlementPart *part,int socket) {
+    if(part && part->planting_count<=QLCG_PART_PLANTINGS) for(unsigned i=0;i<part->planting_count;i++)
+        if(part->planting[i].socket==socket) return (int)part->planting[i].species-1;
+    return -1;
+}
+
+bool qlcg_lot_planting_set(QlcgSettlementPart *part,int socket,int species) {
+    if(!part || species < -1 || part->planting_count>QLCG_PART_PLANTINGS || !qlcg_building_item_from_handle(part->model)) return false;
+    const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+    if((unsigned)socket>=(unsigned)model->socket_count || socket>UINT16_MAX || !planting_slot(model->sockets+socket) ||
+       (species>=0 && !qlcg_lot_planting_accepts(part,socket,species))) return false;
+    for(unsigned i=0;i<part->planting_count;i++) {
+        QlcgPartPlanting *p=part->planting+i;
+        if(p->socket>=model->socket_count || !qlcg_lot_planting_same_place(model->sockets+socket,model->sockets+p->socket)) continue;
+        if(species<0) {
+            memmove(p,p+1,(part->planting_count-i-1u)*sizeof(*p));
+            part->planting[--part->planting_count]=(QlcgPartPlanting){0};
+        } else {
+            if(p->socket==socket && (int)p->species==species+1) return false;
+            *p=(QlcgPartPlanting){(uint16_t)socket,(uint16_t)(species+1)};
+        }
+        return true;
+    }
+    if(species<0 || part->planting_count==QLCG_PART_PLANTINGS) return false;
+    part->planting[part->planting_count++]=(QlcgPartPlanting){(uint16_t)socket,(uint16_t)(species+1)};
+    return true;
+}
+
+const char *qlcg_lot_planting_model(const QlcgSettlementPart *part,const QlcgBuildingSocket *socket,
+                                   int socket_index,char id[QLCG_LOT_PLANT_ID_BYTES]) {
+    if(socket->plant_model) return socket->plant_model;
+    int species=qlcg_lot_planting_species(part,socket_index);
+    const char *base=species<0?NULL:qlcg_plant_species_id(species);
+    if(!base || !socket->plant_state) return base;
+    int size=snprintf(id,QLCG_LOT_PLANT_ID_BYTES,"%s@%s",base,socket->plant_state);
+    return size>0 && size<QLCG_LOT_PLANT_ID_BYTES?id:NULL;
+}
+
+static bool valid_plantings(const QlcgSettlementPart *part) {
+    if(part->planting_count>QLCG_PART_PLANTINGS) return false;
+    if(!part->planting_count) return true;
+    const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+    if(!model) return false;
+    for(unsigned i=0;i<part->planting_count;i++) {
+        QlcgPartPlanting p=part->planting[i];
+        if(!qlcg_lot_planting_accepts(part,p.socket,(int)p.species-1)) return false;
+        for(unsigned j=0;j<i;j++)
+            if(qlcg_lot_planting_same_place(model->sockets+p.socket,model->sockets+part->planting[j].socket)) return false;
+    }
+    return true;
+}
+
+static bool mounted_pillar(const QlcgSettlementPart *part) {
+    return part->parent>=0 && qlcg_lot_is_pillar(part->model);
+}
+
+static bool derived_wall_corner(int model) {
+    int base;
+    return qlcg_lot_is_pillar(model) && qlcg_building_item_fit_info(model,&base,NULL,NULL,NULL) &&
+        !qlcg_lot_is_pillar(base);
+}
+
+static bool pillar_slot_taken(const QlcgLot *lot,const QlcgSettlementPart *part,int ignore) {
+    for(int i=part->parent+1;i<lot->count;i++) {
+        const QlcgSettlementPart *other=lot->parts+i;
+        if(other->parent==part->parent && other->slot==part->slot && mounted_pillar(other) &&
+           !qlcg_lot_branch_contains(lot,ignore,i)) return true;
+    }
+    return false;
+}
+
+static bool same_pillar_height(int saved,int aligned,int frame) {
+    int saved_base,aligned_base;
+    unsigned saved_height,aligned_height;
+    if(!qlcg_building_item_fit_info(saved,&saved_base,NULL,&saved_height,NULL) ||
+       !qlcg_building_item_fit_info(aligned,&aligned_base,NULL,&aligned_height,NULL) ||
+       saved_base!=aligned_base) return false;
+    const QlcgBuildingModel *model=qlcg_lot_model(frame);
+    /* 框架按千分位存缩放 */
+    unsigned tolerance=(unsigned)ceil((model->bounds_max[1]-model->bounds_min[1])*.05);
+    return saved_height<=aligned_height+tolerance && aligned_height<=saved_height+tolerance;
+}
+
+bool qlcg_lot_entrance_candidate(int id) {
+    const QlcgBuildingModel *model=qlcg_lot_model(id);
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(id);
+    if (!model || (model->kind!=QLCG_BUILDING_DOOR && (!item || item->category!=QLCG_ITEM_DOOR))) return false;
+    for (int i=0;i<model->socket_count;i++)
+        if (!strcmp(model->sockets[i].name,"socket_rabbit_hole")) return true;
+    return false;
+}
+
+int qlcg_lot_primary_entrance(const QlcgLot *lot) {
+    if (lot && lot->type==LOT_CUSTOM)
+        for (int i=0;i<lot->count;i++) if (lot->parts[i].primary_entrance) return i;
+    return -1;
+}
+
+bool qlcg_lot_entrance_ready(const QlcgLot *lot,int door) {
+    if (!lot || door<0 || door>=lot->count || !lot->parts[door].primary_entrance) return false;
+    for (int i=door;i>=0;i=lot->parts[i].parent)
+        if (lot->parts[i].planned || lot->parts[i].work_left) return false;
+    return true;
+}
+
 static bool valid(const QlcgLot *lot) {
     if(lot->type!=LOT_CUSTOM && lot->type!=LOT_PRESET && lot->type!=LOT_LAND && lot->type!=LOT_FLAG &&
-        (lot->type<9010 || lot->type>9019)) return false;
+        !qlcg_chunk_is_farm(lot->type)) return false;
     if(lot->extra_x>=LOT_MAX_SIDE || lot->extra_z>=LOT_MAX_SIDE || lot->offset_x>lot->extra_x ||
        lot->offset_z>lot->extra_z || (lot->type!=LOT_CUSTOM && (lot->extra_x || lot->extra_z))) return false;
     if(lot->pack<0 || lot->pack>=qlcg_lot_style_count() || lot->turn<0 || lot->turn>3 ||
@@ -215,14 +399,57 @@ static bool valid(const QlcgLot *lot) {
     if ((lot->flag_underlay_land || lot->flag_default_camp) && lot->type!=LOT_FLAG) return false;
     if (lot->type==LOT_FLAG && (!lot->flag_phase || lot->count>1 ||
         (lot->flag_phase==QLCG_FLAG_BARE && lot->count))) return false;
+    QlcgParcel cell={-16,-16,32,32,0};
+    if(lot->parcel_count>QLCG_PARCELS_PER_CELL) return false;
+    for(unsigned i=0;i<lot->parcel_count;i++) {
+        QlcgParcel p=lot->parcels[i];
+        if(!qlcg_parcel_valid(p) || !qlcg_parcel_intersects(p,cell) || lot->extra_x || lot->extra_z) return false;
+        for(unsigned j=0;j<i;j++) if(qlcg_parcel_intersects(p,lot->parcels[j])) return false;
+    }
+    bool has_entrance=false;
+    uint64_t parcel_entrances=0;
     for(int i=0;i<lot->count;i++) {
         const QlcgSettlementPart *p=lot->parts+i;
+        const bool surface=(p->flags&QLCG_PART_SURFACE)!=0;
+        const bool chair=p->parent>=0 && qlcg_lot_is_chair(p->model);
+        const bool mounted_item=qlcg_lot_mounted_item(p);
+        if (p->primary_entrance) {
+            if ((has_entrance && !lot->parcel_count) || lot->type!=LOT_CUSTOM || !qlcg_lot_entrance_candidate(p->model)) return false;
+            if(lot->parcel_count) {
+                int root=i;
+                while(root>=0 && lot->parts[root].parent>=0 && lot->parts[root].parent<root) root=lot->parts[root].parent;
+                const QlcgParcel *parcel=qlcg_parcel_at(lot,lot->parts[root].x,lot->parts[root].z);
+                if(!parcel || parcel->type!=LOT_CUSTOM) return false;
+                uint64_t mask=UINT64_C(1)<<(parcel-lot->parcels);
+                if(parcel_entrances&mask) return false;
+                parcel_entrances|=mask;
+            }
+            has_entrance=true;
+        }
+        if (derived_wall_corner(p->model)) return false;
+        if (p->appearance.mask && (lot->type!=LOT_CUSTOM || (p->appearance.mask >> QLCG_BMAT_COUNT))) return false;
+        if (p->planting_count && (lot->type!=LOT_CUSTOM || !valid_plantings(p))) return false;
         if (lot->type==LOT_FLAG && (qlcg_flag_plot_level(p->model)!=qlcg_clampi(lot->flag_level,0,3) || p->work_total)) return false;
-        if((p->model>=LOT_SITE_BASE && !(lot->type==LOT_FLAG && qlcg_flag_plot_level(p->model)>=0)) || p->work_left>p->work_total || !qlcg_lot_model(p->model) || !(fabsf(p->x)<=(p->parent>=0 && lot->extra_x?48:16) &&
-           fabsf(p->z)<=(p->parent>=0 && lot->extra_z?48:16) && fabsf(p->y)<=64 &&
+        if((p->model>=LOT_SITE_BASE && p->model<LOT_MANOR_BASE && !(lot->type==LOT_FLAG && qlcg_flag_plot_level(p->model)>=0)) || p->work_left>p->work_total || !qlcg_lot_model(p->model) || !(fabsf(p->x)<=(lot->parcel_count?48:p->parent>=0 && (lot->extra_x || mounted_item)?48:16) &&
+           fabsf(p->z)<=(lot->parcel_count?48:p->parent>=0 && (lot->extra_z || mounted_item)?48:16) && fabsf(p->y)<=64 &&
            fabsf(p->yaw)<=16 && p->scale>=.05f && p->scale<=4) || p->slot < -1 || p->slot>15 ||
-           (p->flags&~(QLCG_PART_FLAT|QLCG_PART_SLOPE|QLCG_PART_ANCHOR)) ||
+           (p->flags&~(QLCG_PART_FLAT|QLCG_PART_SLOPE|QLCG_PART_ANCHOR|QLCG_PART_SURFACE)) ||
+           (surface && p->flags!=QLCG_PART_SURFACE) ||
            ((p->flags&QLCG_PART_ANCHOR) && (p->parent>=0 || !isfinite(p->base_y) || !isfinite(p->slope_x) || !isfinite(p->slope_z))) || p->parent < -1 || p->parent>=i) return false;
+        if(mounted_item) {
+            QlcgSettlementPart aligned=*p;
+            const bool pillar=mounted_pillar(p);
+            if(lot->type!=LOT_CUSTOM || p->parent<0 || p->slot<0) return false;
+            const QlcgSettlementPart *host=lot->parts+p->parent;
+            if(!qlcg_lot_socket(host,&aligned)) return false;
+            if(pillar && (p->flags || pillar_slot_taken(lot,p,i))) return false;
+            const bool same_model=p->model==aligned.model || (pillar && same_pillar_height(p->model,aligned.model,host->model));
+            const float position_tolerance=pillar?.04f:.025f;
+            if((surface || chair || pillar || qlcg_building_item_fit_info(aligned.model,NULL,NULL,NULL,NULL)) &&
+               (!same_model || fabsf(p->x-aligned.x)>position_tolerance || fabsf(p->y-aligned.y)>position_tolerance ||
+               fabsf(p->z-aligned.z)>position_tolerance || fabsf(p->scale-aligned.scale)>.002f ||
+               fabsf(remainderf(p->yaw-aligned.yaw,6.28318530718f))>.001f)) return false;
+        }
     }
     return true;
 }
@@ -307,9 +534,20 @@ bool qlcg_lot_swap_entry(MacroWorld *owner,int cx,int cz,QlcgLotEntry **entry) {
     return swap_entry(owner,cx,cz,entry);
 }
 
+static bool entrance_conflicts(const MacroWorld *w,int cx,int cz,const QlcgLot *lot) {
+    if ((!lot->extra_x && !lot->extra_z) || qlcg_lot_primary_entrance(lot)<0) return false;
+    for (int z=0;z<=lot->extra_z;z++) for (int x=0;x<=lot->extra_x;x++) {
+        if (x==lot->offset_x && z==lot->offset_z) continue;
+        const QlcgLotEntry *other=project_member(w,lot,cx-lot->offset_x,cz-lot->offset_z,x,z);
+        if (other && qlcg_lot_primary_entrance(&other->lot)>=0) return true;
+    }
+    return false;
+}
+
 static bool exchange_owned(MacroWorld *w,QlcgCivTerritory t,QlcgLotEntry **entry) {
     MacroWorld *owner=(MacroWorld *)t.owner;
-    if (!qlcg_claims_canonical(owner,&t.cx,t.cz) || (*entry && !valid(&(*entry)->lot))) return false;
+    if (!qlcg_claims_canonical(owner,&t.cx,t.cz) ||
+        (*entry && (!valid(&(*entry)->lot) || entrance_conflicts(owner,t.cx,t.cz,&(*entry)->lot)))) return false;
     if (*entry) (*entry)->faction=t.faction->id;
     if (!qlcg_lot_swap_entry(owner,t.cx,t.cz,entry)) return false;
     if (owner!=w) w->territory_revision++;
@@ -326,11 +564,11 @@ bool qlcg_lot_commit(MacroWorld *w,int cx,int cz,const QlcgLot *lot) {
         e=calloc(1,sizeof(*e));
         if(!e || !qlcg_lot_copy(&e->lot,lot)) {free(e);return false;}
         QlcgCivTerritory t;
-        if (lot->type>=9010 && lot->type<=9019 && !lot->farm_frozen && qlcg_civ_territory_at(w,cx,cz,&t) &&
+        if (qlcg_lot_farm_type(lot) && !lot->farm_frozen && qlcg_civ_territory_at(w,cx,cz,&t) &&
             t.owner->last_civ_day!=INT_MIN) {
             const QlcgLot *old=qlcg_lot_local(t.owner,t.cx,t.cz);
             e->lot.farm_sown=true;
-            e->lot.farm_sown_day=old && old->type==lot->type && !strcmp(old->crop,lot->crop) && old->farm_sown?
+            e->lot.farm_sown_day=old && qlcg_lot_farm_type(old)==qlcg_lot_farm_type(lot) && !strcmp(old->crop,lot->crop) && old->farm_sown?
                 old->farm_sown_day:t.owner->last_civ_day;
         }
     }
@@ -340,8 +578,11 @@ bool qlcg_lot_commit(MacroWorld *w,int cx,int cz,const QlcgLot *lot) {
 }
 static bool vacant_land(const MacroWorld *w,int cx,int cz);
 
-static int flag_tier(const TerritoryFaction *f) {
-    return qlcg_clampi(f->level,0,3);
+static int flag_level_for(const MacroWorld *w,const TerritoryFaction *f) {
+    int limit=QLCG_CIV_LEVEL_MAX;
+    if (w->opt.initial_civ_limit==QLCG_CIV_CONTINUOUS && !f->is_player)
+        limit=f->era<=1?0:f->era<=3?1:f->era==4?2:QLCG_CIV_LEVEL_MAX;
+    return qlcg_clampi(f->level,0,limit);
 }
 static double flag_day(const MacroWorld *owner) {
     return owner->life_clock_ready ? owner->life_minute/1440. :
@@ -385,12 +626,10 @@ static void flag_position(MacroWorld *w,TerritoryFaction *f,int cx,int cz,float 
     if (!w->claim_faction || !w->claim_type) return;
     if (old!=cell && old>=0 && old<w->cell_count && w->claim_faction[old]==f->id && w->claim_type[old]==QLCG_FLAG_CHUNK) {
         w->claim_type[old]=QLCG_TERRITORY_CHUNK;
-        if (w->chunk_type && w->chunk_type[old]==9001) w->chunk_type[old]=LOT_LAND;
     }
     if (cell>=0 && cell<w->cell_count && (w->claim_faction[cell]<0 || w->claim_faction[cell]==f->id)) {
         w->claim_faction[cell]=(int16_t)f->id;
         w->claim_type[cell]=QLCG_FLAG_CHUNK;
-        if (w->chunk_type) w->chunk_type[cell]=9001;
     }
 }
 static void flag_fit_model(MacroWorld *w,TerritoryFaction *f,QlcgLot *lot) {
@@ -410,7 +649,7 @@ bool qlcg_flag_site_get(const MacroWorld *w,int cx,int cz,QlcgFlagSite *out) {
     QlcgCivTerritory t;
     if (!out || !qlcg_civ_territory_at(w,cx,cz,&t) || t.type!=QLCG_FLAG_CHUNK) return false;
     const QlcgLot *lot=qlcg_lot_local(t.owner,t.cx,t.cz);
-    *out=(QlcgFlagSite){.phase=QLCG_FLAG_READY,.level=flag_tier(t.faction)};
+    *out=(QlcgFlagSite){.phase=QLCG_FLAG_READY,.level=qlcg_clampi(flag_level_for(t.owner,t.faction),0,3)};
     if (lot && lot->flag_phase) {
         *out=(QlcgFlagSite){.phase=lot->flag_phase,.level=qlcg_clampi(lot->flag_level,0,3),
             .x=lot->flag_x,.z=lot->flag_z,.complete_day=lot->flag_complete_day,
@@ -421,15 +660,20 @@ bool qlcg_flag_site_get(const MacroWorld *w,int cx,int cz,QlcgFlagSite *out) {
     return true;
 }
 
+const char *qlcg_flag_site_name(const MacroWorld *w,int cx,int cz) {
+    QlcgFlagSite site;
+    if (qlcg_flag_site_get(w,cx,cz,&site) && site.phase!=QLCG_FLAG_READY)
+        return qlcg_t("flag.provisionalSite");
+    return qlcg_chunk_type_name(qlcg_get_chunk_type(QLCG_CHUNK_FLAG));
+}
+
 bool qlcg_flag_site_seed(MacroWorld *w,const TerritoryFaction *f) {
     if (!w || !f || !f->active) return false;
     const QlcgChunkClaim *claim=qlcg_claims_at(w,f->cx,f->cz);
     if (!claim || claim->faction!=f->id || claim->type!=QLCG_FLAG_CHUNK) return false;
     QlcgLotEntry *old=lot_find(w,claim->cx,claim->cz);
     if (old && old->lot.flag_phase) return true;
-    int max_level=w->opt.initial_civ_limit==QLCG_CIV_CONTINUOUS?
-        (f->era<=1?0:f->era<=3?1:f->era==4?2:QLCG_CIV_LEVEL_MAX):QLCG_CIV_LEVEL_MAX;
-    int level=qlcg_clampi(f->level,0,max_level);
+    int level=flag_level_for(w,f);
     if (!flag_empty(old)) {
         old->lot.flag_phase=QLCG_FLAG_READY;
         old->lot.flag_level=(uint8_t)level;
@@ -540,7 +784,7 @@ bool qlcg_flag_site_move(MacroWorld *w,int cx,int cz,int tx,int tz,float x,float
             if (!qlcg_lot_copy(&entry->lot,&old->lot)) {free(entry);return false;}
         } else {
             entry->lot.type=LOT_FLAG;entry->lot.seed=qlcg_hash_str(source.faction->uid)^owner->opt.seed;
-            if (!flag_piece(&entry->lot,QLCG_FLAG_READY,qlcg_clampi(source.faction->level,0,QLCG_CIV_LEVEL_MAX),0)) {free(entry);return false;}
+            if (!flag_piece(&entry->lot,QLCG_FLAG_READY,flag_level_for(owner,source.faction),0)) {free(entry);return false;}
         }
         entry->lot.flag_underlay_land=lot_find(owner,target.cx,target.cz)!=NULL;
         QlcgLotEntry *underlay=NULL;
@@ -581,7 +825,8 @@ void qlcg_flag_sites_advance(MacroWorld *w,double game_day) {
         QlcgLotEntry *e=lot_find(w,f->cx,f->cz);
         QlcgLot *lot=&e->lot;
         if (lot->type!=LOT_FLAG || lot->flag_phase==QLCG_FLAG_BARE) continue;
-        int wanted=qlcg_clampi(f->level,0,f->era<=1?0:f->era<=3?1:f->era==4?2:QLCG_CIV_LEVEL_MAX);
+        int wanted=flag_level_for(w,f);
+        if (wanted<lot->flag_level) wanted=qlcg_clampi(f->level,wanted,lot->flag_level);
         if (lot->flag_phase==QLCG_FLAG_BUILDING) {
             if (game_day<lot->flag_complete_day || !flag_piece(lot,QLCG_FLAG_READY,lot->flag_level,0)) continue;
             flag_fit_model(w,f,lot);
@@ -613,7 +858,8 @@ static Footprint footprint(const QlcgSettlementPart *p) {
     const double *lo=m->bounds_min,*hi=m->bounds_max;
     float x=(float)(hi[0]+lo[0])*.5f*p->scale,z=(float)(hi[2]+lo[2])*.5f*p->scale;
     float c=cosf(p->yaw),s=sinf(p->yaw);
-    if((m->kind==QLCG_BUILDING_ROOM || (m->kind==QLCG_BUILDING_YARD && hi[0]-lo[0]>=7.6 && hi[2]-lo[2]>=7.6)) && m->plot_size[0]>0 && m->plot_size[2]>0)
+    if((m->kind==QLCG_BUILDING_ROOM || (m->kind==QLCG_BUILDING_YARD && (qlcg_lot_manor_id(p->model) ||
+        (hi[0]-lo[0]>=7.6 && hi[2]-lo[2]>=7.6)))) && m->plot_size[0]>0 && m->plot_size[2]>0)
         return (Footprint){p->x,p->z,(float)m->plot_size[0]*.5f*p->scale,(float)m->plot_size[2]*.5f*p->scale,c,s};
     return (Footprint){p->x+c*x-s*z,p->z+s*x+c*z,(float)(hi[0]-lo[0])*.5f*p->scale,
         (float)(hi[2]-lo[2])*.5f*p->scale,c,s};
@@ -629,78 +875,395 @@ static bool overlap(Footprint a,Footprint b) {
     }
     return true;
 }
-bool qlcg_lot_fits(const QlcgLot *lot,const QlcgSettlementPart *p) {
-    Footprint a=footprint(p);
+static Footprint placement_footprint(const QlcgLot *lot,const QlcgSettlementPart *p) {
+    /* 挂门附属件以门位计占地 */
+    if(p->parent>=0 && p->parent<lot->count && qlcg_lot_manor_id(lot->parts[p->parent].model))
+        return (Footprint){p->x,p->z,0,0,1,0};
+    return footprint(p);
+}
+
+unsigned qlcg_lot_frame_corners(const QlcgLot *lot,int frame,bool scene,QlcgSettlementPart out[4]) {
+    if(!lot || lot->type!=LOT_CUSTOM || (unsigned)frame>=(unsigned)lot->count || !out) return 0;
+    const QlcgSettlementPart *host=lot->parts+frame;
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(host->model);
+    if(!item || item->category!=QLCG_ITEM_FRAME || host->parent>=0 || (scene && host->work_left)) return 0;
+    const QlcgSettlementPart *walls[4]={0};
+    unsigned occupied=0,duplicate=0;
+    for(int i=frame+1;i<lot->count;i++) {
+        const QlcgSettlementPart *p=lot->parts+i;
+        if(p->parent!=frame || (unsigned)p->slot>=4 || (p->flags&QLCG_PART_SURFACE) || (scene && p->work_left)) continue;
+        const QlcgBuildingItem *mount=qlcg_building_item_from_handle(p->model);
+        if(!mount) continue;
+        if(mount->category==QLCG_ITEM_PILLAR) occupied|=1u<<p->slot;
+        if(mount->category==QLCG_ITEM_WALL) {
+            if(walls[p->slot]) duplicate|=1u<<p->slot;
+            walls[p->slot]=p;
+        }
+    }
+    unsigned mask=0;
+    for(int k=0;k<4;k++) {
+        int next=(k+1)&3;
+        if(!(occupied&(1u<<k)) && !(duplicate&((1u<<k)|(1u<<next))) &&
+           qlcg_lot_wall_corner(host,walls[k],walls[next],k,out+k)) mask|=1u<<k;
+    }
+    return mask;
+}
+
+static bool frame_collision(const QlcgSettlementPart *frame,const QlcgBuildingModel *model,
+                            Footprint other,float low,float high) {
+    float c=cosf(frame->yaw),s=sinf(frame->yaw);
+    for(int i=0;i<model->collider_count;i++) {
+        BuildingCollider collider;
+        if(!qlcg_building_collider_at(model,i,&collider))continue;
+        const BuildingCollider *box=&collider;
+        if(high<=frame->y+box->bottom*frame->scale+.01f ||
+           low>=frame->y+box->top*frame->scale-.01f) continue;
+        float x=box->x*frame->scale,z=box->z*frame->scale;
+        Footprint support={frame->x+c*x-s*z,frame->z+s*x+c*z,
+            box->half_x*frame->scale,box->half_z*frame->scale,c,s};
+        if(overlap(support,other)) return true;
+    }
+    return model->collider_count==0;
+}
+
+static bool parts_overlap(const QlcgSettlementPart *a,Footprint fa,const QlcgSettlementPart *b,Footprint fb) {
+    const QlcgBuildingItem *ia=qlcg_building_item_from_handle(a->model),*ib=qlcg_building_item_from_handle(b->model);
+    bool same_wall=a->parent>=0 && a->parent==b->parent && (a->flags&b->flags&QLCG_PART_SURFACE) && ia && ib;
+    if(same_wall && ((ia->category==QLCG_ITEM_WINDOW && ib->category==QLCG_ITEM_DOOR) ||
+                     (ib->category==QLCG_ITEM_WINDOW && ia->category==QLCG_ITEM_DOOR))) {
+        /* 门洞占满墙体双向厚度 */
+        float along=(fb.x-fa.x)*fa.c+(fb.z-fa.z)*fa.s;
+        fb.x=fa.x+along*fa.c;fb.z=fa.z+along*fa.s;
+    }
+    if(!overlap(fa,fb)) return false;
+    if(a->model<QLCG_BUILDING_ITEM_BASE && b->model<QLCG_BUILDING_ITEM_BASE) return true;
+    const QlcgBuildingModel *ma=qlcg_lot_model(a->model),*mb=qlcg_lot_model(b->model);
+    float a0=a->y+(float)ma->bounds_min[1]*a->scale,a1=a->y+(float)ma->bounds_max[1]*a->scale;
+    float b0=b->y+(float)mb->bounds_min[1]*b->scale,b1=b->y+(float)mb->bounds_max[1]*b->scale;
+    if(a1<=b0+.01f || b1<=a0+.01f) return false;
+    if(same_wall) {
+        /* 帘幕与窗共用墙面空间 */
+        if((ia->category==QLCG_ITEM_WINDOW && ib->subtype==QLCG_ITEM_WALL_DECOR) ||
+           (ib->category==QLCG_ITEM_WINDOW && ia->subtype==QLCG_ITEM_WALL_DECOR)) return false;
+    }
+    if(ia && ia->category==QLCG_ITEM_FRAME && !frame_collision(a,ma,fb,b0,b1)) return false;
+    return !ib || ib->category!=QLCG_ITEM_FRAME || frame_collision(b,mb,fa,a0,a1);
+}
+
+/* 坐标已扣除地表高程与坡度 */
+bool qlcg_lot_wall_aperture_at(const QlcgLot *lot,int wall,float x,float y,float z) {
+    if(!lot || lot->type!=LOT_CUSTOM || (unsigned)wall>=(unsigned)lot->count) return false;
+    const QlcgBuildingItem *host=qlcg_building_item_from_handle(lot->parts[wall].model);
+    if(!host || (host->category!=QLCG_ITEM_WALL && host->category!=QLCG_ITEM_FRAME)) return false;
+    bool frame=host->category==QLCG_ITEM_FRAME;
+    for(int i=wall+1;i<lot->count;i++) {
+        const QlcgSettlementPart *p=lot->parts+i;
+        if(!(p->flags&QLCG_PART_SURFACE) || p->work_left || p->parent<0) continue;
+        const QlcgSettlementPart *board=lot->parts+p->parent;
+        if(frame?(board->parent!=wall || board->work_left):p->parent!=wall) continue;
+        QlcgWindowOpening opening;
+        if(!qlcg_building_window_opening(p->model,&opening)) continue;
+        float c=cosf(p->yaw),s=sinf(p->yaw);
+        if(frame) {
+            const QlcgBuildingModel *model=qlcg_lot_model(p->model);
+            float depth=((z-p->z)*c-(x-p->x)*s)/p->scale;
+            if(fabsf(depth)>.35f+fmax(fabs(model->bounds_min[2]),fabs(model->bounds_max[2]))) continue;
+        }
+        float u=((x-p->x)*c+(z-p->z)*s)/p->scale;
+        float v=(y-p->y)/p->scale;
+        float a=fabsf((u-opening.x)/opening.half_width),b=fabsf((v-opening.y)/opening.half_height);
+        if(opening.diamond?a+b<1.f:a<1.f && b<1.f) return true;
+    }
+    return false;
+}
+
+bool qlcg_lot_fits_rect(const QlcgLot *lot,const QlcgSettlementPart *p,QlcgParcel r) {
+    Footprint a=placement_footprint(lot,p);
     float rx=extent(a,1,0),rz=extent(a,0,1);
-    return a.x-rx>=-16.01f-32*lot->offset_x && a.x+rx<=16.01f+32*(lot->extra_x-lot->offset_x) &&
-           a.z-rz>=-16.01f-32*lot->offset_z && a.z+rz<=16.01f+32*(lot->extra_z-lot->offset_z);
+    /* 柱套按框锚点归属地块 */
+    if(mounted_pillar(p)) {a.x=p->x;a.z=p->z;rx=rz=0;}
+    return a.x-rx>=r.x-.01f && a.x+rx<=r.x+r.width+.01f &&
+           a.z-rz>=r.z-.01f && a.z+rz<=r.z+r.depth+.01f;
+}
+bool qlcg_lot_fits(const QlcgLot *lot,const QlcgSettlementPart *p) {
+    if(lot->parcel_count) {
+        const QlcgSettlementPart *root=p;
+        while(root->parent>=0 && root->parent<lot->count) root=lot->parts+root->parent;
+        const QlcgParcel *r=qlcg_parcel_at(lot,root->x,root->z);
+        return r && qlcg_lot_fits_rect(lot,p,*r);
+    }
+    return qlcg_lot_fits_rect(lot,p,(QlcgParcel){-16-32*lot->offset_x,-16-32*lot->offset_z,
+        32*(lot->extra_x+1),32*(lot->extra_z+1),lot->type});
+}
+bool qlcg_lot_branch_contains(const QlcgLot *lot,int root,int index) {
+    if(!lot || root<0 || index>=lot->count) return false;
+    while(index>root) index=lot->parts[index].parent;
+    return index==root;
 }
 bool qlcg_lot_overlaps(const QlcgLot *lot,const QlcgSettlementPart *p,int ignore) {
+    if(!lot) return false;
     Footprint a=footprint(p);
     for(int i=0;i<lot->count;i++)
-        if(i!=ignore && !(ignore>=0 && lot->parts[i].parent==ignore) && overlap(a,footprint(lot->parts+i))) return true;
+        if(!qlcg_lot_branch_contains(lot,ignore,i) &&
+           parts_overlap(p,a,lot->parts+i,footprint(lot->parts+i))) return true;
     return false;
 }
 bool qlcg_lot_placeable(const QlcgLot *lot,const QlcgSettlementPart *p,int ignore) {
-    if(!lot || !p || !qlcg_lot_model(p->model)) return false;
-    Footprint a=footprint(p);
-    if(!qlcg_lot_fits(lot,p)) return false;
+    if(!lot || !p || !qlcg_lot_model(p->model) || derived_wall_corner(p->model)) return false;
+    if(p->planting_count && (lot->type!=LOT_CUSTOM || !valid_plantings(p))) return false;
+    Footprint a=placement_footprint(lot,p);
+    if(!qlcg_lot_fits(lot,p) || (mounted_pillar(p) && pillar_slot_taken(lot,p,ignore))) return false;
     for(int i=0;i<lot->count;i++) {
-        if(i==ignore || i==p->parent || (ignore>=0 && lot->parts[i].parent==ignore) ||
-            (p->parent>=0 && lot->parts[i].parent==p->parent)) continue;
-        if(overlap(a,footprint(lot->parts+i))) return false;
+        if(i==p->parent || (p->parent>=0 && qlcg_lot_branch_contains(lot,i,p->parent)) ||
+           qlcg_lot_branch_contains(lot,ignore,i) ||
+            (p->parent>=0 && lot->parts[i].parent==p->parent &&
+             !((p->flags|lot->parts[i].flags)&QLCG_PART_SURFACE) && !qlcg_lot_is_chair(p->model))) continue;
+        if(parts_overlap(p,a,lot->parts+i,placement_footprint(lot,lot->parts+i))) return false;
     }
     return true;
 }
 int qlcg_lot_pick(const QlcgLot *lot,float x,float z,float pad) {
+    int picked=-1,elevated=-1;
     if(lot) for(int i=lot->count-1;i>=0;i--) {
-        Footprint a=footprint(lot->parts+i);
+        const QlcgSettlementPart *part=&lot->parts[i];
+        if(picked>=0 && !mounted_pillar(part)) continue;
+        const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+        if(!model) continue;
+        Footprint a=footprint(part);
         float dx=x-a.x,dz=z-a.z;
-        if(fabsf(dx*a.c+dz*a.s)<=a.rx+pad && fabsf(-dx*a.s+dz*a.c)<=a.rz+pad) return i;
+        if(fabsf(dx*a.c+dz*a.s)>a.rx+pad || fabsf(-dx*a.s+dz*a.c)>a.rz+pad) continue;
+        const QlcgBuildingItem *item=qlcg_building_item_from_handle(part->model);
+        if(part->parent>=0 && item && item->category==QLCG_ITEM_PILLAR) return i;
+        if(!item || (item->category!=QLCG_ITEM_ROOF && item->category!=QLCG_ITEM_FRAME)) {picked=i;continue;}
+        if(item->category==QLCG_ITEM_FRAME &&
+           frame_collision(part,model,(Footprint){x,z,pad,pad,1,0},-INFINITY,INFINITY)) {picked=i;continue;}
+        if(elevated<0) elevated=i;
     }
-    return -1;
+    return picked>=0?picked:elevated;
 }
 bool qlcg_lot_door(const QlcgLot *lot,QlcgSettlementPart *door) {
     float best=4;QlcgSettlementPart result=*door;
     for(int i=0;i<lot->count;i++) {
         QlcgSettlementPart p=*door;
+        if(qlcg_lot_manor_id(lot->parts[i].model)) p.slot=-1;
         if(!qlcg_lot_socket(lot->parts+i,&p)) continue;
         float distance=hypotf(p.x-door->x,p.z-door->z);
         if(distance<best) {best=distance;p.parent=i;result=p;}
     }
     *door=result;return best<4;
 }
+
+static bool same_mount_slot(const QlcgSettlementPart *a,const QlcgSettlementPart *b) {
+    if(a->slot!=b->slot || ((a->flags|b->flags)&QLCG_PART_SURFACE)) return false;
+    const QlcgBuildingItem *ia=qlcg_building_item_from_handle(a->model),*ib=qlcg_building_item_from_handle(b->model);
+    return !ia || !ib || ia->category==ib->category;
+}
+
+bool qlcg_lot_attach_decoration(const QlcgLot *lot,QlcgSettlementPart *part,int ignore,int host) {
+    if(!lot || lot->type!=LOT_CUSTOM || !part) return false;
+    const QlcgBuildingItemKind surface=qlcg_lot_decoration_surface(qlcg_building_item_from_handle(part->model));
+    if(!surface || host>=lot->count) return false;
+    const bool wall=surface==QLCG_ITEM_WALL_DECOR;
+    const int start=host>=0?host:0,end=host>=0?host+1:lot->count;
+    float best=INFINITY;
+    QlcgSettlementPart result=*part;
+    for(int i=start;i<end;i++) {
+        if(qlcg_lot_branch_contains(lot,ignore,i)) continue;
+        QlcgSettlementPart candidate=*part;
+        candidate.parent=i;
+        candidate.slot=surface==QLCG_ITEM_PENDANT && host>=0?part->slot:-1;
+        candidate.flags=QLCG_PART_SURFACE;
+        if(!qlcg_lot_socket(&lot->parts[i],&candidate)) continue;
+        const float distance=hypotf(candidate.x-part->x,candidate.z-part->z);
+        if((wall && distance>.85f) || distance>=best || !qlcg_lot_placeable(lot,&candidate,ignore)) continue;
+        best=distance;result=candidate;
+    }
+    if(!isfinite(best)) return false;
+    *part=result;
+    return true;
+}
+
+static bool attach_frame_part(const QlcgLot *lot,QlcgSettlementPart *part,int ignore,bool pillar) {
+    float best=.85f;
+    QlcgSettlementPart result=*part;
+    for(int i=0;i<lot->count;i++) {
+        const QlcgBuildingItem *host=qlcg_building_item_from_handle(lot->parts[i].model);
+        if(!host || host->category!=QLCG_ITEM_FRAME || qlcg_lot_branch_contains(lot,ignore,i)) continue;
+        for(int slot=0;slot<4;slot++) {
+            float d=pillar?qlcg_lot_frame_corner_distance(lot->parts+i,slot,part->x,part->z):
+                qlcg_lot_frame_edge_distance(lot->parts+i,slot,part->x,part->z);
+            if(d>=best) continue;
+            QlcgSettlementPart candidate=*part;
+            candidate.parent=i;candidate.slot=slot;
+            bool occupied=false;
+            for(int j=i+1;j<lot->count;j++) if(j!=ignore && lot->parts[j].parent==i &&
+                same_mount_slot(&candidate,lot->parts+j)) {occupied=true;break;}
+            if(occupied || !qlcg_lot_socket(lot->parts+i,&candidate) || !qlcg_lot_placeable(lot,&candidate,ignore)) continue;
+            best=d;result=candidate;
+        }
+    }
+    if(best>=.85f) return false;
+    *part=result;
+    return true;
+}
+
+bool qlcg_lot_attach(const QlcgLot *lot,QlcgSettlementPart *part,int ignore) {
+    if(!lot || lot->type!=LOT_CUSTOM || !part) return false;
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(part->model);
+    if(item && item->category==QLCG_ITEM_WALL) return attach_frame_part(lot,part,ignore,false);
+    if(item && item->category==QLCG_ITEM_PILLAR) return attach_frame_part(lot,part,ignore,true);
+    if(qlcg_lot_decoration_surface(item)) return qlcg_lot_attach_decoration(lot,part,ignore,-1);
+    const bool chair=item && item->subtype==QLCG_ITEM_CHAIR;
+    const bool authored=chair || (item && item->category!=QLCG_ITEM_WINDOW && qlcg_building_item_socket(item));
+    const bool surface=item && (item->category==QLCG_ITEM_DOOR || item->category==QLCG_ITEM_WINDOW);
+    if(!authored && !surface) return false;
+    const float reach=chair?.65f:4.f;
+    float best=reach;
+    QlcgSettlementPart result=*part;
+    for(int i=0;i<lot->count;i++) {
+        if(i==ignore) continue;
+        QlcgSettlementPart candidate=*part;
+        candidate.slot=-1;candidate.flags&=~QLCG_PART_SURFACE;
+        if(authored && qlcg_lot_socket(&lot->parts[i],&candidate)) {
+            float distance=hypotf(candidate.x-part->x,candidate.z-part->z);
+            if(distance<best) {
+                bool occupied=false;
+                for(int j=0;j<lot->count;j++) if(j!=ignore && lot->parts[j].parent==i && same_mount_slot(&lot->parts[j],&candidate)) {
+                    occupied=true;
+                    break;
+                }
+                candidate.parent=i;
+                if(!occupied && (!chair || qlcg_lot_placeable(lot,&candidate,ignore))) {
+                    best=distance;
+                    result=candidate;
+                }
+            }
+            if(distance<.4f) continue;
+        }
+        if(!surface) continue;
+        candidate=*part;candidate.slot=-1;
+        if(!qlcg_lot_wall_surface(&lot->parts[i],&candidate)) continue;
+        float distance=hypotf(candidate.x-part->x,candidate.z-part->z);
+        if(distance>=best || distance>(authored?1.75f:.85f)) continue;
+        candidate.parent=i;
+        if(!qlcg_lot_placeable(lot,&candidate,ignore)) continue;
+        best=distance;
+        result=candidate;
+    }
+    *part=result;
+    return best<reach;
+}
+
+bool qlcg_lot_branch_part(const QlcgLot *lot,int root,const QlcgSettlementPart *target,int index,
+                          QlcgSettlementPart *out) {
+    if(!lot || !target || !out || root<0 || index<root || index>=lot->count) return false;
+    if(index==root) {*out=*target;return true;}
+    *out=lot->parts[index];
+    if(out->parent<root) return false;
+    QlcgSettlementPart parent;
+    return qlcg_lot_branch_part(lot,root,target,out->parent,&parent) &&
+        qlcg_lot_follow(&lot->parts[out->parent],&parent,out);
+}
+
+static bool reparent_branch(QlcgLot *lot,int root,QlcgSettlementPart target) {
+    QlcgSettlementPart *parts=malloc((size_t)lot->count*sizeof(*parts));
+    int *indices=malloc((size_t)lot->count*sizeof(*indices));
+    if(!parts || !indices) {free(parts);free(indices);return false;}
+    int n=0;
+    for(int i=0;i<lot->count;i++) if(!qlcg_lot_branch_contains(lot,root,i)) {
+        indices[i]=n;parts[n++]=lot->parts[i];
+    }
+    for(int i=root;i<lot->count;i++) if(qlcg_lot_branch_contains(lot,root,i)) {
+        indices[i]=n;
+        if(!qlcg_lot_branch_part(lot,root,&target,i,&parts[n++])) {free(parts);free(indices);return false;}
+    }
+    for(int i=0;i<lot->count;i++) if(parts[i].parent>=0) parts[i].parent=indices[parts[i].parent];
+    memcpy(lot->parts,parts,(size_t)lot->count*sizeof(*parts));
+    free(parts);free(indices);
+    return true;
+}
+
+static bool resize_frame_branch(QlcgLot *lot,int root,QlcgSettlementPart frame) {
+    QlcgLot trial=*lot;
+    size_t bytes=(size_t)lot->count*sizeof(*lot->parts);
+    trial.parts=malloc(bytes);
+    if(!trial.parts) return false;
+    memcpy(trial.parts,lot->parts,bytes);
+    trial.parts[root]=frame;
+    bool ok=true;
+    for(int i=root+1;ok && i<lot->count;i++) {
+        if(!qlcg_lot_branch_contains(lot,root,i)) continue;
+        int parent=lot->parts[i].parent;
+        ok=qlcg_lot_follow(lot->parts+parent,trial.parts+parent,trial.parts+i);
+    }
+    for(int i=root;ok && i<lot->count;i++)
+        if(qlcg_lot_branch_contains(lot,root,i)) ok=qlcg_lot_placeable(&trial,trial.parts+i,i);
+    if(ok) memcpy(lot->parts,trial.parts,bytes);
+    free(trial.parts);
+    return ok;
+}
+
 bool qlcg_lot_put(QlcgLot *lot,QlcgSettlementPart part,int index) {
-    if(!lot || lot->flag_phase || lot->type==LOT_FLAG || part.model>=LOT_SITE_BASE || !qlcg_lot_model(part.model)) return false;
+    if(!lot || lot->flag_phase || lot->type==LOT_FLAG || (part.model>=LOT_SITE_BASE && part.model<LOT_MANOR_BASE) || !qlcg_lot_model(part.model)) return false;
     if(index< -1 || index>=lot->count || part.parent>=lot->count || part.parent< -1) return false;
+    const QlcgBuildingItemKind surface=qlcg_lot_decoration_surface(qlcg_building_item_from_handle(part.model));
+    if((surface==QLCG_ITEM_TABLE_DECOR || surface==QLCG_ITEM_WALL_DECOR || surface==QLCG_ITEM_PENDANT) &&
+       !(part.flags&QLCG_PART_SURFACE)) return false;
+    bool mounted_item=qlcg_lot_mounted_item(&part);
+    if(mounted_item && (lot->type!=LOT_CUSTOM || part.parent<0 || qlcg_lot_branch_contains(lot,index,part.parent) ||
+       !qlcg_lot_socket(&lot->parts[part.parent],&part))) return false;
     if(part.parent>=0) {
-        if(qlcg_lot_model(part.model)->kind!=QLCG_BUILDING_DOOR ||
-           qlcg_lot_model(lot->parts[part.parent].model)->kind!=QLCG_BUILDING_ROOM) return false;
-        for(int i=0;i<lot->count;i++) if(lot->parts[i].parent==part.parent && i!=index) {
-            if(index>=0) return false;
+        if(!mounted_item && (qlcg_lot_model(part.model)->kind!=QLCG_BUILDING_DOOR ||
+           qlcg_lot_model(lot->parts[part.parent].model)->kind!=QLCG_BUILDING_ROOM)) return false;
+        for(int i=0;i<lot->count;i++) if(lot->parts[i].parent==part.parent && i!=index &&
+            ((!mounted_item && !qlcg_lot_manor_id(lot->parts[part.parent].model)) || same_mount_slot(&lot->parts[i],&part))) {
+            if(mounted_item || index>=0) return false;
             index=i;break;
         }
     }
     if(!qlcg_lot_placeable(lot,&part,index)) return false;
-    if(index>=0 && part.parent>=index) {
-        /* 重新挂载的门序列化时紧随新父级 */
-        memmove(lot->parts+index,lot->parts+index+1,(lot->count-index-1)*sizeof(part));
-        for(int i=index;i<lot->count-1;i++) if(lot->parts[i].parent>index) lot->parts[i].parent--;
-        part.parent--;lot->parts[lot->count-1]=part;return true;
+    if (index>=0 && lot->parts[index].primary_entrance && qlcg_lot_entrance_candidate(part.model))
+        part.primary_entrance=true;
+    if(index>=0 && part.parent<0 && part.model!=lot->parts[index].model) {
+        const QlcgBuildingItem *frame=qlcg_building_item_from_handle(part.model);
+        if(frame && frame->category==QLCG_ITEM_FRAME) return resize_frame_branch(lot,index,part);
     }
-    if(index>=0) for(int i=index+1;i<lot->count;i++) if(lot->parts[i].parent==index) {
-        QlcgSettlementPart child=lot->parts[i];
-        if(!qlcg_lot_socket(&part,&child) || !qlcg_lot_placeable(lot,&child,i)) return false;
+    if(index>=0) for(int i=index+1;i<lot->count;i++) if(qlcg_lot_branch_contains(lot,index,i)) {
+        QlcgSettlementPart child;
+        if(!qlcg_lot_branch_part(lot,index,&part,i,&child) || !qlcg_lot_placeable(lot,&child,index)) return false;
     }
+    if(index>=0 && part.parent>=index) return reparent_branch(lot,index,part);
     if(index<0) {
         if(lot->count==UINT16_MAX) return false;
         QlcgSettlementPart *parts=realloc(lot->parts,(lot->count+1)*sizeof(*parts));
         if(!parts) return false;
         lot->parts=parts;index=lot->count++;
     }
+    for(int i=lot->count-1;i>index;i--) if(qlcg_lot_branch_contains(lot,index,i))
+        qlcg_lot_branch_part(lot,index,&part,i,lot->parts+i);
     lot->parts[index]=part;
-    for(int i=index+1;i<lot->count;i++) if(lot->parts[i].parent==index) qlcg_lot_socket(&part,lot->parts+i);
     return true;
+}
+bool qlcg_lot_copy_children(const QlcgLot *source,int root,QlcgLot *target,int new_root) {
+    if(!source || !target || source==target || root<0 || root>=source->count ||
+       new_root<0 || new_root>=target->count) return false;
+    const int previous_count=target->count;
+    int *indices=malloc((size_t)source->count*sizeof(*indices));
+    if(!indices) return false;
+    indices[root]=new_root;
+    bool ok=true;
+    const QlcgSettlementPart new_parent=target->parts[new_root];
+    for(int i=root+1;ok && i<source->count;i++) if(qlcg_lot_branch_contains(source,root,i)) {
+        QlcgSettlementPart child;
+        ok=qlcg_lot_branch_part(source,root,&new_parent,i,&child);
+        if(!ok) break;
+        child.parent=indices[child.parent];
+        indices[i]=target->count;
+        ok=qlcg_lot_put(target,child,-1);
+    }
+    free(indices);
+    if(!ok) target->count=previous_count;
+    return ok;
 }
 void qlcg_lot_remove(QlcgLot *lot,int index) {
     if(!lot || lot->flag_phase || lot->type==LOT_FLAG || index<0 || index>=lot->count) return;
@@ -769,25 +1332,22 @@ bool qlcg_lot_on_altar(const MacroWorld *w,const TerritoryFaction *f,float x,flo
 static bool vacant_land(const MacroWorld *w,int cx,int cz) {
     const QlcgLot *lot=qlcg_lot_local(w,cx,cz);
     if (lot && lot->type!=LOT_LAND &&
-        (lot->type!=LOT_CUSTOM || lot->count || lot->extra_x || lot->extra_z)) return false;
+        (lot->type!=LOT_CUSTOM || lot->parcel_count || lot->count || lot->extra_x || lot->extra_z)) return false;
     return !qlcg_caravan_site(w,cx,cz) && !qlcg_civ_farm_chunk_type(w,cx,cz);
 }
-bool qlcg_lot_altar_site(const MacroWorld *w,const TerritoryFaction *f,int *cx,int *cz) {
-    for (const QlcgLotEntry *e=w->lots;e;e=e->next) if (e->faction==f->id) {
-        for (int i=0;i<e->lot.count;i++) if (e->lot.parts[i].work_left &&
-            ((e->lot.type==LOT_PRESET && qlcg_lot_style_is_altar(e->lot.pack)) ||
-             altar_room(qlcg_lot_model(e->lot.parts[i].model)))) return false;
-    }
+static bool nearest_vacant(const MacroWorld *w,const TerritoryFaction *f,int *cx,int *cz) {
     size_t count;
     const QlcgChunkClaim *claims=qlcg_claims_list(w,&count);
     float best=INFINITY;
-    for (size_t i=0;i<count;i++) {
-        const QlcgChunkClaim *p=claims+i;
-        if (p->faction!=f->id || p->type!=QLCG_TERRITORY_CHUNK) continue;
+    const QlcgChunkClaim *chosen=NULL;
+    for (const QlcgChunkClaim *p=qlcg_claims_first(w,f->id);p;p=p->next?claims+p->next-1:NULL) {
+        if (p->type!=QLCG_TERRITORY_CHUNK) continue;
         float dx=(float)(p->cx-f->cx),dz=(float)(p->cz-f->cz);
         if (!qlcg_world_flat(w) && w->circumference>0) dx=remainderf(dx,w->circumference/CHUNK_SIZE);
         float d=dx*dx+dz*dz;
-        if (d<best && vacant_land(w,p->cx,p->cz)) {best=d;*cx=p->cx;*cz=p->cz;}
+        if ((d<best || (d==best && chosen && p<chosen)) && vacant_land(w,p->cx,p->cz)) {
+            best=d;chosen=p;*cx=p->cx;*cz=p->cz;
+        }
     }
     if (!w->chunk_claims && w->claim_type && w->claim_faction) {
         for (int i=0;i<w->cell_count;i++) {
@@ -799,12 +1359,19 @@ bool qlcg_lot_altar_site(const MacroWorld *w,const TerritoryFaction *f,int *cx,i
     }
     return isfinite(best);
 }
-bool qlcg_lot_build_altar(MacroWorld *w,const TerritoryFaction *f,int cx,int cz,uint32_t seed) {
-    static const char *const styles[]={"temple_0001","temple_0002","temple_0003"};
+bool qlcg_lot_altar_site(const MacroWorld *w,const TerritoryFaction *f,int *cx,int *cz) {
+    for (const QlcgLotEntry *e=w->lots;e;e=e->next) if (e->faction==f->id) {
+        for (int i=0;i<e->lot.count;i++) if (e->lot.parts[i].work_left &&
+            ((e->lot.type==LOT_PRESET && qlcg_lot_style_is_altar(e->lot.pack)) ||
+             altar_room(qlcg_lot_model(e->lot.parts[i].model)))) return false;
+    }
+    return nearest_vacant(w,f,cx,cz);
+}
+static bool build_on_vacant(MacroWorld *w,const TerritoryFaction *f,int cx,int cz,int pack,uint32_t seed) {
     QlcgCivTerritory t;
     if (!w->opt.artificial_enabled || !qlcg_civ_territory_at(w,cx,cz,&t) || t.owner!=w ||
         t.faction!=f || t.type!=QLCG_TERRITORY_CHUNK || !vacant_land(w,cx,cz)) return false;
-    int pack=qlcg_lot_style_find(styles[seed%3]);
+    if(pack<0 || !qlcg_lot_style_available(pack,f->level)) return false;
     QlcgLotEntry *entry=calloc(1,sizeof(*entry));
     if (!entry) return false;
     bool built=false;
@@ -819,13 +1386,43 @@ bool qlcg_lot_build_altar(MacroWorld *w,const TerritoryFaction *f,int cx,int cz,
     if (entry) {free(entry->lot.parts);free(entry);}
     return built;
 }
+bool qlcg_lot_build_altar(MacroWorld *w,const TerritoryFaction *f,int cx,int cz,uint32_t seed) {
+    char style[20];
+    snprintf(style,sizeof(style),"temple_%d00%u",f->era>=QLCG_CIV_PREMODERN,1u+seed%4u);
+    return build_on_vacant(w,f,cx,cz,qlcg_lot_style_find(style),seed);
+}
+bool qlcg_lot_build_manor(MacroWorld *w,const TerritoryFaction *f,uint32_t seed) {
+    if(!w || !f || f->is_player || !f->active || f->level<4 || !w->opt.artificial_enabled) return false;
+    int tier=f->level>=5?5:4;
+    for(const QlcgLotEntry *e=w->lots;e;e=e->next) if(e->faction==f->id && e->lot.type==LOT_PRESET) {
+        const char *id=qlcg_lot_style_id(e->lot.pack);
+        if(id && !strncmp(id,"house_",6) && qlcg_lot_style_level(e->lot.pack)==tier) return false;
+    }
+    int cx,cz;
+    if(!nearest_vacant(w,f,&cx,&cz)) return false;
+    char id[24];snprintf(id,sizeof(id),"house_%d00%d",tier,1+(int)(seed%7));
+    return build_on_vacant(w,f,cx,cz,qlcg_lot_style_find(id),seed);
+}
 int qlcg_lot_homes(const MacroWorld *w,const TerritoryFaction *f,QlcgSettlementPart *out,int cap) {
     int n=0;
-    for(const QlcgLotEntry *e=w->lots;e && n<cap;e=e->next) if(e->faction==f->id && e->lot.type!=LOT_FLAG)
+    for(const QlcgLotEntry *e=w->lots;e && n<cap;e=e->next) if(e->faction==f->id && e->lot.type!=LOT_FLAG) {
+        if (e->lot.type==LOT_CUSTOM) {
+            int door=qlcg_lot_primary_entrance(&e->lot);
+            if (!qlcg_lot_entrance_ready(&e->lot,door)) continue;
+            int room=e->lot.parts[door].parent;
+            if (room>=0) {
+                const QlcgSettlementPart *part=e->lot.parts+room;
+                const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+                if (model && model->kind==QLCG_BUILDING_ROOM)
+                    out[n++]=relative_part(w,f,e,room);
+            }
+            continue;
+        }
         for(int i=0;i<e->lot.count && n<cap;i++) {
             const QlcgBuildingModel *model=qlcg_lot_model(e->lot.parts[i].model);
             if(!e->lot.parts[i].work_left && model->kind==QLCG_BUILDING_ROOM && !altar_room(model)) out[n++]=relative_part(w,f,e,i);
         }
+    }
     return n;
 }
 bool qlcg_lot_facility(const MacroWorld *w,const TerritoryFaction *f,bool tea,QlcgSettlementPart *out) {
@@ -836,14 +1433,16 @@ bool qlcg_lot_facility(const MacroWorld *w,const TerritoryFaction *f,bool tea,Ql
         for(int i=0;i<e->lot.count;i++) {
             const QlcgSettlementPart *obj=e->lot.parts+i;
             if (obj->work_left || obj->planned) continue;
+            if (!tea && !qlcg_building_item_allows_hearth(obj->model)) continue;
             bool furniture=tea && qlcg_lot_is_seat(obj->model);
             if(has_furniture && !furniture) continue;
             const QlcgBuildingModel *m=qlcg_lot_model(obj->model);
             const QlcgBuildingSocket *mount=NULL;
-            if(!furniture) {
+            if(!furniture || obj->model>=QLCG_BUILDING_ITEM_BASE) {
                 for(int j=0;j<m->socket_count;j++) {
                     const char *name=m->sockets[j].name;
-                    if(tea?qlcg_settlement_seat_socket(name)==QLCG_SEAT_CHAIR:qlcg_settlement_fire_socket(name)) {
+                    QlcgSeatKind seat=qlcg_settlement_seat_socket(name);
+                    if(tea?seat==QLCG_SEAT_CHAIR || (furniture && seat==QLCG_SEAT_GROUND):qlcg_settlement_fire_socket(name)) {
                         mount=m->sockets+j;break;
                     }
                 }
@@ -861,14 +1460,15 @@ bool qlcg_lot_facility(const MacroWorld *w,const TerritoryFaction *f,bool tea,Ql
     return isfinite(best);
 }
 bool qlcg_lot_farm(const QlcgLot *lot,const QlcgCivTerritory *t,QlcgFarmPlot *out) {
-    if(!lot || lot->type<9010 || lot->type>9019) return false;
+    int farm_type=qlcg_lot_farm_type(lot);
+    if(!farm_type) return false;
     const QlcgCropType *crop=qlcg_crop_type_find(lot->crop);
     const QlcgFarmlandType *type=crop?qlcg_farmland_type_find(crop->farmland_id):NULL;
-    if(!type || type->chunk_type!=lot->type) {
+    if(!type || type->chunk_type!=farm_type) {
         type=NULL;
         for(int i=0;i<qlcg_farmland_type_count();i++) {
             const QlcgFarmlandType *item=qlcg_farmland_type_at(i);
-            if(item->chunk_type==lot->type&&(!type||item->priority>type->priority)) type=item;
+            if(item->chunk_type==farm_type&&(!type||item->priority>type->priority)) type=item;
         }
     }
     const char *plant=crop?crop->plant_id:qlcg_plant_species_id(qlcg_plant_species_index(lot->crop));
@@ -876,10 +1476,12 @@ bool qlcg_lot_farm(const QlcgLot *lot,const QlcgCivTerritory *t,QlcgFarmPlot *ou
     *out=(QlcgFarmPlot){.id=t->faction?t->faction->id:-1,.cx=t->cx,.cz=t->cz,.width=QLCG_FARMLAND_SIDE,.depth=QLCG_FARMLAND_SIDE,
         .yaw=lot->turn*1.57079632679f,.stage=PD_STATE_SUBADULT,.season=PD_SEASON_SUMMER,
         .crop_id=lot->crop,.farm_type_id=type->id,.plant_id=plant};
+    const QlcgParcel *parcel=qlcg_parcel_main(lot);
+    if(parcel) {out->x=(float)(parcel->x+16);out->z=(float)(parcel->z+16);}
     if (lot->farm_frozen) {
         out->width=type->width;out->depth=type->depth;out->yaw=lot->farm_yaw;
         out->stage=lot->farm_stage;out->season=lot->farm_season;
-    } else if (crop && type->chunk_type==9013 && !strcmp(type->id,crop->farmland_id)) {
+    } else if (crop && type->chunk_type==QLCG_CHUNK_GARDEN && !strcmp(type->id,crop->farmland_id)) {
         /* 园圃随当地季节开花结实 */
         out->stage=PD_STATE_NORMAL;
         out->seasonal_garden=true;
@@ -907,11 +1509,34 @@ bool qlcg_lot_reap(MacroWorld *owner,const QlcgCivTerritory *t,const QlcgLot *lo
     qlcg_civ_economy_invalidate_farms(owner,false);
     return true;
 }
+MacroWorld *qlcg_lot_material_world(MacroWorld *w) {
+    if(!w || !qlcg_world_flat(w)) return w;
+    MacroWorld *home=qlcg_infinite_find(w,0,0);
+    return home?home:w;
+}
+
+bool qlcg_lot_save_material(MacroWorld *w,QlcgSavedMaterial material) {
+    w=qlcg_lot_material_world(w);
+    if(!w || !qlcg_saved_material_valid(material) || w->saved_material_count>=QLCG_SAVED_MATERIAL_LIMIT) return false;
+    if(w->saved_material_count==w->saved_material_capacity) {
+        unsigned capacity=w->saved_material_capacity?w->saved_material_capacity*2:8;
+        if(capacity>QLCG_SAVED_MATERIAL_LIMIT) capacity=QLCG_SAVED_MATERIAL_LIMIT;
+        QlcgSavedMaterial *next=realloc(w->saved_materials,capacity*sizeof(*next));
+        if(!next) return false;
+        w->saved_materials=next;w->saved_material_capacity=capacity;
+    }
+    w->saved_materials[w->saved_material_count++]=material;
+    return true;
+}
+
 void qlcg_lot_free(MacroWorld *w) {
     w->territory_revision++;
     w->next_lot_expiry=0;
+    free(w->zones);w->zones=NULL;w->zone_capacity=w->zone_count=0;
     free(w->lot_index);
     w->lot_index=NULL;w->lot_capacity=w->lot_count=w->spanning_lots=0;
+    free(w->saved_materials);
+    w->saved_materials=NULL;w->saved_material_count=w->saved_material_capacity=0;
     w->seeding_lots=false;
     while(w->lots) {
         QlcgLotEntry *e=w->lots;w->lots=e->next;free(e->lot.parts);free(e);
@@ -940,6 +1565,114 @@ static bool migrate_merchant_preset(QlcgLot *lot) {
     lot->count=replacement.count;
     return valid(lot);
 }
+
+static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part,unsigned version) {
+    const QlcgBuildingItem *item=io->reading?NULL:qlcg_building_item_from_handle(part->model);
+    unsigned model=(unsigned)qlcg_io_uint(io,item?UINT16_MAX:(unsigned)part->model,2);
+    if(!io->ok) return false;
+    if(model!=UINT16_MAX) {
+        if(model>=QLCG_BUILDING_ITEM_BASE) return false;
+        part->model=(int)model;
+        return true;
+    }
+    if(version<3) return false;
+
+    char id[QLCG_BUILDING_ITEM_ID_BYTES]={0};
+    size_t size=item?strlen(item->model.id):0;
+    if(!io->reading && (!size || size>=sizeof(id))) return false;
+    if(item) memcpy(id,item->model.id,size);
+    size=(size_t)qlcg_io_uint(io,size,1);
+    if(!io->ok || !size || size>=sizeof(id)) return false;
+    qlcg_io_bytes(io,id,size);
+    if(!io->ok || memchr(id,0,size)) return false;
+    if(io->reading) part->model=qlcg_building_item_handle(id);
+    if(version>=6) {
+        unsigned w=0,h=0,d=0;
+        unsigned fitted=(unsigned)qlcg_io_uint(io,!io->reading &&
+            qlcg_building_item_fit_info(part->model,NULL,&w,&h,&d),1);
+        if(!io->ok || fitted>1) return false;
+        if(fitted) {
+            w=(unsigned)qlcg_io_uint(io,w,2);
+            h=(unsigned)qlcg_io_uint(io,h,2);
+            d=(unsigned)qlcg_io_uint(io,d,2);
+            if(!io->ok) return false;
+            if(io->reading) part->model=qlcg_building_item_fitted(part->model,w,h,d);
+            return part->model>=QLCG_BUILDING_ITEM_BASE;
+        }
+    }
+    unsigned width,depth;
+    if(qlcg_building_item_frame_size(part->model,&width,&depth)) {
+        if(version<5) return false;
+        /* 屋架宽深按厘米独立保存。 */
+        width=(unsigned)qlcg_io_uint(io,width,2);
+        depth=(unsigned)qlcg_io_uint(io,depth,2);
+        if(!io->ok) return false;
+        if(io->reading) part->model=qlcg_building_item_frame_handle(width,depth);
+    }
+    return part->model>=QLCG_BUILDING_ITEM_BASE;
+}
+
+static bool saved_material_codec(QlCodec *io,QlcgSavedMaterial *material,unsigned version) {
+    material->material=(uint8_t)qlcg_io_uint(io,material->material,1);
+    material->controls=(uint32_t)qlcg_io_uint(io,material->controls,4);
+    if(version>=9) material->texture_depth=(uint8_t)qlcg_io_uint(io,material->texture_depth,1);
+    else if(material->texture_depth) return false;
+    return io->ok && qlcg_saved_material_valid(*material) && (version>=8 || !(material->controls&QLCG_MATERIAL_TEXTURE_SET));
+}
+
+static bool appearance_codec(QlCodec *io,QlcgBuildingAppearance *appearance,unsigned version) {
+    uint32_t mask=(uint32_t)qlcg_io_uint(io,appearance->mask,4);
+    if (!io->ok || !mask || (mask >> QLCG_BMAT_COUNT)) return false;
+    for (int i=0;i<QLCG_BMAT_COUNT;i++) if (mask & (1u<<i)) {
+        QlcgSurfaceFinish value=qlcg_io_uint(io,(uint32_t)appearance->slots[i],4);
+        uint8_t depth=appearance->texture_depths[i];
+        if(value&QLCG_FINISH_CUSTOM) {
+            if(version<7) return false;
+            uint64_t controls=qlcg_io_uint(io,appearance->slots[i]>>32,4);
+            if(version<8 && (controls&QLCG_MATERIAL_TEXTURE_SET)) return false;
+            value|=controls<<32;
+            if(version>=9) depth=(uint8_t)qlcg_io_uint(io,depth,1);
+            else if(depth) return false;
+        }
+        if (!io->ok || !value || !qlcg_surface_assign_with_depth(appearance,i,value,depth)) return false;
+    }
+    return true;
+}
+
+static bool planting_key_codec(QlCodec *io,char text[QLCG_LOT_PLANT_ID_BYTES],const char *source) {
+    size_t source_length=source?strlen(source):0;
+    if(!io->reading && (!source_length || source_length>=QLCG_LOT_PLANT_ID_BYTES)) return false;
+    size_t length=(size_t)qlcg_io_uint(io,source_length,1);
+    if(!io->ok || !length || length>=QLCG_LOT_PLANT_ID_BYTES) return false;
+    if(!io->reading) memcpy(text,source,length);
+    qlcg_io_bytes(io,text,length);
+    text[length]=0;
+    return io->ok && !memchr(text,0,length);
+}
+
+static bool plantings_codec(QlCodec *io,QlcgSettlementPart *part) {
+    const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+    unsigned count=(unsigned)qlcg_io_uint(io,part->planting_count,1);
+    if(!io->ok || !model || !count || count>QLCG_PART_PLANTINGS) return false;
+    if(!io->reading && !valid_plantings(part)) return false;
+    if(io->reading && !qlcg_plant_species_count() && !qlcg_plant_material_init()) return false;
+    for(unsigned i=0;i<count;i++) {
+        QlcgPartPlanting p=part->planting[i];
+        char name[QLCG_LOT_PLANT_ID_BYTES],species[QLCG_LOT_PLANT_ID_BYTES];
+        if(!planting_key_codec(io,name,io->reading?NULL:model->sockets[p.socket].name) ||
+           !planting_key_codec(io,species,io->reading?NULL:qlcg_plant_species_id((int)p.species-1))) return false;
+        if(!io->reading) continue;
+        int slot=-1;
+        for(int j=0;j<model->socket_count;j++) if(!strcmp(model->sockets[j].name,name)) {
+            if(slot>=0) return false;
+            slot=j;
+        }
+        int index=qlcg_plant_species_index(species);
+        if(index<0 || !qlcg_lot_planting_set(part,slot,index) || part->planting_count!=i+1) return false;
+    }
+    return true;
+}
+
 static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
     QlcgLot *l=&e->lot;
     e->cx=qlcg_io_i32(io,e->cx);e->cz=qlcg_io_i32(io,e->cz);
@@ -947,6 +1680,17 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
     e->expires=qlcg_io_f64(io,e->expires);
     if (!isfinite(e->expires) || e->expires<0 || e->faction < -1 ||
         ((e->faction==-1)!=(e->expires>0))) return false;
+    if(version>=11) {
+        l->parcel_count=(unsigned)qlcg_io_uint(io,l->parcel_count,1);
+        if(l->parcel_count>QLCG_PARCELS_PER_CELL) return false;
+        for(unsigned i=0;i<l->parcel_count;i++) {
+            QlcgParcel *p=l->parcels+i;
+            p->x=(int)qlcg_io_uint(io,p->x+QLCG_PARCEL_MAX+16,2)-QLCG_PARCEL_MAX-16;
+            p->z=(int)qlcg_io_uint(io,p->z+QLCG_PARCEL_MAX+16,2)-QLCG_PARCEL_MAX-16;
+            p->width=(int)qlcg_io_uint(io,p->width,2);p->depth=(int)qlcg_io_uint(io,p->depth,2);
+            p->type=(int)qlcg_io_uint(io,p->type,2);
+        }
+    }
     /* 最高位标记含网格槽与地基标志的记录 */
     unsigned rectangle=(l->extra_x || l->extra_z)?0x4000u:0;
     unsigned code=(unsigned)qlcg_io_uint(io,(unsigned)l->type|0x8000u|rectangle,2);
@@ -977,7 +1721,7 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
     l->farm_sown=(camp&4)!=0;
     if (l->farm_sown) {
         l->farm_sown_day=qlcg_io_i32(io,l->farm_sown_day);
-        if (l->type<9010 || l->type>9019 || l->farm_sown_day==INT_MIN) return false;
+        if (!qlcg_lot_farm_type(l) || l->farm_sown_day==INT_MIN) return false;
     }
     l->has_chair=(camp&1)!=0;l->natural_camp=(camp&2)!=0;
     if (l->natural_camp) l->camp_yaw=qlcg_io_f32(io,l->camp_yaw);
@@ -990,7 +1734,7 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
         l->farm_yaw=qlcg_io_f32(io,l->farm_yaw);
         l->farm_stage=(uint8_t)qlcg_io_uint(io,l->farm_stage,1);
         l->farm_season=(uint8_t)qlcg_io_uint(io,l->farm_season,1);
-        if (l->type<9010 || l->type>9019 || l->farm_season>3 || l->farm_stage>15) return false;
+        if (!qlcg_lot_farm_type(l) || l->farm_season>3 || l->farm_stage>15) return false;
     }
     l->count=(int)qlcg_io_uint(io,l->count,2);
     if(io->reading && l->count) {
@@ -1001,7 +1745,8 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
     for(int i=0;io->ok && i<l->count;i++) {
         QlcgSettlementPart p=l->parts[i];
         if (!io->reading && p.planned) return false;
-        p.model=(int)qlcg_io_uint(io,p.model,2);p.parent=(int)qlcg_io_uint(io,p.parent+1,2)-1;
+        if(!part_model_codec(io,&p,version)) return false;
+        p.parent=(int)qlcg_io_uint(io,p.parent+1,2)-1;
         if(legacy) p.model=qlcg_lot_legacy_model(p.model);
         p.x=fixed(io,p.x,100);p.y=fixed(io,p.y,100);p.z=fixed(io,p.z,100);
         p.yaw=fixed(io,remainderf(p.yaw,6.28318530718f),5729.577951f);
@@ -1009,8 +1754,11 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
         if(has_slot) {
             unsigned slot=(unsigned)qlcg_io_uint(io,p.slot<0?255u:(unsigned)p.slot,1);
             p.slot=slot==255?-1:(int)slot;
-            unsigned flags=(unsigned)qlcg_io_uint(io,p.flags|(p.work_total?8u:0u),1);
-            p.flags=flags&~8u;
+            unsigned flags=(unsigned)qlcg_io_uint(io,p.flags|(p.work_total?8u:0u)|(p.appearance.mask?16u:0u)|
+                (p.planting_count?32u:0u)|(p.primary_entrance?128u:0u),1);
+            if (flags & ~(version>=10?255u:version>=4?(63u|QLCG_PART_SURFACE):15u)) return false;
+            p.flags=flags&(7u|QLCG_PART_SURFACE);
+            p.primary_entrance=(flags&128u)!=0;
             if (p.flags&QLCG_PART_ANCHOR) {
                 p.base_y=qlcg_io_f32(io,p.base_y);p.slope_x=qlcg_io_f32(io,p.slope_x);p.slope_z=qlcg_io_f32(io,p.slope_z);
             }
@@ -1019,16 +1767,62 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
                 p.work_left=(uint16_t)qlcg_io_uint(io,p.work_left,2);
                 if (!p.work_total || p.work_left>p.work_total) return false;
             }
+            if ((flags&16u) && !appearance_codec(io,&p.appearance,version)) return false;
+            if ((flags&32u) && (l->type!=LOT_CUSTOM || !plantings_codec(io,&p))) return false;
         } else p.slot=-1;
         if(io->reading) l->parts[i]=p;
     }
     return io->ok && valid(l) && (!merchant_preset || migrate_merchant_preset(l));
 }
+static unsigned custom_lot_version(uint32_t controls,uint8_t depth) {
+    if(depth) return 9;
+    return controls&QLCG_MATERIAL_TEXTURE_SET?8:7;
+}
+
 bool qlcg_lot_write(FILE *file,const MacroWorld *w) {
-    const unsigned version=2;
+    unsigned version=w->zone_count?11:3;
+    for(const QlcgLotEntry *e=w->lots;e && version<11;e=e->next) if(e->lot.parcel_count) version=11;
+    for(unsigned i=0;i<w->saved_material_count && version<9;i++) {
+        const QlcgSavedMaterial *material=w->saved_materials+i;
+        unsigned required=custom_lot_version(material->controls,material->texture_depth);
+        if(required>version) version=required;
+    }
+    for(const QlcgLotEntry *e=w->lots;e && version<10;e=e->next) {
+        for(int i=0;i<e->lot.count && version<10;i++) {
+            const QlcgSettlementPart *part=e->lot.parts+i;
+            if(part->primary_entrance) {version=10;break;}
+            if(part->appearance.mask) for(int j=0;j<QLCG_BMAT_COUNT;j++) {
+                QlcgSurfaceFinish finish=part->appearance.slots[j];
+                if(!(finish&QLCG_FINISH_CUSTOM)) continue;
+                unsigned required=custom_lot_version((uint32_t)(finish>>32),part->appearance.texture_depths[j]);
+                if(required>version) version=required;
+                if(version==9) break;
+            }
+            if(version<6 && qlcg_building_item_fit_info(part->model,NULL,NULL,NULL,NULL)) version=6;
+            else if(version<5 && qlcg_building_item_frame_size(part->model,NULL,NULL)) version=5;
+            else if(version<4 && (part->appearance.mask || part->planting_count ||
+                                  (part->flags&QLCG_PART_SURFACE))) version=4;
+        }
+    }
     long start=qlcg_section_begin_ver(file,"LOT1",version);
     if(start<0) return false;
     QlCodec io=qlcg_codec(file,false,QLCG_FILE_LIMIT);
+    if(version>=7) {
+        qlcg_io_uint(&io,w->saved_material_count,2);
+        for(unsigned i=0;i<w->saved_material_count;i++) {
+            QlcgSavedMaterial material=w->saved_materials[i];
+            if(!saved_material_codec(&io,&material,version)) return false;
+        }
+    }
+    if(version>=11) {
+        qlcg_io_uint(&io,w->zone_count,4);
+        for(int i=0;i<w->zone_count;i++) {
+            QlcgZone z=w->zones[i];
+            qlcg_io_i32(&io,z.cx);qlcg_io_i32(&io,z.cz);
+            qlcg_io_uint(&io,z.faction,2);qlcg_io_uint(&io,z.purpose,1);
+        }
+        if(!io.ok) return false;
+    }
     for(const QlcgLotEntry *e=w->lots;e;e=e->next) {
         QlcgLotEntry copy=*e;
         if(!lot_codec(&io,&copy,version)) return false;
@@ -1038,8 +1832,34 @@ bool qlcg_lot_write(FILE *file,const MacroWorld *w) {
 bool qlcg_lot_read(FILE *file,long limit,MacroWorld *w) {
     long end;
     uint32_t version;
-    if(!qlcg_section_open_ver(file,"LOT1",limit,2,&version,&end)) return false;
-    QlCodec io=qlcg_codec(file,true,end-ftell(file));
+    if(!qlcg_section_open_ver(file,"LOT1",limit,QLCG_LOT_SECTION_VERSION,&version,&end)) return false;
+    return qlcg_lot_read_payload(file,end,version,w);
+}
+
+bool qlcg_lot_read_payload(FILE *file,long end,uint32_t version,MacroWorld *w) {
+    long start=ftell(file);
+    if (start<0 || end<start || end>QLCG_FILE_LIMIT || version<1 || version>QLCG_LOT_SECTION_VERSION) return false;
+    QlCodec io=qlcg_codec(file,true,end-start);
+    unsigned materials=version>=7?(unsigned)qlcg_io_uint(&io,0,2):0;
+    if(!io.ok || materials>(io.limit-io.bytes)/(version>=9?6:5)) return false;
+    QlcgSavedMaterial *palette=w && materials?malloc(materials*sizeof(*palette)):NULL;
+    if(w && materials && !palette) return false;
+    for(unsigned i=0;i<materials;i++) {
+        QlcgSavedMaterial material={0};
+        if(!saved_material_codec(&io,&material,version)) {free(palette);return false;}
+        if(palette) palette[i]=material;
+    }
+    unsigned zones=version>=11?(unsigned)qlcg_io_uint(&io,0,4):0;
+    if(!io.ok || zones>QLCG_MAX_CHUNK_CLAIMS || zones>(io.limit-io.bytes)/11) {free(palette);return false;}
+    QlcgZone *zone_data=zones?malloc(zones*sizeof(*zone_data)):NULL;
+    if(zones && !zone_data) {free(palette);return false;}
+    for(unsigned i=0;i<zones;i++) {
+        QlcgZone *z=zone_data+i;
+        z->cx=qlcg_io_i32(&io,0);z->cz=qlcg_io_i32(&io,0);
+        z->faction=(int)qlcg_io_uint(&io,0,2);z->purpose=(int)qlcg_io_uint(&io,0,1);
+        if(!io.ok || z->faction>=MAX_FACTIONS || !z->purpose || z->purpose>=LAND_PURPOSE_COUNT ||
+           (i && (z[-1].cz>z->cz || (z[-1].cz==z->cz && z[-1].cx>=z->cx)))) {free(zone_data);free(palette);return false;}
+    }
     QlcgLotEntry *head=NULL,**tail=&head,*prev=NULL;
     bool ok=true;int count=0;
     while(io.bytes<io.limit && ok) {
@@ -1056,6 +1876,9 @@ bool qlcg_lot_read(FILE *file,long limit,MacroWorld *w) {
         prev=e;
     }
     if(ok && io.ok && w) {qlcg_lot_free(w);w->lots=head;head=NULL;w->next_lot_expiry=0;
+        w->zones=zone_data;zone_data=NULL;w->zone_count=w->zone_capacity=(int)zones;
+        w->saved_materials=palette;palette=NULL;
+        w->saved_material_count=w->saved_material_capacity=materials;
         w->lot_count=(size_t)count;
         lot_reserve(w,w->lot_count);
         for (QlcgLotEntry *e=w->lots;e;e=e->next) {
@@ -1063,6 +1886,7 @@ bool qlcg_lot_read(FILE *file,long limit,MacroWorld *w) {
             if (e->expires>0 && (!w->next_lot_expiry || e->expires<w->next_lot_expiry)) w->next_lot_expiry=e->expires;
         }
     }
+    free(zone_data);free(palette);
     while(head) {QlcgLotEntry *next=head->next;free(head->lot.parts);free(head);head=next;}
     return ok && io.ok;
 }
@@ -1083,7 +1907,7 @@ typedef struct {
 
 static LotSplit *part_owner(const MacroWorld *w,const QlcgChunkClaim *claims,int i,
                             const QlcgSettlementPart *p,LotSplit *plan) {
-    if (p->parent<0) return plan+i;
+    if (p->parent<0 || qlcg_lot_mounted_item(p)) return plan+i;
     int dx=(int)floorf((p->x+16)/32),dz=(int)floorf((p->z+16)/32);
     if (!dx && !dz) return plan+i;
     const QlcgChunkClaim *to=qlcg_claims_at(w,claims[i].cx+dx,claims[i].cz+dz);
@@ -1232,7 +2056,11 @@ bool qlcg_lot_abandon(MacroWorld *w,TerritoryFaction *f,double day,double unix_m
     }
     double expires=day+QLCG_TERRAIN_KEEP_DAYS;
     if (!w->next_lot_expiry || expires<w->next_lot_expiry) w->next_lot_expiry=expires;
+    int kept=0;
+    for(int i=0;i<w->zone_count;i++) if(w->zones[i].faction!=f->id) w->zones[kept++]=w->zones[i];
+    w->zone_count=kept;
     qlcg_claims_remove_faction(w,f->id,qlcg_terrain_edit_day(unix_ms));
+    qlcg_water_remove_faction(w,f->id);
     int first=w->chunk_claims?f->flag_cell:0, end=w->chunk_claims?first+1:w->cell_count;
     if (w->claim_faction && first>=0 && end<=w->cell_count) for (int i=first;i<end;i++) if (w->claim_faction[i]==f->id) {
         w->claim_faction[i]=-1;w->claim_type[i]=0;

@@ -3,8 +3,9 @@
 #include "world_claims.h"
 #include "surface_internal.h"
 #include "world_lot.h"
+#include "world_road.h"
 #include "world_settlement.h"
-#include "model/editor_buildings.h"
+#include "model/buildings/editor_buildings.h"
 #include "systems/dolls/doll_sim.h"
 #include "systems/calendar/calendar.h"
 #include "core/math_util.h"
@@ -87,14 +88,21 @@ static bool village_site(const MacroWorld *w,const TerritoryFaction *f,Site site
         if (usable(w,f,ring_site(site,r,i,0)) && ++available>=blocks+2) return true;
     return false;
 }
+enum { HOUSE_TIERS=6, TOWN_HOUSE_STYLES=7 };
 typedef struct {
-    int houses[4][5],tents[2],temples[2][3];
+    int houses[HOUSE_TIERS][TOWN_HOUSE_STYLES],house_counts[HOUSE_TIERS],tents[2],temples[2][3];
 } TownStyles;
 static void load_styles(TownStyles *styles) {
     char id[20];
-    for (int tier=0;tier<4;tier++) for (int i=0;i<(tier?5:3);i++) {
-        snprintf(id,sizeof(id),"house_%d00%d",tier,i+1);
-        styles->houses[tier][i]=qlcg_lot_style_find(id);
+    for (int tier=0;tier<HOUSE_TIERS;tier++) {
+        int count=0;
+        for (int suffix=1;suffix<=TOWN_HOUSE_STYLES;suffix++) {
+            if (!tier && (suffix==4 || suffix==5)) continue;
+            snprintf(id,sizeof(id),"house_%d00%d",tier,suffix);
+            int style=qlcg_lot_style_find(id);
+            if (style>=0) styles->houses[tier][count++]=style;
+        }
+        styles->house_counts[tier]=count;
     }
     for (int tier=0;tier<2;tier++) {
         snprintf(id,sizeof(id),"tent_%d003",tier);
@@ -105,9 +113,13 @@ static void load_styles(TownStyles *styles) {
         }
     }
 }
-static int building_style(const TownStyles *styles,int era,int kind,uint32_t seed) {
+static int building_style(const TownStyles *styles,int era,int level,int kind,uint32_t seed) {
     int tier=era<=1?0:era<=3?1:era==4?2:3;
-    if (kind==0) return styles->houses[tier][seed%(tier?5:3)];
+    if (kind==0) {
+        if (level>=4) tier=level>=5?5:4;
+        int count=styles->house_counts[tier];
+        return count?styles->houses[tier][seed%(unsigned)count]:-1;
+    }
     if (kind==1) return styles->tents[tier>0];
     return styles->temples[tier>=2][seed%3];
 }
@@ -115,7 +127,7 @@ static bool add_building(MacroWorld *w,const TerritoryFaction *f,Site p,int kind
     QlcgLotEntry *entry=calloc(1,sizeof(*entry));
     if (!entry) return false;
     entry->faction=f->id;
-    int style=building_style(styles,f->era,kind,seed);
+    int style=building_style(styles,f->era,f->level,kind,seed);
     bool ok=style>=0 && qlcg_lot_preset(&entry->lot,style,seed,(int)(seed>>30));
     int rooms=0;
     for (int j=0;ok && kind==0 && j<entry->lot.count;j++) {
@@ -233,6 +245,14 @@ static bool make_town(MacroWorld *w,TerritoryFaction *f,double median,int day,in
     qlcg_civ_economy_found(w,f,day,people*3*365,72+town.built*8);
     CivHousehold *house=qlcg_civ_household_mut(w,f);
     if (!house) return false;
+    if(f->era>=QLCG_CIV_MODERN) {
+        unsigned units=(unsigned)(town.built+2);
+        if(!qlcg_civ_warehouse_add_id(w,f,"core:steel",units*2,0,false) ||
+           !qlcg_civ_warehouse_add_id(w,f,"core:oil",units,0,false) ||
+           !qlcg_civ_warehouse_add_id(w,f,"core:stone",units*2,0,false) ||
+           !qlcg_civ_warehouse_add_id(w,f,"core:coal",units,0,false)) return false;
+    }
+    house->energy+=town.built*2;
     house->start_pending=true;
     int fields=crop && crop->annual_food>0?(int)ceil(people*3.*365/(crop->annual_food*.85)):0;
     const QlcgFarmlandType *type=crop?qlcg_farmland_type_find(crop->farmland_id):NULL;
@@ -251,6 +271,8 @@ static bool make_town(MacroWorld *w,TerritoryFaction *f,double median,int day,in
             if (qlcg_town_seed_farm(w,f,p,site.x,site.z,day,crop,type)) p++;
         }
     }
+    for(int g=1;g<groups;g++) if(sizes[g] && qlcg_road_node(w,
+        (RoadPoint){centers[g].x*32.0+1.5,centers[g].z*32.0+1.5},ROAD_VILLAGE,f->id)<0) return false;
     *built=town.built;
     return true;
 }

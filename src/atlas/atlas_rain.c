@@ -15,16 +15,20 @@ void qlcg_atlas_rain_sync(AtlasRenderer *ar, const MacroWorld *w, const Calendar
     if (ar->rain_key_day != UINT32_MAX && now_ms - ar->rain_last_ms < RAIN_MIN_MS) return;
 
     double unix_ms = clk ? clk->unix_ms : 0.0;
+    if (!isfinite(unix_ms)) return;
     int tw = w->rows > 128 ? w->rows : 128;
     if (tw > 512) tw = 512;
-    int th = tw / 2;
+    bool flat = qlcg_world_flat(w);
+    int th = flat ? tw : tw / 2;
     qlcg_precip_sync((MacroWorld *)w, unix_ms);
     const PrecipField *f = w->precip;
     if (!f || !f->ready) return;
     float season_s = qlcg_precip_season_s(w->plant_calendar);
-    uint32_t stamp = (uint32_t)(unix_ms / RAIN_STAMP_MS);
+    double day_ms = fmod(unix_ms,86400000.);
+    if (day_ms<0) day_ms+=86400000.;
+    uint32_t stamp = (uint32_t)(day_ms / RAIN_STAMP_MS);
     if (ar->rain_tex && ar->rain_key_day == (uint32_t)f->day && ar->rain_key_ver == f->version &&
-        ar->rain_key_stamp == stamp && ar->rain_tex_w == tw) return;
+        ar->rain_key_stamp == stamp && ar->rain_tex_w == tw && ar->rain_tex_h == th) return;
 
     uint8_t *buf = (uint8_t *)malloc((size_t)tw * (size_t)th * 4);
     if (!buf) return;
@@ -82,7 +86,7 @@ void qlcg_atlas_rain_sync(AtlasRenderer *ar, const MacroWorld *w, const Calendar
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, flat ? GL_CLAMP_TO_EDGE : GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glGenerateMipmap(GL_TEXTURE_2D);
     free(buf);

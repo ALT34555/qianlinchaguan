@@ -258,19 +258,6 @@ void qlcg_ice_visual_crack_add(TerrainRenderer *tr, float wx, float wy, float wz
     v->cracks[slot].damage = qlcg_maxf(v->cracks[slot].damage, damage);
 }
 
-/* 附近格是否有天然冰：只为装饰生成服务 */
-static bool cell_has_ice_near(const RegionData *reg, float lx, float lz) {
-    const float half = CHUNK_SIZE * 0.5f;
-    int gx = (int)floorf((lx + half) / TERRAIN_GRID);
-    int gz = (int)floorf((lz + half) / TERRAIN_GRID);
-    for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
-        int x = gx + dx + 1, z = gz + dz + 1;
-        if (x < 0 || z < 0 || x >= reg->width || z >= reg->height) continue;
-        if (reg->ice_coverage && reg->ice_coverage[z * reg->width + x] >= .5f) return true;
-    }
-    return false;
-}
-
 static void seed_natural(TerrainRenderer *tr, RegionData *reg, const MacroWorld *w) {
     IceVisual *v = &tr->ice_vis;
     int live = 0;
@@ -296,7 +283,7 @@ static void seed_natural(TerrainRenderer *tr, RegionData *reg, const MacroWorld 
             float gh = qlcg_region_height_at(reg, lx, lz);
             if (!(wl > gh + 0.25f)) continue;
             /* 天然浮冰：附近有冰、本格开水才生成 */
-            if (!cell_has_ice_near(reg, lx, lz)) continue;
+            if (!qlcg_region_ice_coverage_near(reg, lx, lz)) continue;
             if (qlcg_region_ice_ground(reg, lx, lz, 0.6f, wl + 0.2f) > wl - 0.05f) continue;
             IceFlowInst *f = pool_alloc(v, 0);
             if (!f) return;

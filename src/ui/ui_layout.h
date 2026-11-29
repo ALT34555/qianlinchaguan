@@ -95,6 +95,7 @@ bool  ui_layout_color(UiLayout *L, const char *title, uint32_t *color);
 
 /* 折叠组与缩进 */
 bool  ui_layout_fold(UiLayout *L, uint32_t id, const char *title, bool *expanded);
+bool  ui_layout_fold_checkbox(UiLayout *L, const char *title, bool *expanded, bool *checked);
 void  ui_layout_indent_push(UiLayout *L);
 void  ui_layout_indent_pop(UiLayout *L);
 

@@ -219,6 +219,9 @@ static const char *pal_value(const PdPaletteEntry *e, int season) {
 
 static PdSpecies *g_species = NULL;
 static int g_species_count = 0;
+static unsigned g_revision;
+
+unsigned qlcg_pd_revision(void) { return g_revision; }
 static int g_species_cap = 0;
 
 int qlcg_pd_species_count(void) { return g_species_count; }
@@ -597,6 +600,7 @@ int qlcg_pd_load(const char *dir) {
 }
 
 void qlcg_pd_unload(void) {
+    ++g_revision;
     for (int i = 0; i < g_species_count; i++) {
         variant_free(&g_species[i].base);
         for (int s = 0; s < PD_STATE_COUNT; s++) {

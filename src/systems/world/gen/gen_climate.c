@@ -273,7 +273,7 @@ void qlcg_gen_climate(MacroWorld *w) {
                 if (cols<=128) w->season_amp[i]=f.season_amp[i];
                 else {
                     double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                    w->season_amp[i]=(float)read_at(c,c/2,f.season_amp,sx,sy);
+                    w->season_amp[i]=(float)read_at(c,coarse_rows,f.season_amp,sx,sy);
                 }
             }
         }
@@ -285,7 +285,7 @@ void qlcg_gen_climate(MacroWorld *w) {
                 if (cols<=128) w->monsoon_amp[i]=f.monsoon_amp[i];
                 else {
                     double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                    w->monsoon_amp[i]=(float)read_at(c,c/2,f.monsoon_amp,sx,sy);
+                    w->monsoon_amp[i]=(float)read_at(c,coarse_rows,f.monsoon_amp,sx,sy);
                 }
             }
         }

@@ -78,7 +78,7 @@ GameSettings qlcg_default_settings(void) {
     s.interface_trim_color = 0x5D3F51u;
     s.mirror_reflections   = false;
     strncpy(s.resolution, "auto", sizeof(s.resolution) - 1);
-    strncpy(s.locale, "zh-CN", sizeof(s.locale) - 1);
+    strncpy(s.locale, "hans", sizeof(s.locale) - 1);
     s.hidpi_scale = 1.0f;
     s.touch_controls = false;
     s.joystick_style = 0;
@@ -104,6 +104,8 @@ GameSettings qlcg_default_settings(void) {
     s.natural_physics     = true;
     s.status_feedback     = true;
     s.enhanced_lighting   = false;
+    s.shadow_distance     = QLCG_DEFAULT_SHADOW_DISTANCE;
+    s.plant_detail_distance = QLCG_PROP_FULL_CHUNKS;
     s.scroll_style        = false;
     s.scroll_palette      = 0;
     s.scroll_pigment      = 1.05f;
@@ -125,7 +127,7 @@ void qlcg_reset_settings_keep_locale(GameSettings *s) {
     char keep[sizeof(s->locale)];
     snprintf(keep, sizeof(keep), "%s", qlcg_i18n_get_locale());
     *s = qlcg_default_settings();
-    /* 语言包缺失时回退 zh-CN */
+    /* 语言包缺失时回退简体 */
     qlcg_i18n_set_locale(keep);
     snprintf(s->locale, sizeof(s->locale), "%s", qlcg_i18n_get_locale());
 }
@@ -144,7 +146,6 @@ void qlcg_apply_graphics_preset(GameSettings *s, GraphicsPreset preset) {
     s->mirror_reflections = false;
     s->particles          = vis;
     s->water_mist         = vis;
-    s->status_feedback    = (preset != PRESET_MINIMAL);
     s->vegetation_form    = (preset == PRESET_EXTREME || preset == PRESET_HIGH)
                           ? VEG_FORM_RICH : (vis ? VEG_FORM_NORMAL : VEG_FORM_SIMPLE);
     switch (preset) {
@@ -179,6 +180,7 @@ void qlcg_apply_graphics_preset(GameSettings *s, GraphicsPreset preset) {
             s->dense_vegetation = 5; s->frame_rate = 120;
             break;
     }
+    s->shadow_distance = qlcg_clampi(s->shadow_distance, 0, s->render_distance);
 }
 
 void qlcg_touch_layout_default(GameSettings *s) {
@@ -244,6 +246,8 @@ void qlcg_load_settings_disk(GameSettings *s) {
     tmp.aim_highlight = display_presets[DISPLAY_PRESET_DEFAULT].aim_highlight;
     tmp.damage_numbers = true;
     tmp.gameplay_hints = true;
+    tmp.shadow_distance = QLCG_DEFAULT_SHADOW_DISTANCE;
+    tmp.plant_detail_distance = QLCG_PROP_FULL_CHUNKS;
     tmp.character_status = CHAR_STATUS_DETAILED;
     QlBind defaults[ACT_COUNT];
     qlcg_binds_default(defaults);
@@ -255,7 +259,8 @@ void qlcg_load_settings_disk(GameSettings *s) {
         fclose(fp);
         return;
     }
-    bool recent=!memcmp(magic,QLCG_SETTINGS_MAGIC,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V14,8) ||
+    bool recent=!memcmp(magic,QLCG_SETTINGS_MAGIC,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V15,8) ||
+                !memcmp(magic,QLCG_SETTINGS_MAGIC_V14,8) ||
                 !memcmp(magic,QLCG_SETTINGS_MAGIC_V13,8) ||
                 !memcmp(magic,QLCG_SETTINGS_MAGIC_V12,8) ||
                 !memcmp(magic,QLCG_SETTINGS_MAGIC_V11,8) ||
@@ -286,6 +291,8 @@ void qlcg_load_settings_disk(GameSettings *s) {
 
     tmp.fov = qlcg_clampi(tmp.fov, 30, 120);
     tmp.render_distance = qlcg_clampi(tmp.render_distance, 4, 32);
+    tmp.shadow_distance = qlcg_clampi(tmp.shadow_distance, 0, tmp.render_distance);
+    tmp.plant_detail_distance = qlcg_clampi(tmp.plant_detail_distance, 0, MAX_RENDER_DISTANCE);
     tmp.vegetation_distance = qlcg_clampi(tmp.vegetation_distance, 0, tmp.render_distance);
     tmp.dense_vegetation = qlcg_clampi(tmp.dense_vegetation, 0, QLCG_MAX_VEGETATION_DENSITY);
     tmp.safe_x = qlcg_clampf(tmp.safe_x, 0.0f, 35.0f);
@@ -326,7 +333,8 @@ void qlcg_load_settings_disk(GameSettings *s) {
             unsigned char c = (unsigned char)*p;
             if (c < 0x20 || c == 0x7F) sane = false;
         }
-        if (!sane) strncpy(tmp.locale, "zh-CN", sizeof(tmp.locale) - 1);
+        if (sane) qlcg_i18n_migrate_code(tmp.locale);
+        else snprintf(tmp.locale, sizeof(tmp.locale), "%s", s->locale[0] ? s->locale : "hans");
     }
     /* binds_magic 不符则整表重置为默认 */
     if (tmp.binds_magic != QLCG_BINDS_MAGIC) {

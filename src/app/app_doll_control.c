@@ -54,8 +54,10 @@ const QlcgDollLifeResident *app_doll_interact(TerrainDollRef ref) {
 }
 bool app_doll_give(TerrainDollRef ref,InventoryPosition item) {
     MacroWorld *w;int f;
-    return control.host.id && !control.saving && app_doll_interact(ref) && app_doll_lookup(ref,&w,&f) &&
+    bool given=control.host.id && !control.saving && app_doll_interact(ref) && app_doll_lookup(ref,&w,&f) &&
         qlcg_doll_life_give(w,f,ref.id,&g_app.world->inventory,item);
+    if (given) qlcg_doll_record_contact(g_app.world,ref,g_app.clock.unix_ms,DOLL_CONTACT_GIFT);
+    return given;
 }
 void app_doll_bind_inventory(void) {
     if (!control.host.id || control.saving || !g_app.world) return;
@@ -205,7 +207,7 @@ static void leave_body(bool write_bag) {
     }
     control.host=(TerrainDollRef){0};control.work_minute=-INFINITY;
     qlcg_world_set_active_host(g_app.world,(QlcgDollRef){0});
-    g_app.river_craft=(RiverCraft){0};
+    g_app.river_craft=(RiverCraft){0};g_app.road_craft=(RoadCraft){0};
     g_app.atlas.eng_tool=ENG_TOOL_NONE;g_app.terrain.eng_tool=ENG_TOOL_NONE;
     g_app.atlas.river_Release_pending=false;g_app.terrain.river_pt_count=0;
     g_app.terrain.controlled_doll=(TerrainDollRef){0};g_app.terrain.controlled_doll_height=0;
@@ -267,6 +269,8 @@ static bool bind_body(TerrainDollRef ref,bool move,const float near_pose[5]) {
     }
     control.host=ref;qlcg_doll_life_set_controlled(home,f,r->id,true);
     qlcg_world_set_active_host(g_app.world,ref);
+    r->following_player=false;
+    if (!same && move) qlcg_doll_record_contact(g_app.world,ref,g_app.clock.unix_ms,DOLL_CONTACT_POSSESSION);
     if (f>=0) qlcg_civ_touch_faction(home,home->factions+f);
     if (!r->placed && f>=0) home->placed_count++;
     r->placed=true;
@@ -337,9 +341,8 @@ bool app_doll_resume(void) {
 void app_doll_check_host(void) {
     if (!control.host.id || !g_app.world) return;
     TerrainDollRef old=control.host;
-    MacroWorld *home=qlcg_infinite_find(g_app.world,old.plane_x,old.plane_z);
-    if (home) qlcg_doll_life_clock(home,qlcg_doll_settled_time(home,g_app.clock.unix_ms));
     if (app_doll_controlled_resident()) return;
+    MacroWorld *home=qlcg_infinite_find(g_app.world,old.plane_x,old.plane_z);
     int f=-1;
     if (home) for (int i=0;i<home->faction_count;i++)
         if (home->factions[i].active && !strcmp(home->factions[i].uid,old.camp_uid)) {f=i;break;}

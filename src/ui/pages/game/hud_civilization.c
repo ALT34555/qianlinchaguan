@@ -21,8 +21,14 @@ static bool visible(void) {
 
 static bool summary_target(const MacroWorld **owner,const TerritoryFaction **f) {
     const AtlasRenderer *ar=&g_app.atlas;
+    if (ar->hover_world && ar->hover_info.territory &&
+        qlcg_civ_economy_has_household(ar->hover_world,ar->hover_info.territory)) {
+        *owner=ar->hover_world;
+        *f=ar->hover_info.territory;
+        return true;
+    }
     QlcgCivTerritory t;
-    if ((ar->hover_world && qlcg_civ_jurisdiction_at(ar->hover_world,ar->hover_cx,ar->hover_cz,&t) &&
+    if ((ar->hover_world && !ar->hover_is_water && qlcg_civ_jurisdiction_at(ar->hover_world,ar->hover_cx,ar->hover_cz,&t) &&
          qlcg_civ_economy_has_household(t.owner,t.faction)) ||
         (qlcg_civ_jurisdiction_at(g_app.world,g_app.player_cx,g_app.player_cz,&t) &&
          qlcg_civ_economy_has_household(t.owner,t.faction))) {

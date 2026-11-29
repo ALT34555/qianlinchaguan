@@ -1,0 +1,22 @@
+/* 自动生成的公共建筑物品 */
+static const float item_table_house_4001_collision_scalars[]={
+    0.25,0.75,0,-0.25,-0.75,0.5,0.85,
+};
+static const uint8_t item_table_house_4001_collision_boxes[][7]={
+    {0,0,1,0,2,1,0},{0,3,1,0,2,1,0},{4,2,0,5,2,1,0},{2,0,5,0,2,5,0},{2,3,5,0,2,5,0},
+    {4,0,0,0,2,1,0},{4,3,0,0,2,1,0},{1,0,0,0,2,1,0},{1,3,0,0,2,1,0},{2,2,5,5,5,1,0},
+    {2,2,5,5,1,6,0},
+};
+static const uint8_t item_table_house_4001_collision_indices[]={
+    0,1,2,3,4,5,6,7,8,9,5,6,7,8,10,
+};
+static const QlcgBuildingColliderPool item_table_house_4001_collision={item_table_house_4001_collision_scalars,item_table_house_4001_collision_boxes,item_table_house_4001_collision_indices,0};
+static const QlcgBuildingSocket item_extension_5819_s[]={{"socket_surface_min",{-0.599854,0.76,-0.269934},{0,0,0,1},NULL,0},{"socket_surface_max",{0.599854,0.76,0.269934},{0,0,0,1},NULL,0},{"socket_chair_01",{-0.96,0,0},{0,0.707107,0,0.707107},NULL,0},{"socket_chair_02",{0.96,0,0},{0,-0.707107,0,0.707107},NULL,0},{"socket_chair_03",{0,0,-0.72},{0,0,0,1},NULL,0},{"socket_chair_04",{0,0,0.72},{0,1,0,0},NULL,0}};
+static const QlcgBuildingDraw item_extension_5819_d[]={{0,108,0}};
+static const QlcgBuildingSocket item_extension_5846_s[]={{"socket_surface_min",{-0.404901,0.5,-0.189954},{0,0,0,1},NULL,0},{"socket_surface_max",{0.404901,0.5,0.189954},{0,0,0,1},NULL,0},{"socket_chair_01",{-0.7714,0,0},{0,0.707107,0,0.707107},NULL,0},{"socket_chair_02",{0.7714,0,0},{0,-0.707107,0,0.707107},NULL,0},{"socket_chair_03",{0,0,-0.72},{0,0,0,1},NULL,0},{"socket_chair_04",{0,0,0.72},{0,1,0,0},NULL,0}};
+static const QlcgBuildingSocket item_extension_5874_s[]={{"socket_surface_min",{-0.77981,0.76,-0.334918},{0,0,0,1},NULL,0},{"socket_surface_max",{0.77981,0.76,0.334918},{0,0,0,1},NULL,0},{"socket_chair_01",{-1.14,0,0},{0,0.707107,0,0.707107},NULL,0},{"socket_chair_02",{1.14,0,0},{0,-0.707107,0,0.707107},NULL,0},{"socket_chair_03",{-0.36,0,-0.72},{0,0.229753,0,0.973249},NULL,0},{"socket_chair_04",{0.36,0,-0.72},{0,-0.229753,0,0.973249},NULL,0},{"socket_chair_05",{-0.36,0,0.72},{0,0.973249,0,0.229753},NULL,0},{"socket_chair_06",{0.36,0,0.72},{0,-0.973249,0,0.229753},NULL,0}};
+static const QlcgBuildingSocket item_extension_5889_s[]={{"socket_surface_min",{-0.969763,0.81,-0.404901},{0,0,0,1},NULL,0},{"socket_surface_max",{0.969763,0.81,0.404901},{0,0,0,1},NULL,0},{"socket_chair_01",{-1.33,0,0},{0,0.707107,0,0.707107},NULL,0},{"socket_chair_02",{1.33,0,0},{0,-0.707107,0,0.707107},NULL,0},{"socket_chair_03",{-0.36,0,-0.765},{0,0.218153,0,0.975915},NULL,0},{"socket_chair_04",{0.36,0,-0.765},{0,-0.218153,0,0.975915},NULL,0},{"socket_chair_05",{-0.36,0,0.765},{0,0.975915,0,0.218153},NULL,0},{"socket_chair_06",{0.36,0,0.765},{0,-0.975915,0,0.218153},NULL,0}};
+#define ITEM_ROW_item_table_wooden_table_29 {QLCG_BUILDING_ITEM_GENERATED_BASE+950,QLCG_ITEM_TABLE,{"item_table_wooden_table_29","拣药木桌",&item_meshes[948],{1.2,0.76,0.54},{-0.6,0,-0.27},{0.6,0.76,0.27},item_extension_5819_s,6,item_extension_5819_d,1,"house_4001","house_4001_yard_1_herb_shelf_support",QLCG_BUILDING_ITEM,&item_table_house_4001_collision,3,0,qlcg_building_material_pool+20,1,1},6698962,72,108,0,0,0}
+#define ITEM_ROW_item_table_tea_table_4 {QLCG_BUILDING_ITEM_GENERATED_BASE+953,QLCG_ITEM_TABLE,{"item_table_tea_table_4","茶桌",&item_meshes[951],{0.82,0.5,0.38},{-0.4114,0,-0.19},{0.4114,0.5,0.19},item_extension_5846_s,6,item_extension_5819_d,1,"house_4001","house_4001_yard_1_tea_garden_shelf_support",QLCG_BUILDING_ITEM,&item_table_house_4001_collision,2,0,qlcg_building_material_pool+20,1,4},6704362,72,108,0,0,0}
+#define ITEM_ROW_item_table_writing_desk_3 {QLCG_BUILDING_ITEM_GENERATED_BASE+955,QLCG_ITEM_TABLE,{"item_table_writing_desk_3","账桌",&item_meshes[953],{1.56,0.76,0.67},{-0.78,0,-0.335},{0.78,0.76,0.335},item_extension_5874_s,8,item_extension_5819_d,1,"house_4001","house_4001_room_1_accounts_shelf_support",QLCG_BUILDING_ITEM,&item_table_house_4001_collision,5,0,qlcg_building_material_pool+20,1,6},6707242,72,108,0,0,0}
+#define ITEM_ROW_item_table_long_table_1 {QLCG_BUILDING_ITEM_GENERATED_BASE+958,QLCG_ITEM_TABLE,{"item_table_long_table_1","长桌",&item_meshes[956],{1.94,0.81,0.81},{-0.97,0,-0.405},{0.97,0.81,0.405},item_extension_5889_s,8,item_extension_5819_d,1,"house_4001","house_4001_room_1_banquet_prep_shelf_support",QLCG_BUILDING_ITEM,&item_table_house_4001_collision,5,0,qlcg_building_material_pool+20,1,11},6709066,72,108,0,0,0}

@@ -62,22 +62,24 @@ static PolityGraph *geography(const MacroWorld *w,int n) {
     size_t pairs=(size_t)n*(n-1)/2;
     PolityGraph *g=calloc(1,sizeof(*g)+pairs*sizeof(PolityEdge));
     if (!g) return NULL;
-    int champions[UINT8_MAX+1];
-    for (int i=0;i<=UINT8_MAX;i++) champions[i]=-1;
     for (int i=0;i<w->faction_count;i++) {
         const TerritoryFaction *f=w->factions+i;
         if (!f->active || f->is_player) continue;
         int group=w->civ_sites[i].group;
-        if (champions[group]<0 || qlcg_polity_stronger(w,i,champions[group])) champions[group]=i;
+        g->centers[i]=true;
         for (int j=0;j<i;j++) {
             const TerritoryFaction *p=w->factions+j;
             if (!p->active || p->is_player) continue;
             int64_t dx=delta_x(w,f->cx-p->cx),dz=f->cz-p->cz;
             int64_t d=dx*dx+dz*dz;
-            g->edges[g->count++]=(PolityEdge){d,(uint8_t)j,(uint8_t)i,(uint8_t)(w->civ_sites[j].group==group),-1};
+            bool local=w->civ_sites[j].group==group;
+            if (local) {
+                int weaker=qlcg_polity_stronger(w,i,j)?j:i;
+                g->centers[weaker]=false;
+            }
+            g->edges[g->count++]=(PolityEdge){d,(uint8_t)j,(uint8_t)i,(uint8_t)local,-1};
         }
     }
-    for (int k=0;k<=UINT8_MAX;k++) if (champions[k]>=0) g->centers[champions[k]]=true;
     qsort(g->edges,g->count,sizeof(*g->edges),cmp_edge);
     bool seen[MAX_FACTIONS]={0};
     double lengths[MAX_FACTIONS];
@@ -268,6 +270,7 @@ bool qlcg_polity_generate(MacroWorld *w,int layers) {
 }
 
 void qlcg_polity_disband(MacroWorld *w,const char *uid) {
+    qlcg_polity_forget_faction(w,uid);
     free(w->creator_links);w->creator_links=NULL;
     for (int i=0;i<w->faction_count;i++)
         if (w->factions[i].active && !strcmp(w->factions[i].parent_uid,uid)) w->factions[i].parent_uid[0]=0;
@@ -290,4 +293,32 @@ const TerritoryFaction *qlcg_polity_root(const MacroWorld *w,const TerritoryFact
     if (f->polity_root>=w->faction_count) return f;
     const TerritoryFaction *root=w->factions+f->polity_root;
     return root->active && !strcmp(root->uid,f->polity_uid)?root:f;
+}
+
+bool qlcg_faction_policy_set(MacroWorld *w,TerritoryFaction *f,QlcgFactionPolicy policy,QlcgFactionPolicyMode mode) {
+    if (!w || !f || !f->active || (unsigned)f->id>=(unsigned)w->faction_count || f!=w->factions+f->id ||
+        (policy!=QLCG_FACTION_POLICY_EXCLUSION && policy!=QLCG_FACTION_POLICY_PRAYER) ||
+        (unsigned)mode>QLCG_POLICY_OFF) return false;
+    uint8_t declared=f->policies_declared,enabled=f->policies_enabled;
+    if (mode==QLCG_POLICY_INHERIT) f->policies_declared&=(uint8_t)~policy;
+    else f->policies_declared|=(uint8_t)policy;
+    if (mode==QLCG_POLICY_ON) f->policies_enabled|=(uint8_t)policy;
+    else f->policies_enabled&=(uint8_t)~policy;
+    if (declared!=f->policies_declared || enabled!=f->policies_enabled) w->doll_importance_revision++;
+    return true;
+}
+
+uint8_t qlcg_faction_policy_effective(const MacroWorld *w,const TerritoryFaction *f) {
+    uint8_t enabled=0, undecided=QLCG_FACTION_POLICY_MASK;
+    if (!w) return 0;
+    for (int depth=0;f && f->active && undecided && depth<QLCG_POLITY_DEPTH_MAX;depth++) {
+        uint8_t declared=f->policies_declared&undecided;
+        enabled|=f->policies_enabled&declared;
+        undecided&=(uint8_t)~declared;
+        int parent=f->polity_parent;
+        if (!f->parent_uid[0] || (unsigned)parent>=(unsigned)w->faction_count ||
+            strcmp(f->parent_uid,w->factions[parent].uid)) break;
+        f=w->factions+parent;
+    }
+    return enabled;
 }

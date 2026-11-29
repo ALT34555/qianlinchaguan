@@ -4,12 +4,13 @@
 #include "surface_frame.h"
 
 enum { HYDROLOGY_PATH_POINTS=1025 };
+enum { QLCG_OXBOW_BODY=1<<20, QLCG_SOURCE_LAKE_BODY=1<<21, QLCG_SOURCE_BODIES=32 };
 
 typedef struct {
     double wx,wz,arc,level,depth,half_width;
 } RiverPathPoint;
 
-typedef struct { double wx,wz,half_width; } RiverMapPoint;
+typedef struct { double wx,wz,half_width,arc; } RiverMapPoint;
 typedef struct { int count,edges[25]; } RiverDetailCandidates;
 typedef struct { double position,protection; } RiverValleySample;
 
@@ -33,6 +34,7 @@ typedef struct {
     float bank_distance;   /* 距获胜河段岸线，米 */
     float lateral;         /* 0 河心 .. 1 河岸 */
     int kind,decorative,fresh;
+    int lake_body;
     float damp,sediment;
     float channel_depth,waterfall_rock;
     bool near_source_drop;
@@ -57,6 +59,7 @@ typedef struct {
     float   bank_distance;  /* 距获胜河段岸线，米 */
     float   lateral;        /* 0 河心 .. 1 河岸 */
     uint8_t kind,fresh;
+    int lake_body;
     SourceWaterEffects source_effects;
     int decorative;
     float damp,sediment,channel_depth,waterfall_rock;

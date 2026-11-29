@@ -134,6 +134,8 @@ bool qlcg_cave_wet_site(const MacroWorld *w,float x,float z,float span,uint32_t 
     Point p=qlcg_frame_local(&curve->frame,x,z);double distance,t;
     int nearest=qlcg_river_index_nearest(&curve->spatial,curve->points,p.x,p.z,&distance,&t);
     if(nearest<0 || distance>118 || !qlcg_river_ensure_profile(w,curve))return false;
+    curve->pin_count++;
+    bool found=false;
     const CurvePoint *near=curve->points+nearest;
     double center=near->arc+t*(near[1].arc-near->arc),length=curve->points[curve->count-1].arc;
     for(int station=(int)fmax(1,floor((center-116)/8));station*8<fmin(center+116,length-8);station++){
@@ -148,7 +150,11 @@ bool qlcg_cave_wet_site(const MacroWorld *w,float x,float z,float span,uint32_t 
         double dx=longitude_delta(w,b->wx-a->wx),dz=b->wz-a->wz;
         float px=(float)(a->wx+t*dx),pz=(float)(a->wz+t*dz),len=(float)hypot(dx,dz);
         if(len>0 && fabs(longitude_delta(w,(double)px-x))<span*.5 && fabsf(pz-z)<80 &&
-           curtain(w,px,pz,(float)dx/len,(float)dz/len,id,out))return true;
+           curtain(w,px,pz,(float)dx/len,(float)dz/len,id,out)){
+            found=true;
+            break;
+        }
     }
-    return false;
+    curve->pin_count--;
+    return found;
 }

@@ -178,7 +178,7 @@ void app_input_key_down(unsigned key, bool repeat) {
                     return;
                 }
             }
-            if (game_tunnel_key(key,repeat)) return;
+            if (app_road_key(key,repeat) || game_tunnel_key(key,repeat)) return;
             /* 2) Esc：先放掉文本键盘占用，再关当前叠层 */
             if (key == QL_KEY_ESCAPE) {
                 if (repeat) return;
@@ -261,7 +261,8 @@ void app_input_key_down(unsigned key, bool repeat) {
                 return;
             }
             /* 双击跳跃由玩家模块处理 */
-            if (app_action_match(ACT_UNDO, key) && app_doll_controlled(NULL) && g_app.screen == SCREEN_IN_GAME) {
+            if (app_action_match(ACT_UNDO, key) && g_app.screen == SCREEN_IN_GAME &&
+                g_app.world && g_app.region && app_doll_controlled(NULL)) {
                 int season = g_app.world->plant_season_forced ? g_app.snap.season_index
                            : qlcg_climate_season_index(g_app.world, g_app.region->site_cell, &g_app.snap);
                 if (qlcg_eng_undo(g_app.region, g_app.world, season, &g_app.settings)) {

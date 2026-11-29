@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 void qlcg_frustum_set(TerrainFrustum *f,const float m[16]) {
+    memset(f->range_xz,0,sizeof(f->range_xz));
     for(int k=0;k<6;k++) {
         int a=k/2;float sign=(k&1)?-1:1;
         float length=0;
@@ -12,6 +13,12 @@ void qlcg_frustum_set(TerrainFrustum *f,const float m[16]) {
     }
 }
 bool qlcg_frustum_bounds(const TerrainFrustum *f,const TerrainBounds *b) {
+    const float *range=f->range_xz;
+    if(range[2]>0) {
+        float dx=fmaxf(0,fmaxf(b->min[0]-range[0],range[0]-b->max[0]));
+        float dz=fmaxf(0,fmaxf(b->min[2]-range[1],range[1]-b->max[2]));
+        if(dx*dx+dz*dz>range[2]*range[2])return false;
+    }
     for(int k=0;k<6;k++) {
         const float *n=f->plane[k];float d=n[3];
         for(int j=0;j<3;j++)d+=n[j]*(n[j]>=0?b->max[j]:b->min[j]);
@@ -20,6 +27,11 @@ bool qlcg_frustum_bounds(const TerrainFrustum *f,const TerrainBounds *b) {
     return true;
 }
 bool qlcg_frustum_sphere(const TerrainFrustum *f,float x,float y,float z,float r) {
+    const float *range=f->range_xz;
+    if(range[2]>0) {
+        float dx=x-range[0],dz=z-range[1],reach=range[2]+r;
+        if(dx*dx+dz*dz>reach*reach)return false;
+    }
     for(int k=0;k<6;k++){const float *n=f->plane[k];if(n[0]*x+n[1]*y+n[2]*z+n[3]<-r)return false;}
     return true;
 }
@@ -34,12 +46,15 @@ void qlcg_batch_cpu_free(PlantBatch *b) {
     free(b->all_instances);free(b->visible_instances);
     b->all_instances=b->visible_instances=NULL;b->cpu_capacity=0;
 }
-static bool view_hit(TerrainInstanceView *view,uint64_t version,const float m[16]) {
-    return view->valid&&view->version==version&&!memcmp(view->matrix,m,16*sizeof(float));
+static bool view_hit(TerrainInstanceView *view,uint64_t version,const float m[16],const TerrainFrustum *f) {
+    return view->valid&&view->version==version&&!memcmp(view->matrix,m,sizeof(view->matrix))&&
+        !memcmp(view->range_xz,f->range_xz,sizeof(view->range_xz));
 }
-static void view_commit(TerrainInstanceView *view,uint64_t version,const float m[16],int count) {
+static void view_commit(TerrainInstanceView *view,uint64_t version,const float m[16],
+                        const TerrainFrustum *f,int count) {
     view->valid=true;view->version=version;view->count=count;
-    memcpy(view->matrix,m,16*sizeof(float));
+    memcpy(view->matrix,m,sizeof(view->matrix));
+    memcpy(view->range_xz,f->range_xz,sizeof(view->range_xz));
 }
 int qlcg_batch_visible(PlantBatch *b,const float m[16],const TerrainFrustum *frustum,int view_id) {
     if(!b->all_instances||!b->inst_count)return 0;
@@ -51,7 +66,7 @@ int qlcg_batch_visible(PlantBatch *b,const float m[16],const TerrainFrustum *fru
         return b->inst_count;
     }
     TerrainInstanceView *view=b->views+view_id;
-    if(view_hit(view,b->content_version,m)) {
+    if(view_hit(view,b->content_version,m,frustum)) {
         qlcg_metrics.culled_instances+=b->inst_count-view->count;
         if(view->count)glBindVertexArray(view->vao[view->cursor]);
         return view->count;
@@ -80,7 +95,7 @@ int qlcg_batch_visible(PlantBatch *b,const float m[16],const TerrainFrustum *fru
         }
         glBufferSubData(GL_ARRAY_BUFFER,0,(GLsizeiptr)((size_t)count*sizeof(*out)),out);
     }
-    view_commit(view,b->content_version,m,count);return count;
+    view_commit(view,b->content_version,m,frustum,count);return count;
 }
 void qlcg_chunk_bounds(TerrainChunkGPU *g,const RegionData *c,double ox,double oz) {
     TerrainBounds *b=&g->bounds;
@@ -100,7 +115,7 @@ int qlcg_far_visible(TerrainRenderer *tr,int kind,const float m[16],const Terrai
     if(!input||!output)return 0;
     if(view_id<0||view_id>=QL_VIEW_COUNT)return 0;
     TerrainInstanceView *view=&tr->far_views[kind][view_id];
-    if(view_hit(view,tr->far_version[kind],m)) {
+    if(view_hit(view,tr->far_version[kind],m,frustum)) {
         qlcg_metrics.culled_instances+=total-view->count;
         if(view->count)glBindVertexArray(view->vao[view->cursor]);
         return view->count;
@@ -125,6 +140,6 @@ int qlcg_far_visible(TerrainRenderer *tr,int kind,const float m[16],const Terrai
             view->capacity[view->cursor]=tr->far_cpu_cap[kind];
         }
         glBufferSubData(GL_ARRAY_BUFFER,0,(GLsizeiptr)((size_t)n*sizeof(*output)),output);}
-    view_commit(view,tr->far_version[kind],m,n);
+    view_commit(view,tr->far_version[kind],m,frustum,n);
     return n;
 }

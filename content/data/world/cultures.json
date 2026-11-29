@@ -1,5 +1,5 @@
 {
-  "zh-CN": [
+  "hans": [
     {
       "name": "鹭泽", "expansion_willingness": 33,
       "ritual": "新谷荐祖", "festival": {"name":"河灯会","month":8,"day":18}
@@ -17,7 +17,7 @@
       "ritual": "深秋奉果", "festival": {"name":"寻枝节","month":10,"day":23}
     }
   ],
-  "zh-Hant": [
+  "hant": [
     {
       "name": "禾灣", "expansion_willingness": 38,
       "ritual": "供新米敬祖", "festival": {"name":"禾火祭","month":10,"day":8}

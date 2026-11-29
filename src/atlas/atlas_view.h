@@ -45,6 +45,7 @@ typedef struct {
     uint32_t border_territory_revision;
     struct AtlasCaves *cave_marks;
     struct AtlasRiverCache *river_cache;
+    struct AtlasWaterCache *water_cache;
     bool               tiles_off;   /* 调试：关闭细节瓦片做 A/B */
 
     PlanetView         planet_view;
@@ -83,8 +84,8 @@ typedef struct {
     bool               roster_open;
     QlcgDollRef        roster_choice;
     const MacroWorld   *hover_world;
-    uint32_t           hover_delta, hover_surface, hover_territory;
-    bool               hover_artificial;
+    uint32_t           hover_delta, hover_surface, hover_territory, hover_farms, hover_water;
+    bool               hover_artificial,hover_is_water;
     int                hover_cx, hover_cz;
     ChunkInspectInfo   hover_info,hover_cached_info;
 
@@ -101,6 +102,11 @@ typedef struct {
 } AtlasRenderer;
 
 void qlcg_atlas_inspect_hover(AtlasRenderer *ar,const MacroWorld *w,int cx,int cz);
+void qlcg_atlas_inspect_water(AtlasRenderer *ar,const MacroWorld *w,double x,double z);
+void qlcg_atlas_water_release(AtlasRenderer *ar);
+void qlcg_atlas_draw_water_claims(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport view,
+                                 float opacity,bool filter);
+void qlcg_atlas_draw_owned_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport view,float opacity);
 bool qlcg_atlas_gpu_restore(AtlasRenderer *ar);
 bool        qlcg_atlas_init(AtlasRenderer *ar);
 void        qlcg_atlas_shutdown(AtlasRenderer *ar);
@@ -136,6 +142,7 @@ const char *qlcg_atlas_layer_name(AtlasLayerId id);
 const char *qlcg_atlas_filter_name(AtlasQuickFilter f);
 
 /* 相机：视口宽度对应的世界像素比 */
+void qlcg_atlas_draw_roads(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport vp);
 float       calc_zoom_scale(const AtlasRenderer *ar, const MacroWorld *w, float vp_w);
 void qlcg_atlas_planar_bounds(const AtlasRenderer *ar,const MacroWorld *w,float width,float height,double bounds[4]);
 void qlcg_atlas_polity_marks_release(AtlasRenderer *ar);

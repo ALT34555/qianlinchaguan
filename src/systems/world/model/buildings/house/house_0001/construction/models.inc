@@ -1,0 +1,2 @@
+{{"house_0001_room_1_const","草皮木屋工地",&site_meshes[0],{8,0,8},{-3.94,0,-3.94},{3.94,3.29,3.94},site_extension_0_s,2,site_extension_0_d,1,"house_0001","house_0001_room_1_const",QLCG_BUILDING_ROOM,&house_0001_construction_collision,122,0,qlcg_building_material_pool+244342,29,1},4,1540,3930},
+{{"house_0001_yard_1_const","草皮剥离工地",&site_meshes[1],{8,0,8},{-3.94,0,-3.94},{3.94,0.517611,3.94},NULL,0,site_extension_1_d,1,"house_0001","house_0001_yard_1_const",QLCG_BUILDING_YARD,&house_0001_construction_collision,31,0,qlcg_building_material_pool+251499,11,123},26344,772,2094},

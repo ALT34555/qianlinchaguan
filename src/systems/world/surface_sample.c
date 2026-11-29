@@ -46,7 +46,7 @@ static int chunk_material(const MacroWorld *w,int cx,int cz,int base) {
     qlcg_chunk_shape(h,&relief,&slope,&relative);
     float aridity=w->rainfall[cell]/fmaxf(150,w->evaporation[cell]);
     int type=qlcg_classify_chunk(false,false,false,false,false,h[4],w->temperature[cell],
-                                aridity,relief,slope,relative,0);
+                                aridity,relief,slope,relative);
     return qlcg_chunk_material(type);
 }
 int qlcg_world_natural_chunk_material(const MacroWorld *w,int cx,int cz) { return chunk_material(w,cx,cz,0); }
@@ -260,6 +260,11 @@ static float shore_depth_at(float h,float wl,float shore_level) {
     return shore_level>-1e8f?fminf(0,shore_level-h):-1.0f;
 }
 
+static int surface_water_kind(int kind,float bed,float level) {
+    if (level<=bed+.02f) return WATER_KIND_DRY;
+    return kind==WATER_KIND_DRY?WATER_KIND_LAKE:kind;
+}
+
 static void water_fill(const MacroWorld *w, const MacroSample *s, const HydrologySample *nw,
                        float wx, float wz, float bed, float wl, int season_idx,
                        const LakeShoreField *lf, SurfaceWater *out, IceSite *out_site) {
@@ -270,13 +275,10 @@ static void water_fill(const MacroWorld *w, const MacroSample *s, const Hydrolog
     float h = bed;
     out->bed = h;
     out->shore_depth = shore_depth_at(h,wl,nw->shore_level);
-    int kind = nw->kind;
+    int kind = surface_water_kind(nw->kind,h,wl);
 
     int form = WATER_FORM_NORMAL;
-    if (wl <= h + 0.02f) {
-        wl = -1e9f;
-        kind = WATER_KIND_DRY;
-    } else if (kind == WATER_KIND_DRY) kind = WATER_KIND_LAKE;
+    if (kind==WATER_KIND_DRY) wl=-1e9f;
 
     /* 原始流速：静水为零，瀑布取落差速度，先于结冰计算 */
     float raw = 0.0f;
@@ -305,6 +307,8 @@ static void water_fill(const MacroWorld *w, const MacroSample *s, const Hydrolog
     out->decorative  = nw->decorative!=0;
     out->near_source_drop=nw->near_source_drop;
     out->station=nw->station;
+    if (out->station.source==QLCG_RIVER_STATION_MACRO && w->opt.cave_generation<QLCG_CAVES_LANDFORMS)
+        out->station=(RiverStation){0};
     out->channel_depth=nw->channel_depth;
     out->width_m     = nw->width_m;
     out->river_sediment=(uint8_t)(255*qlcg_clampf(nw->sediment,0,1)+.5f);
@@ -382,19 +386,38 @@ void qlcg_sample_water(const MacroWorld *w,float x,float z,int season,SurfaceWat
 /* 合并采样：标量与水体一次算齐 */
 static void surface_geometry(const MacroWorld *w,const QlcgFoundations *sites,float wx,float wz,int source_mode,
                              MacroSample *s,HydrologySample *nw,LakeShoreField *lf,
-                             float *h,float *wl,float *wet,float *desert,float *forest,CoastSample *coast) {
+                             float *h,float *wl,float *wet,float *desert,float *forest,CoastSample *coast,
+                             QlcgNaturalSurfacePoint *ground,bool event) {
     SurfaceMacroContext c=qlcg_macro_context(w,wx,wz);
     macro_sample(w,c,s);
     *lf=qlcg_lake_field(w,wx,wz);
     *h=qlcg_lake_height(lf,(float)qlcg_natural_detail_coast_context(w,wx,wz,&c,coast));
     qlcg_hydrology_sample(w,s->idx,wx,wz,*h,lf,nw,source_mode);
     *h-=nw->cut;
-    *wl=event_water_level(w,wx,wz,nw->level);
+    *wl=event?event_water_level(w,wx,wz,nw->level):nw->level;
     *wet=fmaxf(s->moisture,nw->damp); *desert=s->desert; *forest=s->forest;
     qlcg_surface_apply_deltas(w,wx,wz,h,wl,wet,desert,forest);
     qlcg_chd_sample(w,wx,wz,h,wl,forest);
+    if (ground) {
+        ground->height=*h;
+        ground->flow_x=nw->ve;
+        ground->flow_z=-nw->vn;
+        ground->water_kind=(uint8_t)surface_water_kind(nw->kind,*h,*wl);
+        ground->salt_source=ground->water_kind!=WATER_KIND_DRY && nw->source_effects.salt==255;
+    }
     if (sites && sites->count) *h=qlcg_foundations_height(sites,wx,wz,*h);
     if (*wl <= *h+.02f) *wl=-1e9f;
+}
+
+QlcgOwnershipWater qlcg_surface_ownership_water(const MacroWorld *w,float x,float z) {
+    MacroSample macro;
+    HydrologySample water;
+    LakeShoreField lake;
+    float height,level,wet,desert,forest;
+    surface_geometry(w,NULL,x,z,1,&macro,&water,&lake,&height,&level,&wet,&desert,&forest,NULL,NULL,false);
+    int kind=level>height+.02f?water.kind:WATER_KIND_DRY;
+    if (kind==WATER_KIND_DRY && level>height+.02f) kind=WATER_KIND_STATIC;
+    return (QlcgOwnershipWater){kind,water.lake_body,water.station,height,level};
 }
 
 float qlcg_surface_before_foundations(const MacroWorld *w,float wx,float wz) {
@@ -402,7 +425,7 @@ float qlcg_surface_before_foundations(const MacroWorld *w,float wx,float wz) {
     HydrologySample nw;
     LakeShoreField lf;
     float h,wl,wet,desert,forest;
-    surface_geometry(w,NULL,wx,wz,1,&s,&nw,&lf,&h,&wl,&wet,&desert,&forest,NULL);
+    surface_geometry(w,NULL,wx,wz,1,&s,&nw,&lf,&h,&wl,&wet,&desert,&forest,NULL,NULL,true);
     return h;
 }
 
@@ -413,7 +436,7 @@ void qlcg_sample_surface_detail_map(const MacroWorld *w,double wx,double wz,
     LakeShoreField lf;
     float wet,desert,forest;
     CoastSample coast;
-    surface_geometry(w,NULL,(float)wx,(float)wz,0,&s,&nw,&lf,&out->h,&out->wl,&wet,&desert,&forest,&coast);
+    surface_geometry(w,NULL,(float)wx,(float)wz,0,&s,&nw,&lf,&out->h,&out->wl,&wet,&desert,&forest,&coast,NULL,true);
     out->coast_tint=coast.weight*(coast.sand-coast.mud);
     out->wet_gain=0;
     out->temp=s.temperature;
@@ -425,13 +448,13 @@ void qlcg_sample_surface_detail_map(const MacroWorld *w,double wx,double wz,
 void qlcg_sample_surface_water_prepared(const MacroWorld *w,const QlcgFoundations *sites,float wx,float wz,int season_idx,
                                float *out_h, float *out_wl, float *out_temp, float *out_wet,
                                float *out_desert, float *out_forest, float *out_aridity,
-                               float *out_uplift, SurfaceWater *out_water, IceSite *out_ice) {
+                               float *out_uplift, SurfaceWater *out_water, IceSite *out_ice,QlcgNaturalSurfacePoint *ground) {
     MacroSample s;
     HydrologySample nw;
     LakeShoreField lf;
     float h,wl,bwt,bds,bfr;
     CoastSample coast;
-    surface_geometry(w,sites,wx,wz,1,&s,&nw,&lf,&h,&wl,&bwt,&bds,&bfr,&coast);
+    surface_geometry(w,sites,wx,wz,1,&s,&nw,&lf,&h,&wl,&bwt,&bds,&bfr,&coast,ground,true);
     if (out_h)       *out_h       = h;
     if (out_wl)      *out_wl      = wl;
     if (out_temp)    *out_temp    = s.temperature;
@@ -453,5 +476,5 @@ void qlcg_sample_surface_water(const MacroWorld *w,float wx,float wz,int season,
     SurfaceWater *water,IceSite *ice) {
     QlcgFoundations sites;
     qlcg_foundations_collect(w,wx,wz,false,&sites);
-    qlcg_sample_surface_water_prepared(w,&sites,wx,wz,season,h,wl,temp,wet,desert,forest,aridity,uplift,water,ice);
+    qlcg_sample_surface_water_prepared(w,&sites,wx,wz,season,h,wl,temp,wet,desert,forest,aridity,uplift,water,ice,NULL);
 }

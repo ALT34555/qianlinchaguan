@@ -5,8 +5,8 @@
 #include "core/math_util.h"
 #include "../systems/world/model/plant_material.h"
 #include "../systems/world/model/plant_def.h"
-#include "../systems/world/model/rock_material.h"
-#include "../systems/world/model/rock_def.h"
+#include "../systems/world/model/rocks/rock_material.h"
+#include "../systems/world/model/rocks/rock_def.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,18 +27,28 @@ typedef struct PropSpriteCache {
 } PropSpriteCache;
 static PropSpriteCache *g_sprite_cache;
 
-static bool make_path(char *out, size_t cap, const char *root, bool rock,
-                      int cat, const char *id) {
-    if (!out || !root || !id) return false;
-    if (rock) return snprintf(out, cap, "%s/rocks/%s.png", root, id) > 0;
+static bool make_plant_path(char *out, size_t cap, const char *root, int cat, const char *id) {
     const char *category = qlcg_pd_category_key(cat);
-    return category && snprintf(out, cap, "%s/plants/%s/%s.png", root, category, id) > 0;
+    if (!category) return false;
+    int n = snprintf(out, cap, "%s/plants/%s/%s.png", root, category, id);
+    return n > 0 && (size_t)n < cap;
 }
 
 static bool load_png_utf8(const char *path, uint8_t **px, int *w, int *h) {
     wchar_t wpath[512];
     if (qlcg_utf8_to_wide(path, wpath, 512) <= 0) return false;
     return qlcg_png_load_bgra(wpath, px, w, h);
+}
+
+static bool load_rock_sprite(const char *root, int index, uint8_t **px, int *w, int *h) {
+    const char *id = qlcg_rock_id(index);
+    const char *category = qlcg_rock_sprite_category(index);
+    if (!category) return false;
+    char path[512];
+    int n = snprintf(path, sizeof(path), "%s/rocks/%s/%s.png", root, category, id);
+    if (n > 0 && (size_t)n < sizeof(path) && load_png_utf8(path, px, w, h)) return true;
+    n = snprintf(path, sizeof(path), "%s/rocks/%s.png", root, id);
+    return n > 0 && (size_t)n < sizeof(path) && load_png_utf8(path, px, w, h);
 }
 
 /* 单季内容包围盒；整格透明返回 false */
@@ -155,7 +165,7 @@ bool qlcg_prop_sprites_init(PropSprites *ps, const char *root) {
             int first=next_tile;
             next_tile+=PD_SEASON_COUNT;
             snprintf(stem,sizeof(stem),"%s%s",id,mount?"@hanging":"");
-            if (!make_path(path,sizeof(path),root,false,cat,stem) || !load_png_utf8(path,&px,&w,&h) ||
+            if (!make_plant_path(path,sizeof(path),root,cat,stem) || !load_png_utf8(path,&px,&w,&h) ||
                 w!=QLCG_SPRITE_TILE || h!=QLCG_SPRITE_TILE*PD_SEASON_COUNT) {
                 free(px);missing++;continue;
             }
@@ -167,12 +177,9 @@ bool qlcg_prop_sprites_init(PropSprites *ps, const char *root) {
         }
     }
     for (int i = 0; i < rocks; i++) {
-        const char *id = qlcg_rock_id(i);
-        char path[512];
         uint8_t *px = NULL;
         int w = 0, h = 0;
-        if (!id || !make_path(path, sizeof(path), root, true, 0, id) ||
-            !load_png_utf8(path, &px, &w, &h) ||
+        if (!load_rock_sprite(root, i, &px, &w, &h) ||
             w != QLCG_SPRITE_TILE || h != QLCG_SPRITE_TILE * PD_SEASON_COUNT) {
             missing++;
             free(px);

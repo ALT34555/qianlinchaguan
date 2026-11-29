@@ -166,7 +166,7 @@ int qlcg_river_map_path(const MacroWorld *w,int cell,RiverMapPoint *out,int capa
     int count=visible_path(c,points,capacity<RIVER_CURVE_POINTS?capacity:RIVER_CURVE_POINTS);
     for (int k=0;k<count;k++) {
         const CurvePoint *p=points+k;
-        out[k]=(RiverMapPoint){p->wx,p->wz,qlcg_river_curve_head_width(c,p->arc,p->width)};
+        out[k]=(RiverMapPoint){p->wx,p->wz,qlcg_river_curve_head_width(c,p->arc,p->width),p->arc};
     }
     return count;
 }
@@ -329,7 +329,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         out->bank_distance=(float)fmax(0.0,radius-distance);
         out->lateral=(float)qlcg_clampd(distance/fmax(1e-6,radius),0.0,1.0);
         out->discharge=(float)w->flow[i];
-        if(w->opt.cave_generation>=QLCG_CAVES_LANDFORMS)out->station=(RiverStation){i,QLCG_RIVER_STATION_MACRO,(float)arc};
+        out->station=(RiverStation){i,QLCG_RIVER_STATION_MACRO,(float)arc};
         out->channel_depth=w->river_level && isfinite(w->river_level[i])?(float)depth:0;
         out->grade=(float)fmax(fall_grade,fmax(0,(qlcg_river_curve_level(c,arc-24)-qlcg_river_curve_level(c,arc+24))/48));
     release_curve:
@@ -351,8 +351,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
                 out->east=(float)join->plan.east;
                 out->north=(float)-join->plan.south;
                 out->discharge=(float)w->flow[bank.cell];
-                if(w->opt.cave_generation>=QLCG_CAVES_LANDFORMS)
-                    out->station=(RiverStation){bank.cell,QLCG_RIVER_STATION_MACRO,(float)bank.arc};
+                out->station=(RiverStation){bank.cell,QLCG_RIVER_STATION_MACRO,(float)bank.arc};
                 out->width=(float)(bank.radius*2);
                 out->lateral=1;
             }

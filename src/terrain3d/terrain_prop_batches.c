@@ -5,7 +5,7 @@
 #include <string.h>
 #include "core/dev_tools.h"
 #include "systems/world/model/plant_material.h"
-#include "systems/world/model/rock_material.h"
+#include "systems/world/model/rocks/rock_material.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -32,23 +32,23 @@ static int upload_active_batches(struct TerrainPropCache *cache, PlantBatch **ba
     return total;
 }
 
-/* 近景全模型：乔灌12块/余330m，远退简模 */
+/* 超出细节距离的模型回退简模 */
 static int plant_form_at(const PropInstance *p, int setting, float px, float pz,
-                         float full_r2, float near_r2) {
+                         float detail_r2, float near_r2) {
     float dx = p->x - px, dz = p->z - pz;
     float d2 = dx * dx + dz * dz;
-    bool wide = p->category == PLANT_CAT_SHU || p->category == PLANT_CAT_GUAN;
-    if (d2 > (wide ? full_r2 : near_r2)) return qlcg_plant_placed_form(VEG_FORM_SIMPLE,p->hanging);
+    if (d2 > (qlcg_plant_uses_sprite(p->category) ? detail_r2 : near_r2))
+        return qlcg_plant_placed_form(VEG_FORM_SIMPLE,p->hanging);
     if (p->category == PLANT_CAT_SHUI && d2 > 96.0f*96.0f &&
         qlcg_shore_plant_index(qlcg_plant_species_id(p->species)) >= 0)
         return qlcg_plant_placed_form(VEG_FORM_SIMPLE,p->hanging);
     return qlcg_plant_placed_form(qlcg_plant_model_form(setting, p->shape_variant),p->hanging);
 }
 
-static void upload_plants(TerrainRenderer *tr,const RegionData *reg,int setting,float px,float pz) {
+static void upload_plants(TerrainRenderer *tr,const RegionData *reg,const GameSettings *s,float px,float pz) {
     struct TerrainPropCache *cache=tr->prop_cache;
     float near_r=qlcg_dev_prop_radius(QLCG_PROP_NEAR_M);
-    float full=QLCG_PROP_FULL_CHUNKS*CHUNK_SIZE;
+    float detail=(float)(qlcg_clampi(s->plant_detail_distance,0,MAX_RENDER_DISTANCE)*CHUNK_SIZE);
     for (int i=0;i<tr->plant_batch_count;i++) {
         PlantBatch *b=tr->plants+i;
         b->inst_count=0;
@@ -62,7 +62,7 @@ static void upload_plants(TerrainRenderer *tr,const RegionData *reg,int setting,
         const PropInstance *p=reg->trees+i;
         int key=-1;
         if (p->species<255 && p->visual_season<PD_SEASON_COUNT) {
-            int form=plant_form_at(p,setting,px,pz,full*full,near_r*near_r);
+            int form=plant_form_at(p,s->vegetation_form,px,pz,detail*detail,near_r*near_r);
             key=qlcg_plant_batch_key(p->species,p->visual_season,form);
             if (!cache->counts[key]++) cache->active_keys[used++]=key;
         }
@@ -201,7 +201,7 @@ static int upload_prop_fallback(GLuint vbo, const PropInstance *props, int count
 
 void qlcg_prop_batches_upload(TerrainRenderer *tr, const RegionData *reg, const GameSettings *s,
                          float px, float pz) {
-    upload_plants(tr, reg, s->vegetation_form, px, pz);
+    upload_plants(tr, reg, s, px, pz);
     float scale = s->vegetation_form == VEG_FORM_SIMPLE ? 0.85f : 1.0f;
     tr->tree_inst_count = tr->plant_inst_total ? 0
         : upload_prop_fallback(tr->tree_inst_vbo, reg->trees, reg->tree_count, scale);

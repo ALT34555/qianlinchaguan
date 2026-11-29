@@ -5,6 +5,8 @@
 #include "jd_astronomy.h"
 
 #include <math.h>
+#include <limits.h>
+#include <stdint.h>
 
 #define D2R 0.017453292519943295
 
@@ -20,13 +22,18 @@ int qlcg_days_in_month(int year, int month) {
 
 int qlcg_gregorian_to_jdn(int year, int month, int day) {
     int a = (14 - month) / 12;
-    int y = year + 4800 - a;
+    int64_t shifted = (int64_t)year + 4800 - a;
+    int64_t cycles = (shifted >= 0 ? shifted : shifted - 399) / 400;
+    int y = (int)(shifted - cycles * 400);
     int m = month + 12 * a - 3;
-    return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+    int64_t jdn=146097*cycles+day+(153*m+2)/5+365*y+y/4-y/100-32045;
+    return jdn<INT_MIN?INT_MIN:jdn>INT_MAX?INT_MAX:(int)jdn;
 }
 
 void qlcg_jdn_to_gregorian(int jdn, int *year, int *month, int *day) {
-    int a = jdn + 32044;
+    int64_t shifted = (int64_t)jdn + 32044;
+    int64_t cycles = (shifted >= 0 ? shifted : shifted - 146096) / 146097;
+    int a = (int)(shifted - cycles * 146097);
     int b = (4 * a + 3) / 146097;
     int c = a - (146097 * b) / 4;
     int d = (4 * c + 3) / 1461;
@@ -34,11 +41,17 @@ void qlcg_jdn_to_gregorian(int jdn, int *year, int *month, int *day) {
     int m = (5 * e + 2) / 153;
     *day = e - (153 * m + 2) / 5 + 1;
     *month = m + 3 - 12 * (m / 10);
-    *year = 100 * b + d - 4800 + m / 10;
+    *year = (int)(400 * cycles) + 100 * b + d - 4800 + m / 10;
 }
 
 int qlcg_weekday_of(int jdn) {
-    return (((jdn + 1) % 7) + 7) % 7;
+    return (jdn % 7 + 8) % 7;
+}
+
+bool qlcg_unix_day_jdn(double day, int *jdn) {
+    if (!(day >= INT_MIN && day <= INT_MAX - QLCG_UNIX_EPOCH_JDN)) return false;
+    *jdn = QLCG_UNIX_EPOCH_JDN + (int)day;
+    return true;
 }
 
 double qlcg_norm360(double deg) {

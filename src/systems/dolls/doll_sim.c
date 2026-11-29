@@ -1,10 +1,12 @@
 #include "../world/world_lot.h"
 #include "doll_sim.h"
+#include "core/math_util.h"
 #include "../calendar/jd_astronomy.h"
 #include "../calendar/lunar_calendar.h"
 #include "../world/world_settlement.h"
-#include "../world/model/building_model.h"
+#include "../world/model/buildings/building_model.h"
 #include "../world/world_civ_economy.h"
+#include "../world/world_farm_work.h"
 #include "../world/world_culture.h"
 #include <math.h>
 #include <string.h>
@@ -20,8 +22,9 @@ QlcgDollDayKind qlcg_doll_day_kind(double unix_ms,int utc_offset_minutes) {
     static struct {int jdn;QlcgDollDayKind kind;} cache[DAY_CACHE];
     double day=floor((unix_ms+(double)utc_offset_minutes*60000)/QLCG_MS_PER_DAY);
     QlcgDollDayKind kind=weekly_day_kind(day);
-    if(!isfinite(day)||day< -1000000||day>=1000000)return kind;
-    int jdn=QLCG_UNIX_EPOCH_JDN+(int)day;
+    int jdn;
+    if (!qlcg_unix_day_jdn(day,&jdn) || jdn<qlcg_gregorian_to_jdn(-2999,1,1) ||
+        jdn>qlcg_gregorian_to_jdn(9999,12,31)) return kind;
     unsigned slot=(unsigned)jdn%DAY_CACHE;
     if(cache[slot].jdn==jdn)return cache[slot].kind;
     QlcgChineseDate lunar;
@@ -39,12 +42,13 @@ QlcgDollDayKind qlcg_doll_day_kind(double unix_ms,int utc_offset_minutes) {
 QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,int utc_offset_minutes) {
     if (!camp->culture) return qlcg_doll_day_kind(unix_ms,utc_offset_minutes);
     double day=floor((unix_ms+(double)utc_offset_minutes*60000)/QLCG_MS_PER_DAY);
-    if (day>=-1000000 && day<1000000) {
-        static int cached_day=INT32_MIN,month,date;
-        if ((int)day!=cached_day) {
+    int jdn;
+    if (qlcg_unix_day_jdn(day,&jdn)) {
+        static int cached_jdn=INT32_MIN,month,date;
+        if (jdn!=cached_jdn) {
             int year;
-            qlcg_jdn_to_gregorian(QLCG_UNIX_EPOCH_JDN+(int)day,&year,&month,&date);
-            cached_day=(int)day;
+            qlcg_jdn_to_gregorian(jdn,&year,&month,&date);
+            cached_jdn=jdn;
         }
         if (month==camp->culture->observances.month && date==camp->culture->observances.day)
             return DOLL_DAY_FESTIVAL;
@@ -127,11 +131,18 @@ bool qlcg_doll_sample_resident(const QlcgDollCamp *camp,int slot,int role,uint32
     memcpy(context.campfire,camp->campfire,sizeof(context.campfire));
     if(role==DOLL_ROLE_GATHER)context.work[0]-=QLCG_SETTLEMENT_PLAZA_X;
     if(camp->has_world&&role==DOLL_ROLE_GATHER) {
-        const QlcgFarmPlot *plots=camp->plots;
-        context.work_available=camp->plot_count>0;
-        if(camp->plot_count) {
-            float x=(float)(plots[0].cx-f->cx)*CHUNK_SIZE+plots[0].work_x;
-            float z=(float)(plots[0].cz-f->cz)*CHUNK_SIZE+plots[0].work_z;
+        float x=camp->field_station[0],z=camp->field_station[1];
+        context.work_available=camp->has_field_station;
+        if(!context.work_available && camp->plot_count) {
+            const QlcgFarmPlot *plot=camp->plots;
+            QlcgFarmWorkPoint point;
+            if(qlcg_farm_plot_work(plot,0,&point)) {
+                x=(float)(plot->cx-f->cx)*CHUNK_SIZE+point.foot[0];
+                z=(float)(plot->cz-f->cz)*CHUNK_SIZE+point.foot[2];
+                context.work_available=true;
+            }
+        }
+        if(context.work_available) {
             context.work[0]=x*c+z*s-QLCG_SETTLEMENT_PLAZA_X;context.work[1]=-x*s+z*c;
         }
     }
@@ -169,7 +180,12 @@ bool qlcg_doll_sample_town(const MacroWorld *w,const TerritoryFaction *f,int ind
     const QlcgLot *lot=qlcg_lot_local(w,f->town_cx+r->dx,f->town_cz+r->dz);
     float yaw=lot?lot->turn*1.570796327f:0;
     QlcgDollCamp layout={.faction=f,.culture=qlcg_culture_for_faction(w,f),.cosine=cosf(yaw),.sine=sinf(yaw),.yaw=yaw};
-    if (lot) for (int i=0;i<lot->count;i++) {
+    if (lot && lot->type==LOT_CUSTOM) {
+        int door=qlcg_lot_primary_entrance(lot);
+        if (qlcg_lot_entrance_ready(lot,door)) {
+            layout.parts[0]=lot->parts[door];layout.part_count=1;
+        }
+    } else if (lot) for (int i=0;i<lot->count;i++) {
         const QlcgBuildingModel *model=qlcg_lot_model(lot->parts[i].model);
         if (model && model->kind==QLCG_BUILDING_ROOM) {
             layout.parts[0]=lot->parts[i];layout.part_count=1;break;
@@ -247,13 +263,37 @@ float qlcg_doll_render_phase(const QlcgDollSample *sample,double real_seconds) {
     cycles+=(sample->id&255)/256.0;
     return isfinite(cycles)?(float)(cycles-floor(cycles)):0;
 }
-void qlcg_doll_render_pose(const QlcgDollSample *sample,double real_seconds,float out[QLCG_DOLL_BONE_COUNT*16]) {
+static void render_regular_pose(const QlcgDollSample *sample,double real_seconds,float out[QLCG_DOLL_BONE_COUNT*16]) {
     QlcgDollAction action=qlcg_doll_render_action(sample);
     if(action==QLCG_DOLL_WALK||action==QLCG_DOLL_RUN) {
         double idle=real_seconds/qlcg_doll_action_duration(QLCG_DOLL_IDLE)+(sample->id&255)/256.0;
         float gait=sample->state==DOLL_STATE_RUN?2:sample->gait;
         qlcg_doll_gait_pose(sample->gait_phase,(float)(idle-floor(idle)),gait,sample->body,out);
     } else qlcg_doll_shaped_pose(action,qlcg_doll_render_phase(sample,real_seconds),sample->body,out);
+}
+void qlcg_doll_render_work_pose(const QlcgDollSample *sample,double real_seconds,float blend,
+                                float out[QLCG_DOLL_BONE_COUNT*16]) {
+    if (!sample->work.active || !(blend>0) || !(sample->scale>.01f)) {
+        render_regular_pose(sample,real_seconds,out);
+        return;
+    }
+    const float c=cosf(sample->yaw),s=sinf(sample->yaw),m=1/sample->scale;
+    const float target[3]={m*(sample->work.dx*c-sample->work.dz*s),m*sample->work.height,
+                           m*(sample->work.dx*s+sample->work.dz*c)};
+    QlcgDollBody body=sample->body;
+    body.scale=sample->scale;
+    const QlcgDollAction action=qlcg_doll_render_action(sample);
+    const float phase=qlcg_doll_render_phase(sample,real_seconds);
+    if (blend<1 && (action==QLCG_DOLL_WALK || action==QLCG_DOLL_RUN)) {
+        float gait[QLCG_DOLL_BONE_COUNT*16];
+        render_regular_pose(sample,real_seconds,gait);
+        qlcg_doll_work_pose(action,phase,body,target,1,out);
+        for (int i=0;i<QLCG_DOLL_BONE_COUNT*16;i++) out[i]=qlcg_lerpf(gait[i],out[i],blend);
+    } else qlcg_doll_work_pose(action,phase,body,target,blend,out);
+}
+void qlcg_doll_render_pose(const QlcgDollSample *sample,double real_seconds,float out[QLCG_DOLL_BONE_COUNT*16]) {
+    if(sample->work.active && !sample->moving) qlcg_doll_render_work_pose(sample,real_seconds,1,out);
+    else render_regular_pose(sample,real_seconds,out);
 }
 float qlcg_doll_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f) {
     return qlcg_civ_labor_efficiency(w,f);

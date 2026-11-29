@@ -1,8 +1,11 @@
 #include "systems/world/world_polity.h"
 #include "systems/world/world_town.h"
 #include "systems/world/world_claims.h"
+#include "systems/world/world_civ_economy.h"
 /* 舆图资源：上下文、纹理上传与视图复位 */
 #include "atlas_view.h"
+#include "systems/world/world_water_claims.h"
+#include "systems/world/chunk_types.h"
 #include "../core/math_util.h"
 #include "../core/dev_tools.h"
 #include <stdlib.h>
@@ -74,20 +77,34 @@ bool qlcg_atlas_init(AtlasRenderer *ar) {
 }
 
 void qlcg_atlas_inspect_hover(AtlasRenderer *ar,const MacroWorld *w,int cx,int cz) {
+    ar->hover_is_water=false;
     if(!w || !qlcg_world_chunk_explored(w,cx,cz)) {
         ar->hover_world=NULL;ar->hover_info=(ChunkInspectInfo){0};return;
     }
+    uint32_t farms=qlcg_civ_farms_revision(w);
     if(ar->hover_world==w && ar->hover_cx==cx && ar->hover_cz==cz &&
        ar->hover_delta==w->delta_version && ar->hover_surface==w->surface_revision &&
-       ar->hover_territory==w->territory_revision && ar->hover_artificial==w->opt.artificial_enabled && ar->hover_cached_info.type_def) {
+       ar->hover_territory==w->territory_revision && ar->hover_farms==farms && ar->hover_water==w->water_claim_revision &&
+       ar->hover_artificial==w->opt.artificial_enabled && ar->hover_cached_info.natural_type_def) {
         ar->hover_info=ar->hover_cached_info;return;
     }
     qlcg_world_inspect_chunk(w,cx,cz,&ar->hover_info);
     ar->hover_cached_info=ar->hover_info;
     ar->hover_world=w;ar->hover_cx=cx;ar->hover_cz=cz;
     ar->hover_delta=w->delta_version;ar->hover_surface=w->surface_revision;
-    ar->hover_territory=w->territory_revision;
+    ar->hover_territory=w->territory_revision;ar->hover_farms=farms;
+    ar->hover_water=w->water_claim_revision;
     ar->hover_artificial=w->opt.artificial_enabled;
+}
+
+void qlcg_atlas_inspect_water(AtlasRenderer *ar,const MacroWorld *w,double x,double z) {
+    if (!w || ar->hover_world!=w || !w->faction_count) return;
+    QlcgWaterTarget target;
+    if (!qlcg_water_target(w,x,z,&target)) return;
+    ar->hover_is_water=true;
+    int id=qlcg_water_owner(w,&target);
+    ar->hover_info.territory=id>=0?w->factions+id:NULL;
+    ar->hover_info.artificial_type_id=id>=0?QLCG_CHUNK_OWNED:0;
 }
 
 void qlcg_atlas_release_world(AtlasRenderer *ar) {
@@ -95,6 +112,7 @@ void qlcg_atlas_release_world(AtlasRenderer *ar) {
     ar->has_selection=false;ar->sel_info=(ChunkInspectInfo){0};
     ar->roster_open=false;ar->roster_choice=(QlcgDollRef){0};
     qlcg_atlas_rivers_release(ar);
+    qlcg_atlas_water_release(ar);
     qlcg_atlas_vegetation_release(ar);
     qlcg_atlas_chunk_labels_release(ar);
     qlcg_atlas_polity_marks_release(ar);
@@ -404,6 +422,7 @@ static void update_world(AtlasRenderer *ar,const MacroWorld *w,bool force_full) 
     bool changed_world=ar->detail_world!=w;
     if(changed_world) {
         qlcg_atlas_rivers_release(ar);
+        qlcg_atlas_water_release(ar);
         qlcg_atlas_vegetation_release(ar);
         qlcg_atlas_chunk_labels_release(ar);
         qlcg_atlas_tiles_destroy(ar->tiles);ar->tiles=NULL;

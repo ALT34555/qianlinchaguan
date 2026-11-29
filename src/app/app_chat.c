@@ -1,6 +1,8 @@
 /* 斜杠指令分发 */
 #include "app/app_state.h"
+#include "app/app_doll_control.h"
 #include "core/dev_tools.h"
+#include "systems/dolls/doll_life.h"
 #include "systems/world/climate_season.h"
 
 /* 世界生成参数查看与就地重建，对齐 base 创建器 */
@@ -103,7 +105,12 @@ static void world_param_command(const char *cmd) {
 }
 
 
-/* 历法设置：模式/起始日/流速，改动重建时钟 */
+static int chat_calendar_year(void) {
+    int year=g_app.creator_opt.start_year;
+    return g_app.creator_opt.calendar_mode!=CALENDAR_YUAN && year<=0?year-1:year;
+}
+
+/* 历法设置与时钟重建 */
 static void calendar_command(const char *cmd) {
     char reply[160];
     const char *arg = cmd + 10;   /* 跳过 "/calendar." */
@@ -118,13 +125,16 @@ static void calendar_command(const char *cmd) {
         else { app_push_chat(tr("chat.usage.calendarMode")); return; }
     } else if (strncmp(arg, "date", 4) == 0) {
         int y = 0, m = 0, d = 0;
-        if (sscanf(arg + 4, "%d-%d-%d", &y, &m, &d) != 3) {
+        if (sscanf(arg + 4, "%6d-%3d-%3d", &y, &m, &d) != 3) {
             app_push_chat(tr("chat.usage.calendarDate"));
             return;
         }
-        g_app.creator_opt.start_year = qlcg_clampi(y, 1000, 3000);
-        g_app.creator_opt.start_month = qlcg_clampi(m, 1, 12);
-        g_app.creator_opt.start_day = qlcg_clampi(d, 1, 31);
+        bool yuan=g_app.creator_opt.calendar_mode==CALENDAR_YUAN;
+        y=qlcg_clampi(y,yuan?0:-3000,9999);
+        g_app.creator_opt.start_year = !yuan && y<0 ? y+1 : y;
+        g_app.creator_opt.start_month = g_app.creator_opt.calendar_mode==CALENDAR_LUNAR && m<0 ?
+            -qlcg_clampi(-m,1,12) : qlcg_clampi(m,1,12);
+        g_app.creator_opt.start_day = qlcg_clampi(d, 1, app_creator_month_days(&g_app.creator_opt));
     } else if (strncmp(arg, "speed", 5) == 0) {
         double spd = atof(arg + 5);
         g_app.creator_opt.creation_time_speed = qlcg_clampf((float)spd, 0.0f, 240.0f);
@@ -136,7 +146,7 @@ static void calendar_command(const char *cmd) {
     } else if (strncmp(arg, "info", 4) == 0) {
         snprintf(reply, sizeof(reply), tr("chat.creator.info"),
                  qlcg_calendar_mode_name(g_app.creator_opt.calendar_mode),
-                 g_app.creator_opt.start_year, g_app.creator_opt.start_month,
+                 chat_calendar_year(), g_app.creator_opt.start_month,
                  g_app.creator_opt.start_day, g_app.creator_opt.creation_time_speed);
         app_push_chat(reply);
         return;
@@ -145,11 +155,22 @@ static void calendar_command(const char *cmd) {
         return;
     }
 
-    qlcg_calendar_init(&g_app.clock, g_app.creator_opt.calendar_mode,
-                       g_app.creator_opt.start_year, g_app.creator_opt.start_month,
-                       g_app.creator_opt.start_day, g_app.creator_opt.creation_time_speed);
+    g_app.creator_opt.start_year=qlcg_clampi(g_app.creator_opt.start_year,
+        g_app.creator_opt.calendar_mode==CALENDAR_YUAN?0:-2999,9999);
+    if (g_app.creator_opt.calendar_mode!=CALENDAR_LUNAR)
+        g_app.creator_opt.start_month=qlcg_clampi(abs(g_app.creator_opt.start_month),1,12);
+    g_app.creator_opt.start_day=qlcg_clampi(g_app.creator_opt.start_day,1,app_creator_month_days(&g_app.creator_opt));
+    qlcg_calendar_init_jd(&g_app.clock,g_app.creator_opt.calendar_mode,app_creator_date_jdn(&g_app.creator_opt),
+                          8./24.,g_app.creator_opt.creation_time_speed);
     qlcg_calendar_snapshot(&g_app.clock, 0, &g_app.snap);
     qlcg_world_jump_artificial_date(g_app.world,g_app.clock.unix_ms,g_app.player_cx,g_app.player_cz);
+    QlcgDollRef host;
+    if (app_doll_controlled(&host)) {
+        MacroWorld *home=NULL;
+        app_doll_lookup(host,&home,NULL);
+        if (home) qlcg_doll_life_clock(home,qlcg_doll_settled_time(home,g_app.clock.unix_ms));
+        app_doll_check_host();
+    }
     if (g_app.region && g_app.world) {
         int season = g_app.world->plant_season_forced ? g_app.snap.season_index
                    : qlcg_climate_season_index(g_app.world, g_app.region->site_cell, &g_app.snap);
@@ -158,7 +179,7 @@ static void calendar_command(const char *cmd) {
     }
     snprintf(reply, sizeof(reply), tr("chat.calendar.switched"),
              qlcg_calendar_mode_name(g_app.creator_opt.calendar_mode),
-             g_app.creator_opt.start_year, g_app.creator_opt.start_month, g_app.creator_opt.start_day);
+             chat_calendar_year(), g_app.creator_opt.start_month, g_app.creator_opt.start_day);
     app_push_chat(reply);
     app_push_toast(reply);
 }
@@ -193,7 +214,9 @@ void app_exec_chat_command(const char *cmd) {
         app_push_toast(tr("chat.unlock.toast"));
         return;
     }
-    if (strncmp(cmd,"/world.river",12)==0&&(cmd[12]=='\0'||cmd[12]==' ')) {
+    if (!strncmp(cmd,"/world.road",11) && (cmd[11]=='\0' || cmd[11]==' ')) {
+        app_road_command(cmd+11);
+    } else if (strncmp(cmd,"/world.river",12)==0&&(cmd[12]=='\0'||cmd[12]==' ')) {
         app_river_craft_command(cmd+12);
     } else if (strcmp(cmd, "/world.astra events") == 0) {
         app_astra_report();

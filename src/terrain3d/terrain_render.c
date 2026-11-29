@@ -1,4 +1,5 @@
 #include "systems/world/cave_water.h"
+#include "systems/world/world_road.h"
 #include "terrain_surface_draw.h"
 #include "terrain_render_passes.h"
 #include "terrain_camera.h"
@@ -274,11 +275,20 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     qlcg_visual_bind(tr,terrain_prog);
+    bool have_roads=w->roads && w->roads->edges_used;
+    bool normals=have_roads && visual.enhanced && !visual.paint;
+    if(have_roads) {
+        qlcg_road_textures_load(&tr->road_textures,normals);
+        qlcg_road_textures_bind(&tr->road_textures,qlcg_gl_uniform(terrain_prog,"uRoadColorTexture"),
+            normals?qlcg_gl_uniform(terrain_prog,"uRoadNormalTexture"):-1);
+    }
+    glUniform1i(qlcg_gl_uniform(terrain_prog,"uRoadReady"),have_roads && tr->road_textures.color?
+        (normals && tr->road_textures.normal?2:1):0);
     qlcg_terrain_bind_edit_area(terrain_prog,tr,&edit_area,edit_opacity);
     glUniform4f(qlcg_gl_uniform(terrain_prog,"uLotGrid"),
-        (float)(tr->lot_grid_cx*32.0-tr->anchor_x),(float)(tr->lot_grid_cz*32.0-tr->anchor_z),
+        (float)(tr->lot_grid_x-tr->anchor_x),(float)(tr->lot_grid_z-tr->anchor_z),
         tr->build_camera && tr->lot_grid_detail && !tr->reflection_pass,tr->lot_grid_detail==2);
-    glUniform2f(qlcg_gl_uniform(terrain_prog,"uLotSize"),tr->lot_grid_width*32.f,tr->lot_grid_depth*32.f);
+    glUniform2f(qlcg_gl_uniform(terrain_prog,"uLotSize"),(float)tr->lot_grid_width,(float)tr->lot_grid_depth);
     glUniform1i(qlcg_gl_uniform(terrain_prog,"uUnderwater"),underwater?1:0);
     glUniformMatrix4fv(qlcg_gl_uniform(terrain_prog, "uMVP"), 1, GL_FALSE, relative_mvp);
     glUniform3f(qlcg_gl_uniform(terrain_prog, "uSunDir"), sx, sy, sz);
@@ -324,7 +334,7 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
                                     wx+cam_pos[0],wz+cam_pos[2],cam_pos,fwd,mvp);
         if(!qlcg_frustum_bounds(&frustum,&tr->chunks[slot].bounds)){qlcg_metrics.culled_chunks++;continue;}
         const TerrainChunkGPU *gpu = &tr->chunks[slot];
-        qlcg_terrain_queue_surface(tr,&batch,slot,wl>220.0f && !gpu->cliff_detail);
+        qlcg_terrain_queue_surface(tr,&batch,slot,wl>220.0f && !gpu->cliff_detail && !gpu->road_surface);
         if (gpu->cave_visible && gpu->cave_vertex_count) {
             if (last_cave < 0) first_cave = i;
             last_cave = i;
@@ -366,6 +376,7 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
         qlcg_terrain_draw_props(tr,reg,w,&visual,&frustum,relative_mvp,sky_bot,ground_band,aim,&outline);
     if(tr->reflection_pass) {
         if(draw_props) qlcg_terrain_settlement_fire(tr,reg,w,&visual,&frustum,rgt,up);
+        if(draw_props) qlcg_terrain_settlement_glass(tr,reg,w,&visual,&frustum,fwd,sky_bot);
         return;
     }
     qlcg_profile_end(QL_GPU_PROPS);qlcg_profile_begin(QL_GPU_REFLECTION);
@@ -382,6 +393,7 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
         qlcg_terrain_draw_water(tr,reg,&visual,&frustum,relative_mvp,sky_top,sky_bot,win_h,&edit_area,edit_opacity);
 
     if(draw_props) qlcg_terrain_settlement_fire(tr,reg,w,&visual,&frustum,rgt,up);
+    if(draw_props) qlcg_terrain_settlement_glass(tr,reg,w,&visual,&frustum,fwd,sky_bot);
     qlcg_visual_strokes(tr,reg);
 
     qlcg_terrain_draw_weather(tr,reg,&visual);

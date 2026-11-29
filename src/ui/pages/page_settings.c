@@ -14,6 +14,7 @@
 static int   s_layout_drag = -1;
 static float s_layout_off_x = 0.0f, s_layout_off_y = 0.0f;
 static bool s_key_bindings_open;
+static bool s_enhanced_lighting_open;
 
 #define SEL_ID_FONT     0x5E1EC7u
 #define SEL_ID_RES      0x5E1EC8u
@@ -137,6 +138,8 @@ static bool stage_graphics(bool device_editable) {
     next->graphics_preset = draft->graphics_preset;
     next->fov = draft->fov;
     next->render_distance = draft->render_distance;
+    next->shadow_distance = draft->shadow_distance;
+    next->plant_detail_distance = draft->plant_detail_distance;
     next->vegetation_distance = draft->vegetation_distance;
     next->vegetation_form = draft->vegetation_form;
     next->dense_vegetation = draft->dense_vegetation;
@@ -148,7 +151,6 @@ static bool stage_graphics(bool device_editable) {
     next->weather_atmosphere = draft->weather_atmosphere;
     next->decorative_clouds = draft->decorative_clouds;
     next->natural_physics = draft->natural_physics;
-    next->status_feedback = draft->status_feedback;
     next->mirror_reflections = draft->mirror_reflections;
     snprintf(next->resolution, sizeof(next->resolution), "%s", draft->resolution);
     next->hidpi_scale = draft->hidpi_scale;
@@ -570,6 +572,7 @@ static void draw_display_settings(UiLayout *layout, GameSettings *settings) {
     bool changed = preset >= 0 && preset != active;
     if (changed) qlcg_apply_display_preset(&next, (DisplayPreset)preset);
 
+    changed |= ui_layout_checkbox(layout, tr("settings.statusFeedback"), &next.status_feedback);
     changed |= ui_layout_checkbox(layout, tr("settings.clickIndicator"), &next.click_indicator);
     changed |= ui_layout_checkbox(layout, tr("settings.showTopBar"), &next.show_top_bar);
     int status = ui_layout_labeled_segments(layout, tr("character.display"), status_modes,
@@ -799,10 +802,13 @@ void render_screen_settings(UiContext *ui) {
                 const char *lnames[QLCG_MAX_LOCALES];
                 int nloc = qlcg_i18n_count();
                 if (nloc > 12) nloc = 12;
+                int current_locale = qlcg_i18n_get_index();
+                int lcur = qlcg_clampi(current_locale, 0, nloc - 1);
                 for (int i = 0; i < nloc; i++) {
-                    lnames[i] = qlcg_i18n_meta(i)->label;
+                    int index = qlcg_i18n_display_index(i);
+                    lnames[i] = qlcg_i18n_meta(index)->label;
+                    if (index == current_locale) lcur = i;
                 }
-                int lcur = qlcg_clampi(qlcg_i18n_get_index(), 0, nloc - 1);
                 float lh = ui_select_height(ui, 30.0f * z);
                 const char *rescan_lbl = tr("settings.language.rescan");
                 float btn_w = (float)ui_text_width_px(ui, UI_FACE_BODY, 11.5f * sc, false, rescan_lbl) + 28.0f * z;
@@ -985,6 +991,7 @@ void render_screen_settings(UiContext *ui) {
                 float rd_row = L.cursor;
                 if (ui_layout_slider(&L, tr("settings.renderDistance"), &rd, 4.0f, 32.0f, b)) {
                     s->render_distance = (int)roundf(rd);
+                    s->shadow_distance = qlcg_clampi(s->shadow_distance, 0, s->render_distance);
                     if (s->vegetation_distance > s->render_distance) {
                         s->vegetation_distance = s->render_distance;
                     }
@@ -1023,20 +1030,40 @@ void render_screen_settings(UiContext *ui) {
 
             ui_layout_divider(&L);
 
+            changed |= ui_layout_fold_checkbox(&L, tr("settings.enhancedLighting"),
+                                               &s_enhanced_lighting_open, &s->enhanced_lighting);
+            if (s_enhanced_lighting_open) {
+                ui_layout_indent_push(&L);
+                changed |= ui_layout_checkbox(&L, tr("settings.waterReflections"), &s->water_reflections);
+                changed |= ui_layout_checkbox(&L, tr("settings.mirrorReflections"), &s->mirror_reflections);
+                const struct { const char *key; int *value; int max; } distances[] = {
+                    { "settings.shadowDistance", &s->shadow_distance, s->render_distance },
+                    { "settings.plantDetailDistance", &s->plant_detail_distance, MAX_RENDER_DISTANCE },
+                };
+                for (int i = 0; i < (int)(sizeof(distances) / sizeof(distances[0])); i++) {
+                    float value = (float)*distances[i].value;
+                    int max = distances[i].max;
+                    char units[48];
+                    snprintf(units, sizeof(units), tr("settings.chunksUnit"), *distances[i].value);
+                    if (ui_layout_slider_steps(&L, tr(distances[i].key), &value, 0.0f, (float)max,
+                                               max + 1, 0.0f, NULL, units)) {
+                        *distances[i].value = (int)roundf(value);
+                        changed = true;
+                    }
+                }
+                ui_layout_indent_pop(&L);
+            }
+
             bool open = g_app.set_fold_visual;
             if (ui_layout_fold(&L, 0x5E1F01u, tr("settings.advancedVisuals"), &open)) {
                 ui_layout_indent_push(&L);
                 struct { const char *key; bool *v; } flags[] = {
-                    { "settings.enhancedLighting",    &s->enhanced_lighting },
                     { "settings.particles",          &s->particles },
-                    { "settings.waterReflections",   &s->water_reflections },
-                    { "settings.mirrorReflections",  &s->mirror_reflections },
                     { "settings.waterMist",          &s->water_mist },
                     { "settings.waterWaves",         &s->water_waves },
                     { "settings.weatherAtmosphere",  &s->weather_atmosphere },
                     { "settings.decorativeClouds",   &s->decorative_clouds },
                     { "settings.naturalPhysics",     &s->natural_physics },
-                    { "settings.statusFeedback",     &s->status_feedback },
                 };
                 for (int i = 0; i < (int)(sizeof(flags) / sizeof(flags[0])); i++) {
                     if (ui_layout_checkbox(&L, tr(flags[i].key), flags[i].v)) changed = true;
@@ -1410,7 +1437,7 @@ void render_screen_settings(UiContext *ui) {
                 changed=true;
             } else if (ui->select_result_id == SEL_ID_LANG) {
                 if (picked < qlcg_i18n_count()) {
-                    const QlLocaleMeta *m = qlcg_i18n_meta(picked);
+                    const QlLocaleMeta *m = qlcg_i18n_meta(qlcg_i18n_display_index(picked));
                     strncpy(s->locale, m->code, sizeof(s->locale) - 1);
                     qlcg_i18n_set_locale(m->code);
                     changed = true;

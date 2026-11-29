@@ -1,6 +1,7 @@
 /* planet_artificial */
 #include "planet_macro.h"
 #include "world_internal.h"
+#include "world_road.h"
 #include "world_civ_growth.h"
 #include "world_civ_economy.h"
 #include "world_claims.h"
@@ -56,6 +57,7 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
                 qlcg_world_seed_flag_settlement(w,w->factions+id,true);
                 w->territory_revision++;
                 qlcg_civ_economy_found(w,w->factions+id,cur_day,450,24);
+                qlcg_road_seed_town(w,w->factions+id);
                 break;
             }
             return;
@@ -85,9 +87,9 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
             nf->level = 0;
             w->claim_faction[target] = (int16_t)fid;
             w->claim_type[target] = 2;
-            w->chunk_type[target] = 9001;
             w->territory_revision++;
             qlcg_civ_economy_found(w,nf,cur_day,450,24);
+            qlcg_road_seed_town(w,nf);
         }
     }
 }
@@ -124,7 +126,8 @@ static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bo
     if (stop>cur_day) stop=cur_day;
     for (int day=previous_day+1;day<=stop;day++) {
         int64_t boundary=(int64_t)day*1440;
-        if (enabled && (!w->life_clock_ready || w->life_minute<boundary)) qlcg_doll_life_clock(w,boundary*60000.);
+        if (enabled && (!w->life_clock_ready || w->life_minute<boundary ||
+            (w->doll_tiered && w->life_minute==boundary))) qlcg_doll_life_clock(w,boundary*60000.);
         if (schedule) qlcg_schedule_natural_event(w,day,true);
         if (!qlcg_civ_economy_update(w,day-1,day,enabled)) break;
         w->last_civ_enabled=enabled;
@@ -141,11 +144,11 @@ static void simulate_tile(MacroWorld *w,double ms,int day,int cx,int cz,bool her
     bool tick=!w->life_clock_ready || floor(ms/60000.)!=w->life_minute;
     bool new_day=day!=w->last_civ_day;
     bool daily=!jump && w->opt.artificial_enabled && w->last_civ_day!=INT_MIN && day>w->last_civ_day;
-    if (!daily) qlcg_doll_life_clock(w,ms);
+    if (!daily) qlcg_doll_life_calendar(w,ms);
     qlcg_terrain_edit_clock(w,ms);
     if (daily) qlcg_flag_sites_advance(w,(double)w->last_civ_day);
     update_tile(w,day,cx,cz,jump,schedule,here,host);
-    if (daily && w->last_civ_day==day) qlcg_doll_life_clock(w,ms);
+    if (daily && w->last_civ_day==day) qlcg_doll_life_calendar(w,ms);
     if ((tick || new_day || jump) && (!daily || w->last_civ_day==day)) qlcg_flag_sites_advance(w,ms/86400000.);
     if ((tick || new_day) && !jump && w->last_civ_day==day) qlcg_civ_temple_observances(w,ms);
     if (tick && !jump && w->opt.artificial_enabled && w->last_civ_day==day) {

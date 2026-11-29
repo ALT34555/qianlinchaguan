@@ -166,15 +166,22 @@ void qlcg_source_surface_network(const MacroWorld *w,const SourceRiverNetwork *n
         RiverSource pool; qlcg_source_terminal_pool(n,n->edges+k,&pool);
         RiverSurfaceSample lake=*out; lake.kind=WATER_KIND_DRY; lake.level=-1e9f;
         qlcg_source_form_surface_mode(&pool,BASIN_TERMINAL,p.x-pool.x,p.z-pool.z,fmax(natural,pool.level),&lake);
-        if(lake.kind==WATER_KIND_LAKE||lake.kind==WATER_KIND_STATIC) *out=lake;
+        if(lake.kind==WATER_KIND_LAKE||lake.kind==WATER_KIND_STATIC) {
+            lake.lake_body=QLCG_SOURCE_LAKE_BODY+n->cell*QLCG_SOURCE_BODIES+SOURCE_RIVER_LIMIT+n->edges[k].source;
+            *out=lake;
+        }
     }
     for(int k=0;k<n->source_count;k++) {
         const RiverSource *s=n->sources+k;
         if(s->planned<0||s->planned==SOURCE_REGION_CHANNEL) continue;
         if(s->planned==SOURCE_REGION_MARSH&&channel_source>=0&&channel_source!=k)continue;
         int basin=s->planned==SOURCE_REGION_LAKE||s->planned==SOURCE_REGION_MARSH;
+        int kind=out->kind;
         qlcg_source_form_surface_mode(s,basin?BASIN_SPRING:s->connected?BASIN_HEAD:BASIN_SPRING,
                                       p.x-s->x,p.z-s->z,natural,out);
+        if (kind!=WATER_KIND_LAKE && (out->kind==WATER_KIND_LAKE ||
+            (out->kind==WATER_KIND_STATIC && out->station.source==-1-(int)(s->seed&0x3fffffffu))))
+            out->lake_body=QLCG_SOURCE_LAKE_BODY+n->cell*QLCG_SOURCE_BODIES+k;
     }
 }
 

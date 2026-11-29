@@ -134,10 +134,15 @@ static const char *GB_PLANT_FS_BODY =
     "}\n";
 
 static const char *PAINT_PROP_FS_BODY =
+    QLCG_POLISHED_GLASS
+    QLCG_BUILDING_FRAG_INPUTS
+#include "building_surface_shader.inc"
     "in vec3 vPos;\n"
     "in vec3 vNorm;\n"
     "in vec3 vCol;\n"
     "uniform vec3 uEye;\n"
+    "uniform vec3 uSunDir;\n"
+    "uniform float uLightScale;\n"
     "layout(location=0) out vec4 frag;\n"
     "vec3 prop_paint(vec3 own){\n"
     "  if(uPalette==2) return gb_ink_ramp(mix(0.28,0.85,1.0-gb_luma(own)));\n"
@@ -145,9 +150,20 @@ static const char *PAINT_PROP_FS_BODY =
     "  return own;\n"
     "}\n"
     "void main(){\n"
+    "  if(vSurfaceKind==2){frag=vec4(vCol*clamp(uLightScale,.15,1.0),vSurfaceOpacity);return;}\n"
+    "  if(uSurfaceBlend && vSurfaceKind==1 && !gl_FrontFacing)discard;\n"
     "  float air;\n"
-    "  vec3 c=gb_atmosphere(prop_paint(vCol),0.0,0.0,vPos,uEye,gl_FragCoord.xy,air);\n"
-    "  frag=vec4(c,mix(0.26,1.0,air));\n"
+    "  vec3 own=vCol;\n"
+    "  vec3 n=normalize(vNorm),view=normalize(uEye-vPos);\n"
+    "  if(vSurfaceKind==1){\n"
+    "    vec4 style=qlcgFinishResponse(vMaterialResponse,vTextureDepth,false);\n"
+    "    own=qlcgCustomSurface(own,vCol,n,view,uSunDir,vSurfaceTexture,vSurfacePos,style);\n"
+    "  }else{\n"
+    "    if(vBuildingMaterial>=0) own=qlcgSurface(own,n,view,uSunDir,vBuildingMaterial,vSurfacePos);\n"
+    "    if(vPolishedGlass>.5) own=qlcgPolishedGlass(own,n,view,uSunDir);\n"
+    "  }\n"
+    "  vec3 c=gb_atmosphere(prop_paint(own),0.0,0.0,vPos,uEye,gl_FragCoord.xy,air);\n"
+    "  frag=vec4(c,uSurfaceBlend?vSurfaceOpacity:mix(0.26,1.0,air));\n"
     "}\n";
 
 static const char *PAINT_FAR_VS =

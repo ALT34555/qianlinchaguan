@@ -171,19 +171,18 @@ static const ChunkTypeDef CHUNK_DEFS[] = {
     {  554, "554", "land_5_5_4", "热带砾陡峭", 0xA49D8BFFu, false, false, false, false, false, "陆地"},
     {  555, "555", "land_5_5_5", "热带砾雕刻", 0xA49D8BFFu, false, false, false, false, false, "陆地"},
     { 9000, "9000", "owned_land", "有主之地", 0x8B6D47FFu, false, false, false, false, true,  "属于某个阵营的土地"},
-    { 9001, "9001", "flag_land",  "置旗地",   0x8B614DFFu, false, false, false, false, true,  "新阵营的置旗之地"},
-    { 9002, "9002", "custom_lot", "自定义用地", 0x668C71FFu, false, false, false, false, true, "自由建造的领地区块"},
-    { 9003, "9003", "preset_camp", "预设营地", 0xB18C60FFu, false, false, false, false, true, "已规划的合院营地"},
-    { 9010, "9010", "dry_field", "旱田", 0x705135FFu, false, false, false, false, true, "人工开垦的旱作耕地"},
-    { 9011, "9011", "paddy_field", "水田", 0x514A35FFu, false, false, false, false, true, "人工管理的水稻耕地"},
-    { 9012, "9012", "terrace_field", "梯田", 0x81613FFFu, false, false, false, false, true, "依坡整治的梯状耕地"},
-    { 9013, "9013", "garden_field", "园圃", 0x667144FFu, false, false, false, false, true, "人工管理的园艺耕地"},
-    { 9014, "9014", "mod_field_4", "扩展耕地9014", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
-    { 9015, "9015", "mod_field_5", "扩展耕地9015", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
-    { 9016, "9016", "mod_field_6", "扩展耕地9016", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
-    { 9017, "9017", "mod_field_7", "扩展耕地9017", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
-    { 9018, "9018", "mod_field_8", "扩展耕地9018", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
-    { 9019, "9019", "mod_field_9", "扩展耕地9019", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9001, "9001", "flag_land",  "社区中心", 0x8B614DFFu, false, false, false, false, true,  "设有聚落主旗的社区中心"},
+    { QLCG_CHUNK_PRIVATE_RESIDENCE, "9301", "private_residence", "私人住宅", 0x668C71FFu, false, false, false, false, true, "私人住宅"},
+    { 9510, "9510", "dry_field", "旱田", 0x705135FFu, false, false, false, false, true, "人工开垦的旱作耕地"},
+    { 9511, "9511", "paddy_field", "水田", 0x514A35FFu, false, false, false, false, true, "人工管理的水稻耕地"},
+    { 9512, "9512", "terrace_field", "梯田", 0x81613FFFu, false, false, false, false, true, "依坡整治的梯状耕地"},
+    { 9513, "9513", "garden_field", "园圃", 0x667144FFu, false, false, false, false, true, "人工管理的园艺耕地"},
+    { 9514, "9514", "mod_field_4", "扩展耕地9514", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9515, "9515", "mod_field_5", "扩展耕地9515", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9516, "9516", "mod_field_6", "扩展耕地9516", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9517, "9517", "mod_field_7", "扩展耕地9517", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9518, "9518", "mod_field_8", "扩展耕地9518", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
+    { 9519, "9519", "mod_field_9", "扩展耕地9519", 0x705135FFu, false, false, false, false, true, "由模组定义的耕地类型"},
 };
 
 static const int CHUNK_DEF_COUNT = (int)(sizeof(CHUNK_DEFS) / sizeof(CHUNK_DEFS[0]));
@@ -287,10 +286,8 @@ static int land_material(float temp, float aridity, float relief, float slope, f
 /* 分类：温度带*100 + 材质*10 + 地形 */
 int qlcg_classify_chunk(bool is_water, bool is_river, bool is_fall, bool is_wetland,
                         bool is_saline, float elev, float temp, float aridity,
-                        float relief, float slope, float relative, int claim_type) {
+                        float relief, float slope, float relative) {
     (void)elev;
-    if (claim_type == 2) return 9001;
-    if (claim_type == 1) return 9000;
     int mat = land_material(temp, aridity, relief, slope, relative);
     if (is_fall)    return 4;               /* 瀑布 */
     if (is_river)   return 5 + mat * 10;    /* 河：5/15/25/35/45/55 */

@@ -2,6 +2,7 @@
 #include "hydrology_river_internal.h"
 #include "hydrology_edit.h"
 #include "hydrology_sources.h"
+#include "world_water_claims.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -171,6 +172,7 @@ int qlcg_river_edit_main(MacroWorld *w,const RiverEdit *edit) {
         }
     }
     if(!status&&!qlcg_river_archive_commit(w,updates,update_count)) status=RIVER_EDIT_MEMORY;
+    if (!status) for (int k=0;k<visited_count;k++) qlcg_water_river_changed(w,visited[k]);
     for(int k=0;k<update_count;k++) qlcg_river_buffer_free(&updates[k].buffer);
     finish_main_edit(w,&transaction,status);
     return status;

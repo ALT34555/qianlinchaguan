@@ -1,7 +1,7 @@
 #ifndef QLCG_SHORE_MODELS_H
 #define QLCG_SHORE_MODELS_H
 
-#include "rock_builder.h"
+#include "rocks/rock_builder.h"
 
 enum { SHORE_BASE, SHORE_VARIANT_1, SHORE_VARIANT_2, SHORE_SIMPLE, SHORE_FORM_COUNT };
 enum { SHORE_PLANT_COUNT = 8 };

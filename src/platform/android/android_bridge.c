@@ -16,6 +16,7 @@ static JavaVM *vm;
 static jclass platform_class;
 static jobject activity_ref;
 static jmethodID text_method,width_method,image_method,png_method,font_method,clear_method,import_method,export_method,poll_method;
+static jmethodID dark_method,clip_get_method,clip_set_method;
 struct QlTextBackend { int ready; };
 typedef struct { JNIEnv *env; bool attached; } BridgeEnv;
 static BridgeEnv bridge_env(void) {
@@ -75,7 +76,16 @@ JNIEXPORT jboolean JNICALL Java_org_qianlinchaguan_QlPlatform_bind(JNIEnv *env,j
     import_method=(*env)->GetStaticMethodID(env,cls,"requestImport","(Landroid/app/Activity;)V");
     export_method=(*env)->GetStaticMethodID(env,cls,"requestExport","(Landroid/app/Activity;Ljava/lang/String;)V");
     poll_method=(*env)->GetStaticMethodID(env,cls,"pollDocument","()[Ljava/lang/String;");
+    dark_method=(*env)->GetStaticMethodID(env,cls,"dark","(Landroid/app/Activity;)Z");
+    clip_get_method=(*env)->GetStaticMethodID(env,cls,"clipboard","(Landroid/app/Activity;)Ljava/lang/String;");
+    clip_set_method=(*env)->GetStaticMethodID(env,cls,"clipboardSet","(Landroid/app/Activity;Ljava/lang/String;)V");
     return bridge_ok(env) && platform_class && activity_ref && qlcg_paths_configure(r,d,c);
+}
+void qlcg_android_release_activity(JNIEnv *env,jobject activity) {
+    if(activity_ref && (*env)->IsSameObject(env,activity_ref,activity)){
+        (*env)->DeleteGlobalRef(env,activity_ref);
+        activity_ref=NULL;
+    }
 }
 static bool bitmap_pixels(JNIEnv *env,jobject bitmap,uint8_t **pixels,int *width,int *height,bool bgra) {
     AndroidBitmapInfo info; void *raw=NULL; bool ok=false;
@@ -195,23 +205,20 @@ bool qlcg_android_import_request(void) {
 }
 bool qlcg_platform_dark(void) {
     BridgeEnv call=bridge_env(); if(!call.env) return false; JNIEnv *env=call.env;
-    jmethodID method=(*env)->GetStaticMethodID(env,platform_class,"dark","(Landroid/app/Activity;)Z");
-    bool dark=method && (*env)->CallStaticBooleanMethod(env,platform_class,method,activity_ref)==JNI_TRUE;
+    bool dark=activity_ref && (*env)->CallStaticBooleanMethod(env,platform_class,dark_method,activity_ref)==JNI_TRUE;
     dark=bridge_ok(env) && dark; bridge_done(call); return dark;
 }
 bool qlcg_platform_clip_get(char *out,size_t cap) {
     BridgeEnv call=bridge_env(); if(!call.env) return false; JNIEnv *env=call.env;
-    jmethodID method=(*env)->GetStaticMethodID(env,platform_class,"clipboard","(Landroid/app/Activity;)Ljava/lang/String;");
-    jstring text=method?(*env)->CallStaticObjectMethod(env,platform_class,method,activity_ref):NULL;
+    jstring text=activity_ref?(*env)->CallStaticObjectMethod(env,platform_class,clip_get_method,activity_ref):NULL;
     bool ok=bridge_ok(env) && native_string(env,text,out,cap);
     if(text) (*env)->DeleteLocalRef(env,text); bridge_done(call); return ok;
 }
 bool qlcg_platform_clip_set(const char *text) {
     BridgeEnv call=bridge_env(); if(!call.env) return false; JNIEnv *env=call.env;
-    jmethodID method=(*env)->GetStaticMethodID(env,platform_class,"clipboardSet","(Landroid/app/Activity;Ljava/lang/String;)V");
     jstring value=java_string(env,text);
-    if(method && value) (*env)->CallStaticVoidMethod(env,platform_class,method,activity_ref,value);
-    bool ok=bridge_ok(env) && method && value;
+    if(activity_ref && value) (*env)->CallStaticVoidMethod(env,platform_class,clip_set_method,activity_ref,value);
+    bool ok=bridge_ok(env) && activity_ref && value;
     if(value) (*env)->DeleteLocalRef(env,value); bridge_done(call); return ok;
 }
 bool qlcg_android_export_request(const char *path) {

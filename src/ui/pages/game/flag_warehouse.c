@@ -607,22 +607,21 @@ void flag_warehouse_draw(UiContext *ui) {
 
 static bool find_pending_deficit(MacroWorld **out_w, TerritoryFaction **out_f, QlcgCivDeficitPrompt *out_p) {
     MacroWorld *root = g_app.world;
-    if (!root || g_app.screen != SCREEN_IN_GAME) return false;
-    size_t n = root->planes ? root->planes->count : 1;
-    for (size_t t = 0; t < n; t++) {
-        MacroWorld *w = root->planes ? root->planes->items[t] : root;
-        for (int i = 0; w && i < w->faction_count && i < MAX_FACTIONS; i++) {
-            TerritoryFaction *f = &w->factions[i];
-            QlcgCivDeficitPrompt p;
-            if (qlcg_civ_player_is_leader(w, f) && qlcg_civ_deficit_pending(w, f, &p)) {
-                if (out_w) *out_w = w;
-                if (out_f) *out_f = f;
-                if (out_p) *out_p = p;
-                return true;
-            }
-        }
+    if (!root || g_app.screen != SCREEN_IN_GAME || !root->active_host.id ||
+        !root->active_host.camp_uid[0]) return false;
+    QlcgDollRef host = root->active_host;
+    MacroWorld *w = qlcg_infinite_find(root, host.plane_x, host.plane_z);
+    if (!w) return false;
+    int i = (int)host.faction_hint - 1;
+    if (i < 0 || i >= w->faction_count || strcmp(w->factions[i].uid, host.camp_uid)) {
+        for (i = 0; i < w->faction_count && strcmp(w->factions[i].uid, host.camp_uid); i++) {}
+        if (i == w->faction_count) return false;
     }
-    return false;
+    TerritoryFaction *f = &w->factions[i];
+    if (!qlcg_civ_player_is_leader(w, f) || !qlcg_civ_deficit_pending(w, f, out_p)) return false;
+    if (out_w) *out_w = w;
+    if (out_f) *out_f = f;
+    return true;
 }
 
 bool game_civ_deficit_open(void) {

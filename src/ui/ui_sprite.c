@@ -17,7 +17,8 @@ static const char *const SP_DIRS[] = {
     "content/assets/ui/frames",
     "content/assets/ui/icons",
     "content/assets/ui/decor",
-    "content/assets/ui/control_pad"
+    "content/assets/ui/control_pad",
+    "content/assets/ui/build"
 };
 enum { SP_DIR_COUNT = (int)(sizeof(SP_DIRS) / sizeof(SP_DIRS[0])) };
 

@@ -2,6 +2,7 @@
 #include "../world/model/model_json.h"
 #include "../world/model/plant_def.h"
 #include "../world/climate_zone.h"
+#include "../world/chunk_types.h"
 #include "../../platform/platform.h"
 #include "../../core/binary.h"
 #include <math.h>
@@ -68,7 +69,7 @@ static bool farmland(CivCatalog *c,const JsVal *o) {
     if(!rgb(o,"soil_rgb",0x705135,&t.soil_rgb)||!real(o,"width",QLCG_FARMLAND_SIDE,4,QLCG_FARMLAND_SIDE,&t.width)||
        !real(o,"depth",QLCG_FARMLAND_SIDE,4,QLCG_FARMLAND_SIDE,&t.depth)||!real(o,"ridge_period",4,4,24,&t.ridge_period)||
        !real(o,"ridge_strength",.25f,0,1,&t.ridge_strength)||!integer(o,"priority",0,-9999,9999,&t.priority)||
-       !integer(o,"chunk_type",9010,9010,9019,&t.chunk_type))return false;
+       !integer(o,"chunk_type",QLCG_CHUNK_DRY_FIELD,QLCG_CHUNK_FARM_FIRST,QLCG_CHUNK_FARM_LAST,&t.chunk_type))return false;
     c->farms[c->nf++]=t;return true;
 }
 static bool crop(CivCatalog *c,const JsVal *o) {
@@ -119,7 +120,7 @@ static bool definitions(CivCatalog *c,const JsVal *root) {
 }
 static void legacy(CivCatalog *c) {
     QlcgFarmlandType f={0};strcpy(f.id,"qlcg.legacy.field");strcpy(f.name,"兼容旱田");
-    f.width=f.depth=QLCG_FARMLAND_SIDE;f.ridge_period=4;f.ridge_strength=.25f;f.soil_rgb=0x705135;f.chunk_type=9010;c->farms[c->nf++]=f;
+    f.width=f.depth=QLCG_FARMLAND_SIDE;f.ridge_period=4;f.ridge_strength=.25f;f.soil_rgb=0x705135;f.chunk_type=QLCG_CHUNK_DRY_FIELD;c->farms[c->nf++]=f;
     for(int i=0;i<2;i++){
         QlcgCropType t={0};strcpy(t.id,i?"qlcg.legacy.ma":"qlcg.legacy.su");strcpy(t.name,i?"兼容麻田":"兼容粟田");
         strcpy(t.plant_id,i?"nong.ma":"nong.su");strcpy(t.role,i?"fiber":"food");strcpy(t.farmland_id,f.id);

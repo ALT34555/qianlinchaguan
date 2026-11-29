@@ -6,7 +6,7 @@
 /* Sprite9 分段模式 */
 enum {
     SP_MAX_SEG   = 16,
-    SP_MAX_ITEMS = 128
+    SP_MAX_ITEMS = 256
 };
 enum {
     SP_MODE_FIXED   = 0,

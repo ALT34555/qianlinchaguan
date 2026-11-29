@@ -119,6 +119,7 @@ const IceEdit *qlcg_ice_edit_find(const MacroWorld *w, int64_t gx, int64_t gz);
 int  qlcg_ice_edit_count(const MacroWorld *w);
 
 /* 足迹接触集合（只读）与载荷施加 */
+bool qlcg_region_ice_coverage_near(const RegionData *reg, float x, float z);
 int  qlcg_region_ice_contacts(const RegionData *reg, float x, float z, float half, float feet,
                               IceContact *out, int cap);
 /* 载荷：0 承受 / 1 疲劳 / 2 破裂 */

@@ -58,16 +58,22 @@ void qlcg_gen_planar(MacroWorld *w) {
     float *memory=calloc((size_t)n*3,sizeof(float));
     if(!memory) return;
     float *up=memory,*rift=up+n,*shear=rift+n;
+    /* 扩散前暂存固定扰动坐标。 */
+    float *warp_x=w->uplift,*warp_z=w->rift;
+    for(int i=0;i<n;i++) {
+        float x=w->points[i*3],z=w->points[i*3+2];
+        warp_x[i]=x+.035f*noise(x,z,5,seed);
+        warp_z[i]=z+.035f*noise(x,z,5,seed^311u);
+    }
     int steps=(int)roundf(drift.steps);
-    for(int step=0;step<=steps;step++) {
+    for(int step=1;step<=steps;step++) {
         float t=drift.span*step/steps;
         for(int k=0;k<count;k++) {
             w->plates[k].center[0]=plate[k].x+plate[k].vx*t;
             w->plates[k].center[2]=plate[k].z+plate[k].vz*t;
         }
         for(int i=0;i<n;i++) {
-            float x=w->points[i*3],z=w->points[i*3+2];
-            float wx=x+.035f*noise(x,z,5,seed),wz=z+.035f*noise(x,z,5,seed^311u);
+            float wx=warp_x[i],wz=warp_z[i];
             float best=1e9f;int id=0;
             for(int k=0;k<count;k++) {
                 float dx=wx-w->plates[k].center[0],dz=wz-w->plates[k].center[2];
@@ -76,7 +82,6 @@ void qlcg_gen_planar(MacroWorld *w) {
             }
             w->plate_id[i]=(uint16_t)id;
         }
-        if(step==0) continue;
         for(int i=0;i<n;i++) for(int d=0;d<4;d+=2) {
             int j=w->neighbors[i*8+d],a=w->plate_id[i],b=w->plate_id[j];
             if(a==b) continue;

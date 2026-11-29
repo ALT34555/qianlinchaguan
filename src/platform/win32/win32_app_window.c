@@ -251,7 +251,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             app_river_craft_pointer(true,true);
             if(g_app.river_craft.drawing) qlcg_platform_capture();
             if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_ATLAS &&
-                (!g_app.river_craft.active||g_app.river_craft.tool==0) &&
+                !g_app.road_craft.active && (!g_app.river_craft.active||g_app.river_craft.tool==0) &&
                 g_app.atlas.eng_tool == ENG_TOOL_NONE && !game_atlas_over_ui(&g_app.ui)) {
                 g_app.atlas.dragging = true;
             }
@@ -380,7 +380,7 @@ bool init_win32_gl(HINSTANCE hinst, int w, int h) {
 
     RECT rc = {0, 0, w, h};
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
-    s_traditional_title = qlcg_i18n_get_index() == QLCG_LOCALE_ZH_HANT;
+    s_traditional_title = qlcg_i18n_get_index() == QLCG_LOCALE_HANT;
     g_app.hwnd = CreateWindowExW(0, wc.lpszClassName, window_title(s_traditional_title),
                                  WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                  CW_USEDEFAULT, CW_USEDEFAULT,
@@ -483,7 +483,7 @@ static void sync_game_ime(bool detach) {
 
 void qlcg_platform_poll(void) {
     MSG msg;
-    bool traditional = qlcg_i18n_get_index() == QLCG_LOCALE_ZH_HANT;
+    bool traditional = qlcg_i18n_get_index() == QLCG_LOCALE_HANT;
     if (traditional != s_traditional_title) {
         SetWindowTextW(g_app.hwnd, window_title(traditional));
         s_traditional_title = traditional;

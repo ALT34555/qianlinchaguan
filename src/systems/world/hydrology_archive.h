@@ -30,6 +30,7 @@ bool qlcg_river_archive_read(FILE *file,MacroWorld *w,long limit);
 bool qlcg_river_archive_read_mem(const uint8_t *data,size_t size,MacroWorld *w,const WorldCreatorOptions *opt);
 bool qlcg_saves_read_rivers(MacroWorld *w,const SaveSlotInfo *slot,long offset,long size);
 MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struct RiverArchive *archive);
+MacroWorld *qlcg_world_generate_for_load(const WorldCreatorOptions *opt,struct RiverArchive *archive,uint32_t save_version);
 int qlcg_river_main_natural(const MacroWorld *w,RiverBuffer *record);
 int qlcg_river_sources_natural(const MacroWorld *w,int cell,RiverBuffer *record);
 int qlcg_world_upgrade_terrain(MacroWorld *w);

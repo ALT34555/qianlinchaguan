@@ -2,8 +2,10 @@
 #include "terrain_view.h"
 #include "terrain_tools.h"
 #include "terrain_farms.h"
+#include "terrain_roads.h"
 #include "systems/world/world_delta.h"
 #include "systems/world/world_caves.h"
+#include "systems/world/cave_water.h"
 #include "../systems/world/world_farm_surface.h"
 #include "terrain_types.h"
 #include "paint_surface.h"
@@ -41,6 +43,7 @@ static void upload_rock_surface(GLuint *vao, GLuint *vbo, const TerrainVert *ver
 }
 
 static void release_mesh(TerrainChunkGPU *c) {
+    release_rock_surface(&c->road_vao,&c->road_instances);
     release_rock_surface(&c->cliff_vao, &c->cliff_vbo);
     release_rock_surface(&c->cave_vao, &c->cave_vbo);
     release_rock_surface(&c->falls.vao,&c->falls.vbo);
@@ -116,6 +119,7 @@ struct TerrainMeshJob {
     int material_cursor;
     uint8_t materials[9];
     QlcgFarmSurface farm;
+    bool roads;
     uint64_t serial;
     uint32_t revision,ice_revision;
     double ox,oz,anchor_x,anchor_z;
@@ -167,6 +171,15 @@ static void build_surface_row(TerrainRenderer *tr, const RegionData *reg, struct
             else if(substrate==4) tv[dst].paint[1]=255;
         }
         qlcg_farm_surface_sample(&job->farm,lx,lz,h,reg->water_form==WATER_FORM_CUTOFF?-1e9f:reg->water_levels[src],tv[dst].farm);
+        if(job->roads && (reg->water_form==WATER_FORM_CUTOFF || h>=reg->water_levels[src]-.03f)) {
+            const MacroWorld *world=tr->bound_stream->world;
+            RoadSurface s=qlcg_road_surface(world,reg->center_cx,reg->center_cz,reg->center_x+lx,reg->center_z+lz);
+            float *road=tv[dst].road;road[2]=-8;
+            if(s.edge>=0) {
+                const RoadEdge *e=world->roads->edges+s.edge;
+                road[0]=s.u;road[1]=s.v;road[2]=s.clearance;road[3]=(float)(1+4*e->tier+e->style);
+            }
+        } else tv[dst].road[2]=-8;
         if(substrate==6 && !tv[dst].farm[0]) {
             unsigned shade=(unsigned)(8+6*cosf(lx*3.14f));
             tv[dst].farm[0]=255;tv[dst].farm[1]=(uint8_t)(107-shade);
@@ -218,6 +231,8 @@ static void upload_chunk_geometry(TerrainRenderer *tr, const RegionData *reg, st
     glBufferSubData(GL_ARRAY_BUFFER,
                     (GLintptr)((size_t)gpu->terrain_slot * sizeof(job->tv)),
                     (GLsizeiptr)sizeof(job->tv), job->tv);
+    gpu->road_surface=job->roads;
+    qlcg_terrain_road_upload(tr,gpu,reg,tr->bound_stream->world);
     gpu->terrain_ready = true;
     qlcg_water_mesh_upload(gpu,&job->water);
     gpu->ice_rev = reg->ice_revision;
@@ -227,7 +242,10 @@ static void upload_chunk_geometry(TerrainRenderer *tr, const RegionData *reg, st
 
 static bool mesh_job_step(TerrainRenderer *tr, const RegionData *reg) {
     struct TerrainMeshJob *job = tr->mesh_job;
-    if(job->material_cursor==0)qlcg_farm_surface_at(&job->farm,tr->bound_stream->world,reg->center_cx,reg->center_cz);
+    if(job->material_cursor==0) {
+        qlcg_farm_surface_at(&job->farm,tr->bound_stream->world,reg->center_cx,reg->center_cz);
+        job->roads=qlcg_road_chunk_used(tr->bound_stream->world,reg->center_cx,reg->center_cz);
+    }
     if(job->material_cursor<9) {
         int i=job->material_cursor++;
         job->materials[i]=(uint8_t)qlcg_paint_surface_material(tr->paint_surface_cache,tr->bound_stream->world,
@@ -251,6 +269,7 @@ static bool mesh_job_step(TerrainRenderer *tr, const RegionData *reg) {
         return false;
     case MESH_WATER:
         qlcg_water_mesh_build(reg,&job->water);
+        job->pending.river_revision=qlcg_cave_water_chunk_revision(reg);
         job->phase=MESH_UPLOAD;
         return false;
     case MESH_UPLOAD:

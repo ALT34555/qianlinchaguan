@@ -7,6 +7,7 @@
 #include "world_polity.h"
 #include "world_claims.h"
 #include "world_lot.h"
+#include "model/buildings/editor_buildings.h"
 #include "world_settlement.h"
 #include "surface_foundation.h"
 #include "world_culture.h"
@@ -106,6 +107,8 @@ void qlcg_world_seed_flag_settlement(MacroWorld *w,const TerritoryFaction *f,boo
     static const int offsets[8][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
     int order[8]={0,1,2,3,4,5,6,7};
     uint32_t seed=qlcg_hash_u32(w->opt.seed^qlcg_hash_str(f->uid));
+    int camp_count=qlcg_camp_pack_count();
+    int travel_styles[]={qlcg_lot_style_find("house_0006"),qlcg_lot_style_find("house_0007")};
     int remaining=2+(int)(seed%3);
     int farms[2][2];
     float yaw=qlcg_settlement_yaw(f);
@@ -126,7 +129,9 @@ void qlcg_world_seed_flag_settlement(MacroWorld *w,const TerritoryFaction *f,boo
         QlcgLotEntry *entry=calloc(1,sizeof(*entry));
         if(!entry) return;
         entry->faction=f->id;
-        if(qlcg_lot_preset(&entry->lot,(int)((seed>>8)%qlcg_camp_pack_count()),seed,(seed>>24)&3) &&
+        unsigned choice=(seed>>8)%(unsigned)(camp_count+2);
+        int style=choice<(unsigned)camp_count?(int)choice:travel_styles[choice-camp_count];
+        if(qlcg_lot_preset(&entry->lot,style,seed,(seed>>24)&3) &&
            (claim || qlcg_claims_add(w,cx,cz,f->id,QLCG_TERRITORY_CHUNK))) {
             if(qlcg_lot_swap_entry(w,cx,cz,&entry)) remaining--;
             else if(!claim) qlcg_claims_release(w,cx,cz,f->id);
@@ -196,7 +201,7 @@ static bool grow_initial_claims(MacroWorld *w) {
     return true;
 }
 
-bool build_initial_civilizations(MacroWorld *w) {
+static bool build_civilizations(MacroWorld *w, bool seed_settlements) {
     w->last_civ_day = INT_MIN;
     int N = w->cell_count;
     for (int i = 0; i < N; ++i) {
@@ -322,16 +327,25 @@ bool build_initial_civilizations(MacroWorld *w) {
     if (w->opt.civ_degree==9 && (w->civ_generation.placed!=w->civ_generation.budget ||
         (!w->faction_count && w->generated_land_cells))) ok=false;
     ok=ok && grow_initial_claims(w) && qlcg_polity_jurisdictions_with_regions(w,index);
-    if (ok && w->opt.initial_civ_limit==QLCG_CIV_CONTINUOUS) ok=qlcg_seed_towns(w,index);
+    if (ok && seed_settlements && w->opt.initial_civ_limit==QLCG_CIV_CONTINUOUS) ok=qlcg_seed_towns(w,index);
     qlcg_civ_regions_free(&local);
     if (!ok) return false;
-    if (w->opt.initial_civ_limit!=QLCG_CIV_CONTINUOUS) {
+    if (seed_settlements && w->opt.initial_civ_limit!=QLCG_CIV_CONTINUOUS) {
         w->seeding_lots=true;
         for(int i=0;i<w->faction_count;i++) qlcg_world_seed_flag_settlement(w,&w->factions[i],false);
         qlcg_lot_finish_seeding(w);
     }
     qlcg_world_seed_cultures(w);
+    qlcg_faction_seed_leader_names(w);
     return true;
+}
+
+bool build_initial_civilizations(MacroWorld *w) {
+    return build_civilizations(w,true);
+}
+
+bool build_initial_civilizations_for_load(MacroWorld *w) {
+    return build_civilizations(w,false);
 }
 
 /* 重建舆图底色、模拟卫星图、坡度阴影与主河矢量 */

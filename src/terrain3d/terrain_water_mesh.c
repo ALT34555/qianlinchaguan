@@ -242,4 +242,5 @@ void qlcg_water_mesh_refresh_ice(TerrainChunkGPU *gpu,const RegionData *reg) {
     qlcg_water_mesh_build(reg,&mesh);
     qlcg_water_mesh_upload(gpu,&mesh);
     gpu->ice_rev=reg->ice_revision;
+    gpu->river_revision=qlcg_cave_water_chunk_revision(reg);
 }

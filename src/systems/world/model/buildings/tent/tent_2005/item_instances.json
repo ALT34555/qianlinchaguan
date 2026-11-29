@@ -1,0 +1,90 @@
+{
+  "tent_2005_room_1_cloth_hawker": [
+    ["item_doors_door_181",0,-0.035,1.47849603,0],
+    ["item_tent_tent_85",0,-0.07981593,0.4085,0]
+  ],
+  "tent_2005_room_1_balance": [
+    ["item_doors_door_182",0,-0.035,1.73849603,0],
+    ["item_tent_tent_85",0,-0.07981593,0.4085,0,1.07063616,1.06422987,1.10715022]
+  ],
+  "tent_2005_room_1_barrow": [
+    ["item_doors_door_183",0,-0.035,1.47849603,0],
+    ["item_tent_tent_85",0,-0.07981593,0.4085,0,1.14127232,1.12845974,1]
+  ],
+  "tent_2005_room_1_tea_service": [
+    ["item_doors_door_181",0,-0.035,1.73849603,0],
+    ["item_tent_tent_86",0,-0.07981593,0.4085,0],
+    ["item_seating_bench_85",0.97548893,0.01489039,3.20708865,-0.16,0.48,0.4800019,0.48],
+    ["item_decorating_teapot_12",1.14285929,0.336,2.64092232,-0.16],
+    ["item_decorating_teacup_21",1.40870543,0.336,2.63161681,-0.16],
+    ["item_decorating_teacup_21",1.51922477,0.336,2.63972815,-0.16],
+    ["item_decorating_teacup_21",1.40930673,0.336,2.7484043,-0.16],
+    ["item_decorating_teacup_21",1.53572193,0.336,2.77852932,-0.16]
+  ],
+  "tent_2005_room_1_straw_sandals": [
+    ["item_doors_door_182",0,-0.035,1.47849603,0],
+    ["item_tent_tent_87",0,-0.07981593,0.4085,0],
+    ["item_seating_bench_86",1.04438973,0.01504562,2.85261549,-0.16,0.48,0.47999868,0.48]
+  ],
+  "tent_2005_room_1_cordage_mender": [
+    ["item_doors_door_183",0,-0.035,1.73849603,0],
+    ["item_tent_tent_87",0,-0.07981593,0.4085,0,1.06597588,1.06184644,1.10715022]
+  ],
+  "tent_2005_room_1_tally_desk": [
+    ["item_doors_door_181",0,-0.035,1.47849603,0],
+    ["item_tent_tent_85",0,-0.07981593,0.4085,0,1,1.0513839,1],
+    ["item_decorating_abacus_2",1.44730302,0.41214029,2.43372777,-0.16],
+    ["item_decorating_ledger_6",1.0455432,0.41928,2.45273534,-0.16],
+    ["item_decorating_payment_chest_2",1.49634618,0,2.73239575,-0.16]
+  ],
+  "tent_2005_room_1_travel_repacks": [
+    ["item_doors_door_182",0,-0.035,1.73849603,0],
+    ["item_tent_tent_86",0,-0.07981593,0.4085,0,1.07063616,1.03578014,1]
+  ],
+  "tent_2005_room_2_council": [
+    ["item_doors_door_184",0,-0.035,3.35849603,0],
+    ["item_tent_tent_88",0,-0.07981593,0.4085,0]
+  ],
+  "tent_2005_room_2_gathering": [
+    ["item_doors_door_185",0,-0.035,2.75849603,0],
+    ["item_tent_tent_88",0,-0.07981593,0.4085,0,0.98175652,0.94741434,0.86067572]
+  ],
+  "tent_2005_room_2_relay": [
+    ["item_doors_door_186",0,-0.035,3.50849603,0],
+    ["item_tent_tent_88",0,-0.07981593,0.4085,0,0.89053913,0.94970067,1.03483107]
+  ],
+  "tent_2005_yard_1_cloth_hawker": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0]
+  ],
+  "tent_2005_yard_1_balance": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0]
+  ],
+  "tent_2005_yard_1_barrow": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0]
+  ],
+  "tent_2005_yard_1_tea_service": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0],
+    ["item_seating_bench_85",-0.94,0.03102165,1.37,0],
+    ["item_decorating_teapot_10",-0.78368338,0.7,0.15,0],
+    ["item_decorating_teacup_15",-0.24,0.7,0.04262337,0],
+    ["item_decorating_teacup_15",-0.01,0.7,0.02262337,0],
+    ["item_decorating_teacup_15",-0.2,0.7,0.28262337,0],
+    ["item_decorating_teacup_15",0.07,0.7,0.30262337,0]
+  ],
+  "tent_2005_yard_1_straw_sandals": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0],
+    ["item_seating_bench_86",-1.06,0.03134503,1.19,0]
+  ],
+  "tent_2005_yard_1_cordage_mender": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0]
+  ],
+  "tent_2005_yard_1_tally_desk": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0],
+    ["item_decorating_abacus_1",-0.14,0.85862561,0.15755741,0],
+    ["item_decorating_ledger_2",-0.96,0.8735,0.33,0],
+    ["item_decorating_payment_chest_1",0.06,0,0.75555681,0]
+  ],
+  "tent_2005_yard_1_travel_repacks": [
+    ["item_fences_fence_134",-0.09,0.83100288,-1.47801938,0]
+  ]
+}

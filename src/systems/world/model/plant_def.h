@@ -65,6 +65,7 @@ typedef struct {
 /* 装载 plants 目录，返回物种数，<0 失败 */
 int  qlcg_pd_load(const char *dir);
 void qlcg_pd_unload(void);
+unsigned qlcg_pd_revision(void);
 int  qlcg_pd_species_count(void);
 const PdSpecies *qlcg_pd_species(int i);
 const PdSpecies *qlcg_pd_species_by_id(const char *id);

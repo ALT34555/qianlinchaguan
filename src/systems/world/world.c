@@ -9,6 +9,7 @@
 #include "../dolls/doll_life.h"
 #include "world_civ_growth.h"
 #include "world_claims.h"
+#include "world_water_claims.h"
 #include "world_civ_habitat.h"
 #include "world_polity.h"
 #include "faction_naming.h"
@@ -16,6 +17,7 @@
 #include "hydrology_lakes.h"
 #include "surface_islands.h"
 #include "world_internal.h"
+#include "world_road.h"
 #include "world_infinite.h"
 #include "hydrology_river.h"
 #include "hydrology_sources.h"
@@ -25,6 +27,7 @@
 #include "cave_water.h"
 #include "cave_works.h"
 #include "surface_internal.h"
+#include "surface_foundation.h"
 #include "ice_runtime.h"
 #include "astronomy_events.h"
 #include "precip.h"
@@ -57,7 +60,7 @@ static bool reveal_spawn(MacroWorld *w) {
     return true;
 }
 
-static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArchive *archive,bool preview) {
+static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArchive *archive,bool preview,bool load_saved_state) {
     double t0 = qlcg_now_ms();
     MacroWorld *w = (MacroWorld *)calloc(1, sizeof(MacroWorld));
     if(!w) { qlcg_river_archive_dispose(archive); return NULL; }
@@ -127,7 +130,6 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
 
     w->water          = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->saline         = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
-    w->waterfall_flag = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->wetland_flag   = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->landform       = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->chunk_type     = (int16_t *)calloc((size_t)N, sizeof(int16_t));
@@ -203,8 +205,12 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     })
     /* 水文定稿后才允许建岛岸目录：之前不介入采样 */
     w->islands_ready = true;
-    if (!build_initial_civilizations(w) || !qlcg_caves_capture_geology(w)) { qlcg_world_free(w); return NULL; }
-    if (!reveal_spawn(w)) {qlcg_world_free(w);return NULL;}
+    bool civ_ready=load_saved_state?build_initial_civilizations_for_load(w):build_initial_civilizations(w);
+    if (!civ_ready || !qlcg_caves_capture_geology(w) || (!load_saved_state && !qlcg_road_seed(w))) {
+        qlcg_world_free(w);
+        return NULL;
+    }
+    if (!load_saved_state && !reveal_spawn(w)) {qlcg_world_free(w);return NULL;}
 
     w->auto_events = true;
     if(w->spawn_cell<0)
@@ -229,13 +235,23 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
 }
 
 MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struct RiverArchive *archive) {
-    return generate_world(opt,archive,false);
+    return generate_world(opt,archive,false,false);
+}
+
+MacroWorld *qlcg_world_generate_for_load(const WorldCreatorOptions *opt,struct RiverArchive *archive,uint32_t save_version) {
+    /* v38 完整恢复城镇与探索。 */
+    return generate_world(opt,archive,false,save_version>=38u);
 }
 
 static MacroWorld *new_world(const WorldCreatorOptions *opt,bool preview) {
     WorldCreatorOptions fresh=*opt;
     fresh.initial_civ_limit=QLCG_CIV_CONTINUOUS;
-    return generate_world(&fresh,NULL,preview);
+    MacroWorld *world=generate_world(&fresh,NULL,preview,false);
+    if (world && !preview && !qlcg_water_seed_sea(world)) {
+        qlcg_world_free(world);
+        return NULL;
+    }
+    return world;
 }
 
 MacroWorld *qlcg_world_generate(const WorldCreatorOptions *opt) {return new_world(opt,false);}
@@ -266,17 +282,20 @@ bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
     if (old_degree==qlcg_civ_progress(&w->opt) && old_depth==w->opt.polity_depth_max) return true;
     free(w->creator_links);w->creator_links=NULL;
     qlcg_doll_life_free(w);
+    free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
     qlcg_civ_growth_free(w);
     qlcg_civ_economy_free(w);
     qlcg_lot_free(w);
     qlcg_district_free(w);
+    qlcg_road_free(w);
+    qlcg_water_claims_free(w);
     if (w->jurisdiction) {free(w->jurisdiction);w->jurisdiction=NULL;w->jurisdiction_revision++;}
     qlcg_claims_clear(w);
     memset(w->factions,0,sizeof(w->factions));
     memset(w->civ_sites,0,sizeof(w->civ_sites));
     w->civ_generation=(QlcgCivGeneration){0};
     w->decor_ready=false;
-    bool ok=build_initial_civilizations(w);
+    bool ok=build_initial_civilizations(w) && qlcg_road_seed(w);
     w->decor_ready=true;
     w->explored_count=0;
     if (!ok || !reveal_spawn(w)) return false;
@@ -288,7 +307,10 @@ bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
 void qlcg_world_free(MacroWorld *w) {
     if (!w) return;
     qlcg_world_finish_preview(w);
+    qlcg_road_free(w);
+    qlcg_water_claims_free(w);
     qlcg_doll_life_free(w);
+    free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
     qlcg_civ_growth_free(w);
     qlcg_civ_economy_free(w);
     qlcg_infinite_free_others(w);
@@ -326,7 +348,7 @@ void qlcg_world_free(MacroWorld *w) {
     free(w->rank); free(w->temperature); free(w->rainfall); free(w->evaporation);
     free(w->moisture); free(w->season_amp); free(w->monsoon_amp);
     free(w->desert_factor); free(w->forest_bonus);
-    free(w->water); free(w->saline); free(w->waterfall_flag); free(w->wetland_flag);
+    free(w->water); free(w->saline); free(w->wetland_flag);
     free(w->landform); free(w->chunk_type); free(w->base_rgb); free(w->sat_rgb);
     qlcg_district_free(w);
     free(w->shade); free(w->jurisdiction); free(w->claim_faction); free(w->claim_type); free(w->explored_chunks);
@@ -347,8 +369,8 @@ void qlcg_world_cell_center(const MacroWorld *w, int cell, float *wx, float *wz)
 }
 
 /* 九点样本与分类计算分离 */
-void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const float hs[9],
-                                      const SurfaceWater *center,bool is_fall,ChunkInspectInfo *out) {
+static void inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const QlcgNaturalSurfacePoint ground[9],
+                                  const SurfaceWater *center,bool with_artificial,ChunkInspectInfo *out) {
     memset(out, 0, sizeof(*out));
     out->cx = cx;
     out->cz = cz;
@@ -366,27 +388,28 @@ void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const fl
     out->climate_zone = (uint8_t)qlcg_climate_zone_cell(w, cell);
 
     SurfaceWater water=*center;
-    float center_h = hs[4];
+    float hs[9];
+    bool is_fall=false;
+    for (int i=0;i<9;i++) {
+        hs[i]=ground[i].height;
+        is_fall|=ground[i].water_kind==WATER_KIND_FALL;
+    }
     float relief,slope,relative;
     qlcg_chunk_shape(hs,&relief,&slope,&relative);
 
     float aridity = w->rainfall[cell] / fmaxf(150.0f, w->evaporation[cell]);
     float temp = w->temperature[cell];
     /* 区块水体以点级采样为准 */
-    bool is_riv = water.kind == WATER_KIND_RIVER || water.kind == WATER_KIND_FALL;
-    bool is_wat = water.kind == WATER_KIND_SEA || water.kind == WATER_KIND_LAKE || water.kind == WATER_KIND_STATIC;
+    int kind=ground[4].water_kind;
+    bool is_riv = kind == WATER_KIND_RIVER || kind == WATER_KIND_FALL;
+    bool is_wat = kind == WATER_KIND_SEA || kind == WATER_KIND_LAKE || kind == WATER_KIND_STATIC;
 
     out->natural_type_id = qlcg_classify_chunk(is_wat, is_riv, is_fall,
-                                         w->wetland_flag[cell] != 0 && water.source_effects.salt != 255,
-                                         water.source_effects.salt == 255 || (!water.fresh && w->saline[cell] != 0),
-                                         center_h, temp, aridity, relief, slope, relative,
-                                         0);
-    int local_cx=(int)floorf(wx/CHUNK_SIZE),local_cz=(int)floorf(wz/CHUNK_SIZE);
-    out->type_id=root->opt.artificial_enabled?
-        qlcg_civ_chunk_type(w,local_cx,local_cz,out->natural_type_id,
-            water.form!=WATER_FORM_CUTOFF && water.level>center_h+.02f?0:-1):out->natural_type_id;
-    out->type_def  = qlcg_get_chunk_type(out->type_id);
-    out->elevation = center_h;
+                                         w->wetland_flag[cell] != 0 && !ground[4].salt_source,
+                                         ground[4].salt_source || (!water.fresh && w->saline[cell] != 0),
+                                         hs[4], temp, aridity, relief, slope, relative);
+    out->natural_type_def=qlcg_get_chunk_type(out->natural_type_id);
+    out->elevation = water.bed;
     out->water_level = water.level;
     out->temperature = temp;
     out->moisture    = w->moisture[cell];
@@ -397,14 +420,27 @@ void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const fl
     out->river_depth = water.depth;
     out->landform    = (SpecialLandform)w->landform[cell];
 
-    if (is_riv && hypotf(water.direction_x,water.direction_z)>.1f) {
-        float ang = atan2f(-water.direction_z,water.direction_x);
+    if (is_riv && hypotf(ground[4].flow_x,ground[4].flow_z)>.1f) {
+        float ang = atan2f(-ground[4].flow_z,ground[4].flow_x);
         int dir8 = ((int)roundf(ang / (QLCG_PI * 0.25f)) + 8) % 8;
         out->flow_dir_name = FLOW_DIR_NAMES[dir8];
     } else {
         out->flow_dir_name = "无流动 (静水或高地)";
     }
 
+    if (!with_artificial) return;
+    out->artificial_type_id=qlcg_civ_artificial_chunk_type(root,cx,cz,-1);
+    if (root->opt.artificial_enabled && kind!=WATER_KIND_DRY) {
+        QlcgWaterTarget target;
+        if (out->artificial_type_id!=QLCG_CHUNK_FLAG && !qlcg_chunk_is_farm(out->artificial_type_id) &&
+            qlcg_water_target(w,wx,wz,&target)) {
+            int owner=qlcg_water_owner(w,&target);
+            out->artificial_type_id=owner>=0?QLCG_CHUNK_OWNED:0;
+            if (owner>=0) out->territory=w->factions+owner;
+            return;
+        }
+    }
+    int local_cx=(int)floorf(wx/CHUNK_SIZE),local_cz=(int)floorf(wz/CHUNK_SIZE);
     const QlcgChunkClaim *claim=qlcg_claims_at(w,local_cx,local_cz);
     int fid=claim?claim->faction:(!w->chunk_claims&&w->claim_faction?w->claim_faction[cell]:-1);
     if (w->districts) fid=qlcg_district_owner(w,local_cx,local_cz);
@@ -414,21 +450,36 @@ void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const fl
     }
 }
 
-/* 独立查询仍按九点采样 */
-void qlcg_world_inspect_chunk(const MacroWorld *w,int cx,int cz,ChunkInspectInfo *out) {
-    float hs[9];
+void qlcg_world_inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const QlcgNaturalSurfacePoint ground[9],
+                                      const SurfaceWater *center,ChunkInspectInfo *out) {
+    inspect_sampled_chunk(w,cx,cz,ground,center,true,out);
+}
+
+static void inspect_chunk(const MacroWorld *w,int cx,int cz,bool with_artificial,ChunkInspectInfo *out) {
+    QlcgNaturalSurfacePoint ground[9];
     SurfaceWater water={0};
-    bool is_fall=false;
     const float step=CHUNK_SIZE*.5f;
     float base_x=(float)cx*CHUNK_SIZE,base_z=(float)cz*CHUNK_SIZE;
+    QlcgFoundations sites;
+    if (with_artificial) qlcg_foundations_collect(w,base_x+step,base_z+step,false,&sites);
     for(int oz=0;oz<3;oz++) for(int ox=0;ox<3;ox++) {
-        SurfaceWater sample;
-        qlcg_sample_surface_water(w,base_x+ox*step,base_z+oz*step,0,
-                                   hs+oz*3+ox,NULL,NULL,NULL,NULL,NULL,NULL,NULL,&sample,NULL);
-        is_fall=is_fall||sample.kind==WATER_KIND_FALL;
-        if(ox==1&&oz==1) water=sample;
+        int i=oz*3+ox;
+        qlcg_sample_surface_water_prepared(w,i==4 && with_artificial?&sites:NULL,base_x+ox*step,base_z+oz*step,0,
+            NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,i==4?&water:NULL,NULL,ground+i);
     }
-    qlcg_world_inspect_sampled_chunk(w,cx,cz,hs,&water,is_fall,out);
+    inspect_sampled_chunk(w,cx,cz,ground,&water,with_artificial,out);
+}
+void qlcg_world_inspect_chunk(const MacroWorld *w,int cx,int cz,ChunkInspectInfo *out) {
+    inspect_chunk(w,cx,cz,true,out);
+}
+void qlcg_world_inspect_natural_chunk(const MacroWorld *w,int cx,int cz,ChunkInspectInfo *out) {
+    inspect_chunk(w,cx,cz,false,out);
+}
+
+const char *qlcg_inspect_display_name(const MacroWorld *w,const ChunkInspectInfo *info) {
+    const ChunkTypeDef *type=qlcg_inspect_display_type(info);
+    if (type && type->id==QLCG_CHUNK_FLAG) return qlcg_flag_site_name(w,info->cx,info->cz);
+    return qlcg_chunk_type_name(type);
 }
 
 static uint64_t explored_chunk_key(const MacroWorld *w, int cx, int cz) {

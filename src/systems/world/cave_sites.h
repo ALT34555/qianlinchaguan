@@ -11,6 +11,7 @@ typedef struct {
     int cx,cz;
     uint8_t kind,portal;
     float length;
+    bool road;
 } QlcgTunnelShortcut;
 typedef struct {
     uint32_t id;

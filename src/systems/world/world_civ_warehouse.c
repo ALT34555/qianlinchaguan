@@ -1,11 +1,11 @@
 #include "world_civ_internal.h"
+#include "world_road_internal.h"
 #include "world_claims.h"
 #include "world_lot.h"
 #include "world_culture.h"
 #include "world_infinite.h"
 #include "../dolls/doll_life.h"
 #include "core/math_util.h"
-#include <limits.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -83,6 +83,53 @@ static void warehouse_deduct(CivHousehold *h,int at,uint32_t count,uint32_t from
         h->warehouse_count--;
         memmove(&h->warehouse[at],&h->warehouse[at+1],(h->warehouse_count-(size_t)at)*sizeof(*h->warehouse));
     }
+}
+
+/* 扣款前预校验整张清单 */
+static uint32_t road_stock(const MacroWorld *w,const TerritoryFaction *f,const char *id) {
+    uint32_t private_stock=0;
+    uint32_t total=qlcg_civ_warehouse_count(w,f,id,0,&private_stock);
+    return qlcg_civ_player_is_leader(w,f)?total:total-private_stock;
+}
+static void road_take(CivHousehold *h,const char *id,uint32_t units) {
+    if(!units) return;
+    bool found;int at=warehouse_pos(h,id,0,&found);
+    uint32_t public_stock=h->warehouse[at].count-h->warehouse[at].player_count;
+    warehouse_deduct(h,at,units,units>public_stock?units-public_stock:0);
+}
+bool qlcg_road_upgrade(MacroWorld *w,int edge,const TerritoryFaction *f,int tier,int style) {
+    RoadNetwork *n=w?w->roads:NULL;
+    CivHousehold *h=qlcg_civ_household_mut(w,f);
+    if(!n || !h || (unsigned)edge>=(unsigned)n->edges_used || (unsigned)style>3) return false;
+    RoadEdge *e=n->edges+edge;
+    if(e->retired || e->tunnel || (e->faction>=0 && e->faction!=f->id) ||
+       tier!=e->tier+1 || tier>3 || (tier>=2 && f->era<QLCG_CIV_MODERN)) return false;
+    double spans=ceil(e->length/CHUNK_SIZE);
+    if(spans>QLCG_CIV_RESOURCE_MAX/12) return false;
+    int units=(int)spans,materials=tier==1?(int)ceil(e->length/16.):units*(tier==2?5:8),energy=tier==1?0:units*tier;
+    if(h->materials<materials || h->energy<energy) return false;
+    const char *paving=NULL,*fuel=NULL;
+    int stock_steel=0,smelt=0;
+    if(tier==2) {
+        paving=road_stock(w,f,"core:oil")>=(unsigned)units?"core:oil":"core:stone";
+        if(road_stock(w,f,paving)<(unsigned)units) return false;
+    }
+    if(tier==3) {
+        paving="core:steel";
+        fuel=road_stock(w,f,"core:coal")>=(unsigned)units?"core:coal":"core:oil";
+        stock_steel=(int)fmin(2*units,road_stock(w,f,paving));smelt=2*units-stock_steel;
+        if(road_stock(w,f,fuel)<(unsigned)units || h->energy<energy+smelt ||
+           road_stock(w,f,"core:iron_ore")<(unsigned)(2*smelt)) return false;
+    }
+    /* 先扣铁矿账本再提交他项 */
+    if(smelt && !qlcg_civ_warehouse_change_ore(h,"ore.iron",-2*smelt)) return false;
+    energy+=smelt;
+    if(paving) road_take(h,paving,(uint32_t)(tier==3?stock_steel:units));
+    if(fuel) road_take(h,fuel,(uint32_t)units);
+    h->materials-=materials;h->energy-=energy;w->civ_economy->revision++;
+    e->tier=(uint8_t)tier;e->style=(uint8_t)(tier==2?!strcmp(paving,"core:stone"):style);e->origin=ROAD_BUILT;e->faction=f->id;
+    e->materials+=materials+(paving?units*(tier==3?2:1):0)+smelt;e->energy+=energy+(fuel?units:0);
+    qlcg_road_invalidate(w);qlcg_road_changed(w,edge);return true;
 }
 
 static bool warehouse_credit(CivHousehold *h,const char *id,uint32_t count,uint16_t wear,bool from_player) {
@@ -504,24 +551,24 @@ bool qlcg_civ_deficit_pending(const MacroWorld *w,const TerritoryFaction *f,Qlcg
     return true;
 }
 
-typedef struct { MacroWorld *world; int faction,x,z,cell; } ConfirmedExpansion;
-
 static bool apply_expansion(void *context) {
-    ConfirmedExpansion *claim=context;
+    QlcgCivExpansion *claim=context;
     MacroWorld *w=claim->world;
+    if (claim->water.key.kind) return qlcg_water_set(w,&claim->water,claim->faction);
     if (claim->cell<0) return qlcg_claims_add(w,claim->x,claim->z,claim->faction,QLCG_TERRITORY_CHUNK);
     w->claim_faction[claim->cell]=(int16_t)claim->faction;
-    w->claim_type[claim->cell]=1;w->chunk_type[claim->cell]=9000;
+    w->claim_type[claim->cell]=1;
     return true;
 }
 
-static bool expansion_candidate(MacroWorld *w,const TerritoryFaction *f,ConfirmedExpansion *claim) {
-    *claim=(ConfirmedExpansion){.world=w,.faction=f->id,.cell=-1};
+bool qlcg_civ_expansion_candidate(MacroWorld *w,const TerritoryFaction *f,QlcgCivExpansion *claim) {
+    *claim=(QlcgCivExpansion){.world=w,.faction=f->id,.cell=-1};
     if (w->chunk_claims) {
         size_t count;qlcg_claims_list(w,&count);
-        return qlcg_claims_candidate(w,f->id,&claim->x,&claim->z) && qlcg_claims_reserve(w,count+1);
+        if (qlcg_claims_candidate(w,f->id,&claim->x,&claim->z)) return qlcg_claims_reserve(w,count+1);
+        return qlcg_water_expansion_candidate(w,f->id,&claim->water);
     }
-    if (!w->neighbors || !w->claim_faction || !w->claim_type || !w->water || !w->chunk_type) return false;
+    if (!w->neighbors || !w->claim_faction || !w->claim_type || !w->water) return false;
     for (int cell=0;cell<w->cell_count;cell++) if (w->claim_faction[cell]==f->id) {
         for (int k=0;k<8;k++) {
             int nb=w->neighbors[cell*8+k];
@@ -557,11 +604,15 @@ bool qlcg_civ_confirm_deficit(MacroWorld *w,TerritoryFaction *f,bool accept) {
         if (f->level==4) qlcg_culture_evolve(w,f);
         return true;
     }
-    ConfirmedExpansion claim;
-    if (p.kind!=CIV_DEFICIT_EXPAND || !expansion_candidate(w,f,&claim) ||
-        qlcg_civ_pay_cost(w,f,qlcg_civ_expand_cost(),1,true,true,apply_expansion,&claim)!=CIV_BLOCK_NONE) return false;
-    w->territory_revision++;
+    QlcgCivExpansion claim;
+    if (p.kind!=CIV_DEFICIT_EXPAND || !qlcg_civ_expansion_candidate(w,f,&claim) ||
+        !qlcg_civ_expansion_commit(&claim,f,true)) return false;
+    if (!claim.water.key.kind) w->territory_revision++;
     return true;
+}
+
+bool qlcg_civ_expansion_commit(QlcgCivExpansion *claim,const TerritoryFaction *f,bool warehouse) {
+    return qlcg_civ_pay_cost(claim->world,f,qlcg_civ_expand_cost(),1,true,warehouse,apply_expansion,claim)==CIV_BLOCK_NONE;
 }
 
 void qlcg_civ_touch_faction(MacroWorld *w,const TerritoryFaction *f) {

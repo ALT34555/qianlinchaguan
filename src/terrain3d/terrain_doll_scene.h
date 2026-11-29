@@ -13,10 +13,13 @@ typedef struct {
     const TerritoryFaction *faction;
     TerrainDollRef ref;
     QlcgDollSample sample;
+    QlcgDollWorkPose render_work;
+    float work_blend;
     float x,y,z,distance;
     float main[3],trim[3],rotation[2];
     bool seated,broken,unconscious,cave_feet;
-    uint8_t hit_capacity,hit_spent,grade,held_flags;
+    uint8_t hit_capacity,hit_spent,grade,held_flags,tier;
+    double posed_at;
     char name[QLCG_DOLL_FULL_NAME_BYTES];
 } DollActor;
 typedef struct { float distance;int index; } DollOrder;
@@ -26,7 +29,7 @@ typedef struct {
     QlcgDollConversation conversation;
     uint32_t id;
     float x,z,yaw,target_x,target_z,follow_speed;
-    bool valid,inside,owned,crossed_border,field_contact;
+    bool valid,inside,owned,crossed_border,field_contact,tea_with_host;
 } DollMotion;
 typedef struct {
     DollMotion residents[QLCG_LIFE_RESIDENTS];
@@ -94,6 +97,7 @@ struct TerrainDolls {
 void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
                                 const TerrainVisualFrame *visual);
 void qlcg_terrain_doll_color(uint32_t packed,float rgb[3]);
+void qlcg_terrain_doll_gaze(float bones[],float yaw);
 void qlcg_terrain_doll_health(DollActor *actor,const QlcgDollLifeResident *resident);
 
 #endif

@@ -2,8 +2,8 @@
 #include "surface_stream.h"
 #include "model/model_json.h"
 #include "model/plant_material.h"
-#include "model/rock_material.h"
-#include "model/rock_def.h"
+#include "model/rocks/rock_material.h"
+#include "model/rocks/rock_def.h"
 #include "model/shore_models.h"
 #include "../../core/math_util.h"
 #include <float.h>

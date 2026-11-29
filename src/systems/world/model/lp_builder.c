@@ -474,8 +474,6 @@ void qlcg_lp_build(LpBuilder *b, LpGeometry *out) {
         return;
     }
     out->vertex_count = vertex_count;
-    out->socket_count = b->socket_count;
-    memcpy(out->sockets, b->sockets, (size_t)b->socket_count * sizeof(LpSocket));
     out->index_count = index_count;
     out->triangle_count = index_count / 3;
 
@@ -526,6 +524,14 @@ void qlcg_lp_build(LpBuilder *b, LpGeometry *out) {
             out->group_count++;
         }
     }
+    int sockets = b->socket_count;
+    for (int i = 0; i < LP_CLING_SIDES; i++) sockets += sites[i].score != -DBL_MAX;
+    if (sockets) {
+        out->sockets = malloc((size_t)sockets * sizeof(*out->sockets));
+        if (!out->sockets) { qlcg_lp_geometry_free(out); return; }
+        memcpy(out->sockets, b->sockets, (size_t)b->socket_count * sizeof(*out->sockets));
+    }
+    out->socket_count = b->socket_count;
     for (int i = 0; i < LP_CLING_SIDES; i++) {
         if (sites[i].score == -DBL_MAX) continue;
         LpSocket *socket = &out->sockets[out->socket_count++];
@@ -542,6 +548,7 @@ void qlcg_lp_geometry_free(LpGeometry *g) {
     free(g->colors);
     free(g->wind_parts);
     free(g->indices);
+    free(g->sockets);
     memset(g, 0, sizeof(*g));
 }
 

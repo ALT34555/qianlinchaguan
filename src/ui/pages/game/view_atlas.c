@@ -97,7 +97,7 @@ bool game_view_atlas(UiContext *ui) {
             qlcg_atlas_zoom_step(&g_app.atlas, g_app.world, notches * 0.40f,
                                  mx, my, vp_x, vp_y, vp_w, vp_h);
         }
-        if (!g_app.river_craft.active && survival && ui->mouse_dblclicked &&
+        if (!g_app.road_craft.active && !g_app.river_craft.active && survival && ui->mouse_dblclicked &&
             ui_hit(ui, vp_x + ui->global_dx, vp_y + ui->global_dy, vp_w, vp_h)) {
             float px, py;
             if (qlcg_atlas_world_to_screen_vis(&g_app.atlas, g_app.world, pwx, pwz,
@@ -113,15 +113,17 @@ bool game_view_atlas(UiContext *ui) {
         double mwx = 0, mwz = 0;
         if (qlcg_atlas_screen_to_world_d(&g_app.atlas, g_app.world, mx, my,
                                         vp_x, vp_y, vp_w, vp_h, &mwx, &mwz)) {
-            double local_x,local_z;
+            double local_x=mwx,local_z=mwz;
             MacroWorld *hover=qlcg_infinite_resolve(g_app.world,mwx,mwz,&local_x,&local_z);
             int hcx = hover?(int)floor(local_x / QLCG_CHUNK_SIZE_M):0;
             int hcz = hover?(int)floor(local_z / QLCG_CHUNK_SIZE_M):0;
             qlcg_atlas_inspect_hover(&g_app.atlas,hover,hcx,hcz);
+            if (hover) qlcg_atlas_inspect_water(&g_app.atlas,hover,local_x,local_z);
 
-            if (!g_app.river_craft.active && survival && ui->mouse_dblclicked && hover &&
-                game_build_remote((int)floor(mwx/CHUNK_SIZE),(int)floor(mwz/CHUNK_SIZE))) return true;
-            if (!g_app.river_craft.active && (!survival || qlcg_world_flat(g_app.world)) && ui->mouse_dblclicked) {
+            bool road_input=app_road_pointer(hover,local_x,local_z,ui->mouse_clicked,ui->mouse_dblclicked,ui->right_clicked);
+            if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && survival && ui->mouse_dblclicked && hover &&
+                game_build_remote_at(mwx,mwz)) return true;
+            if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && (!survival || qlcg_world_flat(g_app.world)) && ui->mouse_dblclicked) {
                 if(app_atlas_airdrop(mwx,mwz)) {
                     app_push_toast_k(UI_TOAST_SUCCESS, NULL, tr("atlas.airdrop.done"));
                     return true;
@@ -130,7 +132,7 @@ bool game_view_atlas(UiContext *ui) {
             if(app_doll_controlled(NULL) && hover==g_app.world && g_app.river_craft.active&&g_app.river_craft.tool!=11&&ui->mouse_clicked) {
                 double scale=calc_zoom_scale(&g_app.atlas,g_app.world,vp_w);
                 app_river_craft_click(mwx,mwz,fmin(512,fmax(2,12/fmax(1e-9,scale))));
-            } else if (!g_app.river_craft.active && !survival && ui->mouse_clicked) {
+            } else if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && !survival && ui->mouse_clicked) {
                 if (!app_doll_controlled(NULL) || g_app.atlas.eng_tool == ENG_TOOL_NONE) {
                     g_app.atlas.has_selection = hover!=NULL;
                     g_app.atlas.sel_plane_x=hover?hover->opt.plane_x:0;
@@ -167,6 +169,8 @@ bool game_view_atlas(UiContext *ui) {
     AtlasPlayerMarker player = {pwx, pwz, g_app.terrain.yaw};
     qlcg_atlas_render_player_viewport(&g_app.atlas, g_app.world, &g_app.clock, ui,
                                       vp_x, vp_y, vp_w, vp_h, &player);
+
+    app_road_preview(ui,vp_x,vp_y,vp_w,vp_h);
 
     /* 501：模糊舆图视口后重抓玻璃背景 */
     float sfx_blur = ui_status_feedback_blur(&g_app.status_feedback);
@@ -249,9 +253,10 @@ bool game_view_atlas(UiContext *ui) {
         const ChunkInspectInfo *ci = !survival && g_app.atlas.has_selection ? &g_app.atlas.sel_info
                                                                : &g_app.atlas.hover_info;
         char line[256];
-        if (ci->type_def) {
+        const ChunkTypeDef *display=qlcg_inspect_display_type(ci);
+        if (display) {
             snprintf(line, sizeof(line), tr("atlas.info1"),
-                     ci->type_def->code, qlcg_chunk_type_name(ci->type_def), ci->cx, ci->cz,
+                     display->code, qlcg_inspect_display_name(g_app.world,ci), ci->cx, ci->cz,
                      ci->elevation, ci->temperature);
         } else {
             snprintf(line, sizeof(line), "%s", tr(survival ? "game.map.exploreHint" : "game.map.hint"));

@@ -1,0 +1,50 @@
+{
+  "tent_1001_room_1_scout": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_34",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_spear": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_35",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_archery": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_36",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_guard": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_37",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_banner": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_38",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_medic": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_39",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_provisions": [
+    ["item_doors_door_163",0,-0.04552671,2.661,0],
+    ["item_tent_tent_40",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_1_baggage": [
+    ["item_doors_door_164",0,-0.04552671,2.661,0],
+    ["item_tent_tent_41",0,-0.22,-0.01,0]
+  ],
+  "tent_1001_room_2_command": [
+    ["item_doors_door_165",0,-0.04539401,5.276,0]
+  ],
+  "tent_1001_room_2_general": [
+    ["item_doors_door_166",0,-0.04542011,4.251,0]
+  ],
+  "tent_1001_room_2_armory": [
+    ["item_doors_door_167",-2.63,-0.045,5.0865,0],
+    ["item_doors_door_167",2.63,-0.045,5.0865,0]
+  ],
+  "tent_1001_yard_1_campfire": [
+    ["item_fire_sources_campfire_5",0.10779995,-0.23222874,-0.19249999,0]
+  ],
+  "tent_1001_yard_1_workbench": [
+    ["item_workbenches_workbench_10",-0.10311957,-0.27999997,0.00275,0]
+  ]
+}

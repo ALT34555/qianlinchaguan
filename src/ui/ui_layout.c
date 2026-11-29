@@ -634,8 +634,7 @@ bool ui_layout_color(UiLayout *L, const char *title, uint32_t *color) {
     return changed;
 }
 
-bool ui_layout_fold(UiLayout *L, uint32_t id, const char *title, bool *expanded) {
-    (void)id;
+bool ui_layout_fold_checkbox(UiLayout *L, const char *title, bool *expanded, bool *checked) {
     UiContext *ui = L->ui;
     float z  = ui->met.size;
     float sc = ui->met.scale;
@@ -645,19 +644,26 @@ bool ui_layout_fold(UiLayout *L, uint32_t id, const char *title, bool *expanded)
 
     float x = L->x + L->indent;
     float w = L->w - L->indent;
-    bool hov = ui_hit(ui, x, L->cursor, w, h);
+    float checkbox_w = checked ? qlcg_minf(34.0f * z, w) : 0.0f;
+    float fold_w = w - checkbox_w;
+    bool hov = ui_hit(ui, x, L->cursor, fold_w, h);
     if (hov) {
-        ui_draw_rect(ui, x, L->cursor, w, h, tk_of(ui, QL_SURFACE_HI));
+        ui_draw_rect(ui, x, L->cursor, fold_w, h, tk_of(ui, QL_SURFACE_HI));
+        if (ui->mouse_clicked) *expanded = !*expanded;
     }
     char buf[160];
     snprintf(buf, sizeof(buf), "%s  %s", *expanded ? "\xE2\x96\xBE" : "\xE2\x96\xB8", title);
     ui_draw_text_ellipsis(ui, UI_FACE_BODY, px, true, x + 6.0f * z,
-                          L->cursor + (h - lh) * 0.5f, qlcg_maxf(20.0f, w - 12.0f * z), 0,
+                          L->cursor + (h - lh) * 0.5f, qlcg_maxf(20.0f, fold_w - 12.0f * z), 0,
                           buf, tk_of(ui, QL_INK));
-    if (hov && ui->mouse_clicked) {
-        *expanded = !*expanded;
-    }
+    bool changed = checked && ui_checkbox_row(ui, x + fold_w, L->cursor, checkbox_w, h, "", px, checked);
     L->cursor += h + 4.0f * z;
+    return changed;
+}
+
+bool ui_layout_fold(UiLayout *L, uint32_t id, const char *title, bool *expanded) {
+    (void)id;
+    ui_layout_fold_checkbox(L, title, expanded, NULL);
     return *expanded;
 }
 

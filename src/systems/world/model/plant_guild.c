@@ -1,8 +1,8 @@
 /* 植物丛表装载与按区查询 */
 #include "plant_guild.h"
 #include "plant_def.h"
-#include "rock_def.h"
-#include "rock_material.h"
+#include "rocks/rock_def.h"
+#include "rocks/rock_material.h"
 #include "model_json.h"
 #include "../climate_zone.h"
 #include "../../../core/config.h"

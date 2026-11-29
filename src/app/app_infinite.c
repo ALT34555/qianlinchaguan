@@ -42,7 +42,7 @@ void app_infinite_step(void) {
     qlcg_atlas_release_world(&g_app.atlas);
     qlcg_atlas_upload_world(&g_app.atlas,next);
     qlcg_atlas_center_on(&g_app.atlas,next,wx,wz,true);
-    g_app.atlas.eclipse_ready=false; g_app.river_craft=(RiverCraft){0};
+    g_app.atlas.eclipse_ready=false; g_app.river_craft=(RiverCraft){0};g_app.road_craft=(RoadCraft){0};
     qlcg_astra_upload(&g_app.terrain.astronomy,&next->opt);
     char msg[160]; snprintf(msg,sizeof(msg),tr("world.infinite.enter"),next->opt.plane_x,next->opt.plane_z);
     app_push_toast(msg);

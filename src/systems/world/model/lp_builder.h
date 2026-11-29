@@ -54,7 +54,7 @@ typedef struct {
     double min_y;
     LpGroup groups[4];
     int     group_count;
-    LpSocket sockets[LP_SOCKET_CAPACITY];
+    LpSocket *sockets;
     int socket_count;
 } LpGeometry;
 

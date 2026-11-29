@@ -10,6 +10,7 @@ static const char *PAINT_TERR_VS =
     "layout(location=2) in vec3 aCol;\n"
     "layout(location=3) in vec4 aPaint;\n"
     "layout(location=4) in vec4 aFarm;\n"
+    "layout(location=5) in vec4 aRoad;out vec4 vRoad;\n"
     "uniform mat4 uMVP;\n"
     "uniform vec3 uCamPos;\n"
     "uniform int uPalette;\n"
@@ -33,7 +34,7 @@ static const char *PAINT_TERR_VS =
     "  vCol=mix(vCol,farmColor,aFarm.x);\n"
     "  float low=min(aCol.r,min(aCol.g,aCol.b)),high=max(aCol.r,max(aCol.g,aCol.b));\n"
     "  vSnow=smoothstep(0.62,0.84,low)*(1.0-smoothstep(0.08,0.22,high-low));\n"
-    "  vPos=aPos;\n"
+    "  vRoad=uCliffMaterial==0?aRoad:vec4(0);vPos=aPos;\n"
     "  vNorm=aNorm;\n"
     "  vSkyVis=(uCliffMaterial==2)?aFarm.y:1.0;\n"
     "  vCaveMix=aFarm.z;\n"
@@ -41,6 +42,7 @@ static const char *PAINT_TERR_VS =
     "}\n";
 
 static const char *GB_SURFACE_FS_BODY =
+#include "terrain_road_shader.inc"
     QLCG_LOT_GRID_SHADER
     QLCG_TERRAIN_EDIT_SHADER
     QLCG_CAVE_SOIL_SHADER
@@ -63,7 +65,11 @@ static const char *GB_SURFACE_FS_BODY =
     "  float light=clamp(0.42+0.18*N.y+max(dot(N,uSunDir),0.0)*0.72,0.0,1.0)*mix(0.10,1.0,sv);\n"
     "  vec3 shade=uPalette==0?vec3(181.0,152.0,161.0)/255.0:vec3(106.0,141.0,140.0)/255.0;\n"
     "  float inkLight=clamp(1.0-(1.0-light)*1.35,mix(0.06,0.18,sv),1.0);\n"
-    "  vec3 col=uPalette==2?vCol*inkLight:mix(vCol,shade,clamp((1.0-light)*1.6,0.0,1.0));\n"
+    "  float road=roadMask();vec3 pigment=vCol;\n"
+    "  if(road>0.0){vec3 surface=roadPigment(clamp(int(floor(vRoad.w+.5))-1,0,15));\n"
+    "    if(uPalette==2)surface=vec3(.96,.95,.92)*(.35+.65*dot(surface,vec3(.299,.587,.114)));\n"
+    "    pigment=mix(pigment,surface,road);}\n"
+    "  vec3 col=uPalette==2?pigment*inkLight:mix(pigment,shade,clamp((1.0-light)*1.6,0.0,1.0));\n"
     "  col*=mix(0.18,1.0,sv);\n"
     "  col=mix(col*(1.0-0.12*uWet*sv),gb_snow_color(),snowMask);\n"
     "  float air;\n"

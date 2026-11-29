@@ -57,7 +57,7 @@ int qlcg_headwater_landform_build(const MacroWorld *w,int cell,HeadwaterPlan *p)
     SurfacePoint center=qlcg_frame_coordinates(&source.frame,0,0);
     p->center_x=center.x;p->center_z=center.z;
     double aridity=w->rainfall[cell]/fmax(150,w->evaporation[cell]);
-    int substrate=qlcg_classify_chunk(false,false,false,false,false,w->height[cell],w->temperature[cell],aridity,0,source.slope,0,0);
+    int substrate=qlcg_classify_chunk(false,false,false,false,false,w->height[cell],w->temperature[cell],aridity,0,source.slope,0);
     p->material=qlcg_chunk_material(substrate);
     double balance=w->rainfall[cell]/fmax(150,w->evaporation[cell]);
     p->moisture=qlcg_clampd(.65*w->moisture[cell]+.35*balance,0,1);

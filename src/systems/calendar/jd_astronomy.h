@@ -1,6 +1,7 @@
 /* 儒略日与日月位置，对齐 JulianDay.ts */
 #ifndef QLCG_JD_ASTRONOMY_H
 #define QLCG_JD_ASTRONOMY_H
+#include <stdbool.h>
 
 #define QLCG_UNIX_EPOCH_JDN 2440588
 #define QLCG_J2000          2451545.0
@@ -12,6 +13,7 @@ int  qlcg_days_in_month(int year, int month);
 int  qlcg_gregorian_to_jdn(int year, int month, int day);
 void qlcg_jdn_to_gregorian(int jdn, int *year, int *month, int *day);
 int  qlcg_weekday_of(int jdn);
+bool qlcg_unix_day_jdn(double day, int *jdn);
 double qlcg_norm360(double deg);
 double qlcg_norm180(double deg);
 

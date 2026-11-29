@@ -231,7 +231,13 @@ int qlcg_cave_water_planes(const RegionData *c,float *levels,int cap) {
     }
     for(int i=0;s && i<s->graph.basin_count;i++){
         const WaterBasin *b=s->graph.basins+i;
-        if(b->volume<=.0001 || b->minx>x+17 || b->maxx<x-17 || b->minz>z+17 || b->maxz<z-17)continue;
+        if(b->volume<=.0001 || b->minz>z+17 || b->maxz<z-17)continue;
+        double near_x=x;
+        if(!qlcg_world_flat(w) && w->equator_chunks>0) {
+            double middle=((double)b->minx+b->maxx)*.5;
+            near_x=middle+remainder(x-middle,(double)w->equator_chunks*CHUNK_SIZE);
+        }
+        if(b->minx>near_x+17 || b->maxx<near_x-17)continue;
         n=append_plane(levels,n,cap,b->level);
     }
     return n;

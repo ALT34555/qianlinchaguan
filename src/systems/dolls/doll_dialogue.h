@@ -28,4 +28,6 @@ typedef struct { const char *speaker,*text,*language; } QlcgDollSpeech;
 const QlcgDollDialogues *qlcg_doll_dialogues(const QlcgDollType *type);
 bool qlcg_doll_dialogue_step(QlcgDollConversation *conversation,const QlcgDollType *type,const char *language,
     QlcgDollDayKind day,int state,bool field_contact,float distance_sq,float elapsed,QlcgDollSpeech *speech);
+bool qlcg_doll_dialogue_step_mode(QlcgDollConversation *conversation,const QlcgDollType *type,const char *language,
+    QlcgDollDayKind day,int state,bool field_contact,float distance_sq,float elapsed,bool ambient,QlcgDollSpeech *speech);
 #endif

@@ -1,60 +1,40 @@
 #include "build_internal.h"
 #include <stdlib.h>
+#include <math.h>
 
-static bool bounds(int *cx,int *cz,int *width,int *depth) {
-    const QlcgLot *old=qlcg_lot_at(build.world,*cx,*cz);
-    if(!old || old->type!=LOT_CUSTOM) return false;
-    *cx-=old->offset_x;*cz-=old->offset_z;
-    *width=old->extra_x+1;*depth=old->extra_z+1;
-    return true;
-}
-bool build_area_available(int cx,int cz,int width,int depth) {
-    int old_w=1,old_d=1;
-    bounds(&cx,&cz,&old_w,&old_d);
-    if(width<1 || width>LOT_MAX_SIDE || depth<1 || depth>LOT_MAX_SIDE) return false;
-    /* 缩放前校验新增及移出的区块。 */
-    for(int z=0;z<depth || z<old_d;z++) for(int x=0;x<width || x<old_w;x++) {
-        if((x>=width || z>=depth) && (x>=old_w || z>=old_d)) continue;
-        QlcgCivTerritory t;
-        if(!qlcg_civ_territory_at(build.world,cx+x,cz+z,&t) || t.faction!=build.faction ||
-           t.type==QLCG_FLAG_CHUNK || build_flag_target(cx+x,cz+z)) return false;
-        const QlcgLot *old=qlcg_lot_local(t.owner,t.cx,t.cz);
-        if(old && (old->extra_x || old->extra_z) &&
-           (old->offset_x!=x || old->offset_z!=z || old->extra_x+1!=old_w || old->extra_z+1!=old_d)) return false;
-    }
-    return true;
-}
-bool build_resize(int cx,int cz,int width,int depth) {
-    if(!build_area_available(cx,cz,width,depth)) {
-        snprintf(build.message,sizeof(build.message),"用地须完全位于己方领地，且不能重叠其他多区块用地");return false;
-    }
-    int old_w=1,old_d=1;
-    bool existing=bounds(&cx,&cz,&old_w,&old_d);
-    if(existing && width==old_w && depth==old_d) return true;
-    BuildAction a={0};
-    for(int z=0;z<old_d || z<depth;z++) for(int x=0;x<old_w || x<width;x++) {
-        bool member=x<width && z<depth;
-        if(!member && (x>=old_w || z>=old_d)) continue;
-        if(!build_capture(&a,cx+x,cz+z,true,false)) {build_discard(&a,false);return false;}
-    }
-    for(int i=0;i<a.count;i++) {
-        BuildTile *tile=a.tiles+i;
-        int x=tile->cx-cx,z=tile->cz-cz;
-        const QlcgLot *old=tile->saved?&tile->saved->lot:NULL;
-        QlcgLot next=old?*old:(QlcgLot){0};
-        next.type=LOT_CUSTOM;
-        if(x<width && z<depth) {
-            next.offset_x=x;next.offset_z=z;next.extra_x=width-1;next.extra_z=depth-1;
-        } else next.offset_x=next.offset_z=next.extra_x=next.extra_z=0;
-        if(existing && (width<old_w || depth<old_d)) for(int k=0;k<next.count;k++) {
-            if(!qlcg_lot_fits(&next,next.parts+k)) {
-                snprintf(build.message,sizeof(build.message),"缩小前请先移动跨越新边界的建筑");
-                build_discard(&a,true);return false;
-            }
+bool build_set_primary_entrance(int part) {
+    const QlcgLot *lot=build_lot();
+    if (!lot || lot->type!=LOT_CUSTOM || part<0 || part>=lot->count ||
+        !build_part_belongs(lot,build.cx,build.cz,part) || !qlcg_lot_entrance_candidate(lot->parts[part].model) || !build_contains(build.cx,build.cz)) return false;
+    if (lot->parts[part].primary_entrance) return true;
+    QlcgParcel r=build_active_bounds();
+    int west=(int)floor(r.x/32.),north=(int)floor(r.z/32.);
+    int east=(int)floor((r.x+r.width-1)/32.),south=(int)floor((r.z+r.depth-1)/32.);
+    int dx=0,dz=0,selected=-1;const QlcgLot *previous=NULL;
+    for(int z=north;z<=south && selected<0;z++) for(int x=west;x<=east && selected<0;x++) {
+        const QlcgLot *other=qlcg_lot_at(build.world,x,z);
+        for(int i=0;other && i<other->count;i++) if(other->parts[i].primary_entrance && build_part_belongs(other,x,z,i)) {
+            previous=other;dx=x-build.cx;dz=z-build.cz;selected=i;break;
         }
-        if(!qlcg_lot_commit(build.world,tile->cx,tile->cz,&next)) {build_discard(&a,true);return false;}
     }
-    build.cx=cx;build.cz=cz;
-    build_remember(a);
-    build.message[0]=0;return true;
+    QlcgLot next,old={0};
+    if (!qlcg_lot_copy(&next,lot)) return false;
+    bool cross=dx || dz;
+    if (cross && !qlcg_lot_copy(&old,previous)) {free(next.parts);return false;}
+    if (selected>=0) (cross?old.parts:next.parts)[selected].primary_entrance=false;
+    next.parts[part].primary_entrance=true;
+    int px=build.cx+dx,pz=build.cz+dz;
+    BuildAction action={0};
+    bool ok=build_capture(&action,build.cx,build.cz,true,false) &&
+        (!cross || build_capture(&action,px,pz,true,false));
+    if (ok) {
+        ok=(!cross || qlcg_lot_commit(build.world,px,pz,&old)) &&
+            qlcg_lot_commit(build.world,build.cx,build.cz,&next);
+        if (!ok) build_discard(&action,true);
+    } else build_discard(&action,false);
+    free(next.parts);free(old.parts);
+    if (!ok) return false;
+    build_remember(action);
+    build.surface.revision=build_lot()->revision;
+    return true;
 }

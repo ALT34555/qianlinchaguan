@@ -1,0 +1,51 @@
+{
+  "tent_0006_room_1_bamboo_wayfarer": [
+    ["item_doors_door_157",0,-0.025,1.25749999,0],
+    ["item_tent_tent_28",0,-0.03383491,0.025,0],
+    ["item_seating_mat_7",0.04,0.005,0.02,0]
+  ],
+  "tent_0006_room_1_vermilion_umbrella": [
+    ["item_doors_door_157",0,-0.025,1.16750002,0,1,0.99863295,1],
+    ["item_tent_tent_29",0,-0.02501995,0,0],
+    ["item_seating_woven_cushion_1",-0.87,0,0.51,0]
+  ],
+  "tent_0006_room_1_indigo_lean_to": [
+    ["item_doors_door_154",0,-0.025,1.10750002,0,1,1.00553733,1],
+    ["item_tent_tent_30",0.0714411,-0.02501488,-0.16155546,0]
+  ],
+  "tent_0006_yard_1_roadside_tea": [
+    ["item_fire_sources_stove_12",0.98,0,-0.47,0],
+    ["item_table_tea_table_6",-0.2,-0.00961143,-0.32,0],
+    ["item_decorating_tea_tray_2",-0.2,0.4845,-0.32,0],
+    ["item_decorating_teapot_11",-0.45464294,0.519,-0.28,0],
+    ["item_decorating_teacup_16",-0.08,0.52,-0.23,0],
+    ["item_decorating_teacup_16",0.13,0.52,-0.22,0],
+    ["item_decorating_tea_canister_1",0.3,0.517,-0.4371354,0],
+    ["item_seating_woven_cushion_1",-0.77,0,0.74,0],
+    ["item_seating_woven_cushion_1",0.37,0,0.8,0]
+  ],
+  "tent_0006_yard_1_stone_go": [
+    ["item_table_stone_table_21",0,0.02986984,-0.12,0],
+    ["item_decorating_go_board_3",0,0.4075,-0.12,0],
+    ["item_decorating_go_bowl_1",-0.47,0.513,-0.48,0],
+    ["item_decorating_go_bowl_1",0.47,0.513,-0.48,0],
+    ["item_seating_seat_55",-1.05,0.02538937,0.13,0],
+    ["item_seating_seat_56",1.05,0.02538937,0.13,0]
+  ],
+  "tent_0006_yard_1_hat_mending": [
+    ["item_table_low_table_13",0,-0.00720636,-0.25,0],
+    ["item_seating_woven_cushion_1",0.04,0,0.67,0]
+  ],
+  "tent_0006_yard_1_sword_care": [
+    ["item_seating_woven_cushion_1",-0.34,0,0.55,0]
+  ],
+  "tent_0006_yard_1_mountain_map": [
+    ["item_seating_woven_cushion_1",0.14,0,0.87,0]
+  ],
+  "tent_0006_yard_1_boot_repair": [
+    ["item_seating_woven_cushion_1",-0.59,0,0.6,0]
+  ],
+  "tent_0006_yard_1_traveller_rest": [
+    ["item_seating_stool_6",-0.2,-0.00848857,-0.62,0]
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "flag_2001_room_1_main": [
+    ["item_doors_door_1",0,0.25,2.137,0],
+    ["item_seating_bench_2",-1.73,0.268,2.31,0],
+    ["item_lighting_lamp_bracket_11",-1.37,1.635,2.10775,0],
+    ["item_windows_lattice_window_3",-1.87,1.29999999,2.12125,0],
+    ["item_windows_lattice_window_3",1.87,1.29999999,2.12125,0]
+  ],
+  "flag_2001_room_1_left": [
+    ["item_doors_door_1",0,0.25,2.317,0],
+    ["item_seating_bench_2",-1.73,0.268,2.49,0],
+    ["item_lighting_lamp_bracket_11",-1.37,1.635,2.28775,0],
+    ["item_windows_lattice_window_3",-1.87,1.29999999,2.30125,0],
+    ["item_windows_lattice_window_3",1.87,1.29999999,2.30125,0]
+  ],
+  "flag_2001_room_1_right": [
+    ["item_doors_door_1",0,0.25,2.317,0],
+    ["item_seating_bench_2",-1.73,0.268,2.49,0],
+    ["item_lighting_lamp_bracket_11",-1.37,1.635,2.28775,0],
+    ["item_windows_lattice_window_3",-1.87,1.29999999,2.30125,0],
+    ["item_windows_lattice_window_3",1.87,1.29999999,2.30125,0]
+  ],
+  "flag_2001_room_1_rear": [
+    ["item_doors_door_1",0,0.25,1.467,0],
+    ["item_seating_bench_2",1.965,0.268,2.1012,-1.57079633],
+    ["item_seating_bench_2",-1.73,0.268,1.64,0],
+    ["item_lighting_lamp_bracket_11",-1.37,1.635,1.43775,0],
+    ["item_windows_lattice_window_3",-1.95,1.29999999,1.45125,0],
+    ["item_windows_lattice_window_3",1.95,1.29999999,1.45125,0]
+  ],
+  "flag_2001_yard_1_workbench": [
+    ["item_workbenches_workbench_3",2.04,0.21000001,-1.85250001,0],
+    ["item_seating_bench_2",2.04,0.09,-0.76,3.14159265],
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_hearth": [
+    ["item_seating_bench_2",1.91,0.09,0.37,3.14159265],
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_fire_sources_hearth_8",1.91,0.09,-0.91,0],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_storage": [
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_dispatch": [
+    ["item_seating_bench_2",2.5,0.09,-0.71,3.14159265],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_water": [
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_waiting": [
+    ["item_seating_bench_2",2.23,0.21,-2.41,0],
+    ["item_seating_bench_2",3.1,0.21,-1.57,-1.57079633],
+    ["item_seating_bench_2",-2.59,0.09,-0.21,1.57079633],
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_lighting_lamp_bracket_11",1.42,1.545,-0.97625,0],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_loading": [
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ],
+  "flag_2001_yard_1_garden": [
+    ["item_seating_bench_2",2.25,0.09,0.06,3.14159265],
+    ["item_lighting_lamp_bracket_1",-3.61125,0.515,-2.67,1.57079633],
+    ["item_gardening_planter_4",2.22,0.08,-2.63,0],
+    ["item_gardening_planter_4",2.22,0.08,-1.23,0],
+    ["item_walls_courtyard_wall_47",-3.83,0.09,0,-1.57079633],
+    ["item_walls_courtyard_wall_47",-2.56,0.09,-3.83,0,0.28950695,1,1],
+    ["item_walls_courtyard_wall_47",2.11,0.09,-3.83,0,0.47155501,1,1]
+  ]
+}

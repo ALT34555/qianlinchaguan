@@ -1,0 +1,45 @@
+{
+  "tent_0004_room_1_upturned_skiff": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_151",0,-0.025,1.16750002,0],
+    ["item_tent_tent_22",0,-0.02502012,-0.07000868,0],
+    ["item_seating_mat_6",0.19,0,0.04,0]
+  ],
+  "tent_0004_room_1_split_sail": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_150",0.17,-0.025,1.09750003,0,1,0.99164835,1],
+    ["item_tent_tent_23",0,-0.02503228,0.02192575,0],
+    ["item_seating_mat_6",-0.36,0,0.07,0]
+  ],
+  "tent_0004_room_1_net_wing": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_doors_door_153",0.03,-0.025,1.07749999,0],
+    ["item_tent_tent_24",-0.12188713,-0.0250197,0.0957098,0],
+    ["item_seating_mat_6",-0.3,0,0.19,0]
+  ],
+  "tent_0004_yard_1_net_drying": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_fish_line": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_beached_boat": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_trap_mend": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
+    ["item_seating_mat_6",0.38,0,0.87,0]
+  ],
+  "tent_0004_yard_1_float_rope": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_shell_sort": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_oar_rest": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ],
+  "tent_0004_yard_1_rain_catch": [
+    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+  ]
+}

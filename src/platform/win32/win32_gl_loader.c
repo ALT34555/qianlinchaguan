@@ -42,6 +42,7 @@ PFNGLUNIFORM2FPROC                glUniform2f                = NULL;
 PFNGLUNIFORM3FPROC                glUniform3f                = NULL;
 PFNGLUNIFORM3FVPROC               glUniform3fv               = NULL;
 PFNGLUNIFORM4FPROC                glUniform4f                = NULL;
+PFNGLUNIFORM4FVPROC               glUniform4fv               = NULL;
 PFNGLUNIFORMMATRIX4FVPROC         glUniformMatrix4fv         = NULL;
 PFNGLACTIVETEXTUREPROC            glActiveTexture            = NULL;
 PFNGLDRAWARRAYSINSTANCEDPROC      glDrawArraysInstanced      = NULL;
@@ -115,6 +116,7 @@ bool qlcg_gl_load_functions(void) {
     LOAD_GL(PFNGLUNIFORM3FPROC,                glUniform3f);
     LOAD_GL(PFNGLUNIFORM3FVPROC,               glUniform3fv);
     LOAD_GL(PFNGLUNIFORM4FPROC,                glUniform4f);
+    LOAD_GL(PFNGLUNIFORM4FVPROC,               glUniform4fv);
     LOAD_GL(PFNGLUNIFORMMATRIX4FVPROC,         glUniformMatrix4fv);
     LOAD_GL(PFNGLACTIVETEXTUREPROC,            glActiveTexture);
     LOAD_GL(PFNGLDRAWARRAYSINSTANCEDPROC,      glDrawArraysInstanced);

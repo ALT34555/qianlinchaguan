@@ -1,5 +1,6 @@
 /* 山川资源：上下文、实例布局与上传入口 */
 #include "terrain_view.h"
+#include "terrain_roads.h"
 #include "ambient_grass.h"
 #include "terrain_settlement.h"
 #include "terrain_dolls.h"
@@ -23,9 +24,9 @@
 #include "terrain_waterfall_shaders.h"
 #include "terrain_water_mist_shaders.h"
 #include "../systems/world/model/plant_material.h"
-#include "../systems/world/model/rock_material.h"
-#include "../systems/world/model/cliff_rock.h"
-#include "../systems/world/model/flag_model.h"
+#include "../systems/world/model/rocks/rock_material.h"
+#include "../systems/world/model/rocks/cliffs/cliff_rock.h"
+#include "../systems/world/model/buildings/flag_model.h"
 
 static void setup_instanced_vao(GLuint *vao, GLuint *vbo, GLuint *ebo, GLuint *inst_vbo,
                                 const PropMeshVert *verts, int vcnt,
@@ -353,6 +354,9 @@ void qlcg_terrain_release_scene(TerrainRenderer *tr) {
     qlcg_terrain_settlement_free(tr);
     qlcg_terrain_dolls_free(tr);
     qlcg_terrain_farms_free(tr);
+    qlcg_road_textures_release(&tr->road_textures);
+    if(tr->road_box_vbo) {qlcg_gl_delete_buffers(1,&tr->road_box_vbo);tr->road_box_vbo=0;}
+    qlcg_terrain_wagons_free(tr);
     qlcg_plant_batches_clear(tr);
     qlcg_rock_batches_clear(tr);
     const GLuint buffers[] = {tr->terrain_vbo, tr->tree_inst_vbo, tr->rock_inst_vbo, tr->flag_inst_vbo};
@@ -374,6 +378,9 @@ void qlcg_terrain_shutdown(TerrainRenderer *tr) {
     qlcg_terrain_settlement_free(tr);
     qlcg_terrain_dolls_free(tr);
     qlcg_terrain_farms_free(tr);
+    qlcg_road_textures_release(&tr->road_textures);
+    if(tr->road_box_vbo) {qlcg_gl_delete_buffers(1,&tr->road_box_vbo);tr->road_box_vbo=0;}
+    qlcg_terrain_wagons_free(tr);
     qlcg_visual_free(tr);
     qlcg_terrain_outline_free(tr);
     qlcg_astra_release(&tr->astronomy);

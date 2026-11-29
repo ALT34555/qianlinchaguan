@@ -373,8 +373,61 @@ static void gesture_bone(QlcgDollAction action,int bone,float wave,float lift,fl
     }
 }
 
-static void pose(QlcgDollAction action, float frame, QlcgDollAction other, float other_frame,
+typedef struct {
+    float target[3],squat,turn,lean,wave,legs,arms;
+} WorkMotion;
+
+static void work_bone(const WorkMotion *work,int bone,float p[3],float q[4]) {
+    if (bone==BONE_ROOT) {
+        memset(p,0,3*sizeof(*p));
+        seat_rotation(0,0,0,q);
+    } else if (bone==BONE_HIPS) {
+        p[0]=0;
+        p[1]=.89f-.69f*work->squat;
+        p[2]=-.13f*work->squat;
+        seat_rotation(0,work->turn*.25f,0,q);
+    } else if (bone==BONE_SPINE) {
+        seat_rotation(work->lean*.73f,work->turn*.43f,.024f*work->wave,q);
+    } else if (bone==BONE_CHEST) {
+        seat_rotation(work->lean*.27f,work->turn*.32f,0,q);
+    } else if (bone==BONE_NECK) {
+        seat_rotation(.19f-.43f*work->lean,0,0,q);
+    } else if (bone==BONE_HEAD || bone==BONE_LEFT_TOE || bone==BONE_RIGHT_TOE) {
+        seat_rotation(0,0,0,q);
+    }
+}
+
+static void work_limb(const WorkMotion *work,int bone,float world[QLCG_DOLL_BONE_COUNT][16]) {
+    const float side=bone==BONE_LEFT_ARM || bone==BONE_LEFT_THIGH ? 1 : -1;
+    float target[3],pole[3];
+    if (bone==BONE_LEFT_THIGH || bone==BONE_RIGHT_THIGH) {
+        target[0]=side*.109f;target[1]=.06f*work->legs;target[2]=.015f;
+        pole[0]=target[0]+side*.105f;pole[1]=target[1]+.18f*work->legs;pole[2]=.68f;
+        seated_limb(world+bone,target,pole,.41f*work->legs,.39f*work->legs);
+        static const float upright[4]={0,0,0,1};
+        compose(target,upright,world[bone+2]);
+        return;
+    }
+    const float *origin=world[bone]+12;
+    const float across=cosf(work->turn),depth=-sinf(work->turn);
+    const float spread=(side>0?.108f:-.022f)*work->arms;
+    float contact[3]={work->target[0]+spread*across,
+                      work->target[1]+(.012f+.012f*work->wave*side)*work->arms,
+                      work->target[2]+spread*depth};
+    float direction[3]={contact[0]-origin[0],contact[1]-origin[1],contact[2]-origin[2]};
+    qlcg_vec3_norm(direction,direction+1,direction+2);
+    for (int i=0;i<3;i++) target[i]=contact[i]-.073f*work->arms*direction[i];
+    pole[0]=origin[0]+.36f*side;
+    pole[1]=origin[1]-.37f;
+    pole[2]=origin[2]+.04f;
+    seated_limb(world+bone,target,pole,.24f*work->arms,.21f*work->arms);
+    for (int i=0;i<3;i++) contact[i]=target[i]+.073f*work->arms*direction[i];
+    limb_frame(target,contact,world[bone+2]);
+}
+
+static void solve_pose(QlcgDollAction action, float frame, QlcgDollAction other, float other_frame,
                  float mix,const ChairPose *chair,const YoungMotion *young,const SeatedMotion *seated,QlcgDollBody body,
+                 const WorkMotion *work,
                  float out[QLCG_DOLL_BONE_COUNT * 16]) {
     float world[QLCG_DOLL_BONE_COUNT][16];
     bool gesture=action>=QLCG_DOLL_SIGNAL;
@@ -388,7 +441,7 @@ static void pose(QlcgDollAction action, float frame, QlcgDollAction other, float
     }
     for (int i = 0; i < QLCG_DOLL_BONE_COUNT; i++) {
         float p[3], q[4], local[16];
-        bool placed=seated && (i==BONE_LEFT_ELBOW || i==BONE_LEFT_HAND || i==BONE_RIGHT_ELBOW ||
+        bool placed=(seated || work) && (i==BONE_LEFT_ELBOW || i==BONE_LEFT_HAND || i==BONE_RIGHT_ELBOW ||
             i==BONE_RIGHT_HAND || i==BONE_LEFT_KNEE || i==BONE_LEFT_FOOT || i==BONE_RIGHT_KNEE || i==BONE_RIGHT_FOOT);
         if (young) young_bone(young,i,p,q);
         else if (seated) seat_bone(seated,i,p,q);
@@ -403,6 +456,7 @@ static void pose(QlcgDollAction action, float frame, QlcgDollAction other, float
             for(int k=0;k<3;k++) p[k]+=(next_p[k]-p[k])*mix;
             interpolate(q,next_q,mix,q);
         }
+        if (work) work_bone(work,i,p,q);
         float width=1,vertical=1;
         if (body.head>0) {
             float segment=i<=BONE_HIPS || i>=BONE_LEFT_THIGH?body.legs:i>BONE_HAIR?arms:torso;
@@ -419,6 +473,8 @@ static void pose(QlcgDollAction action, float frame, QlcgDollAction other, float
             else qlcg_mat4_mul(world[doll_bones[i].parent], local, world[i]);
             if (seated && (i==BONE_LEFT_THIGH || i==BONE_RIGHT_THIGH || i==BONE_LEFT_ARM || i==BONE_RIGHT_ARM))
                 seat_limb(seated,i,world);
+            if (work && (i==BONE_LEFT_THIGH || i==BONE_RIGHT_THIGH || i==BONE_LEFT_ARM || i==BONE_RIGHT_ARM))
+                work_limb(work,i,world);
         }
         if (body.head>0) {
             memcpy(local,world[i],sizeof(local));
@@ -430,6 +486,12 @@ static void pose(QlcgDollAction action, float frame, QlcgDollAction other, float
         float floor=young_floor(world,body.legs,young->crawl);
         for (int i=0;i<QLCG_DOLL_BONE_COUNT;i++) out[i*16+13]-=floor;
     }
+}
+
+static void pose(QlcgDollAction action,float frame,QlcgDollAction other,float other_frame,
+                 float mix,const ChairPose *chair,const YoungMotion *young,const SeatedMotion *seated,
+                 QlcgDollBody body,float out[QLCG_DOLL_BONE_COUNT*16]) {
+    solve_pose(action,frame,other,other_frame,mix,chair,young,seated,body,NULL,out);
 }
 
 void qlcg_doll_pose(QlcgDollAction action, float phase, float out[QLCG_DOLL_BONE_COUNT * 16]) {
@@ -447,6 +509,30 @@ void qlcg_doll_shaped_pose(QlcgDollAction action,float phase,QlcgDollBody body,f
         young=&rest;
     }
     pose(action,frame,action,0,0,NULL,young,NULL,body,out);
+}
+
+void qlcg_doll_work_pose(QlcgDollAction action,float phase,QlcgDollBody body,
+                         const float target[3],float blend,float out[QLCG_DOLL_BONE_COUNT*16]) {
+    if (!out) return;
+    if (!(blend>0) || !target || !isfinite(target[0]) || !isfinite(target[1]) || !isfinite(target[2])) {
+        qlcg_doll_shaped_pose(action,phase,body,out);
+        return;
+    }
+    if ((unsigned)action>=QLCG_DOLL_ACTION_COUNT) action=QLCG_DOLL_IDLE;
+    const float height=body.scale>0?qlcg_doll_body_height(body)/body.scale:doll_model.height;
+    float squat=qlcg_clampf((.68f-fmaxf(target[1],0)/height)/.62f,0,1);
+    squat=squat*squat*(3-2*squat);
+    const float frame=pose_frame(phase);
+    const float legs=body.head>0?body.legs:1;
+    WorkMotion work={{target[0],fmaxf(target[1],0),target[2]},squat,
+        qlcg_clampf(atan2f(target[0],target[2]),-.88f,.88f),
+        .055f+1.12f*squat,sinf(frame*(QLCG_TAU/QLCG_DOLL_FRAME_COUNT)),legs,(1+legs)*.5f};
+    solve_pose(action,frame,action,0,0,NULL,NULL,NULL,body,&work,out);
+    if (blend<1) {
+        float regular[QLCG_DOLL_BONE_COUNT*16];
+        qlcg_doll_shaped_pose(action,phase,body,regular);
+        for (int i=0;i<QLCG_DOLL_BONE_COUNT*16;i++) out[i]=regular[i]+(out[i]-regular[i])*blend;
+    }
 }
 
 void qlcg_doll_chair_pose(float phase,float seat_height,QlcgDollBody body,float out[QLCG_DOLL_BONE_COUNT * 16]) {

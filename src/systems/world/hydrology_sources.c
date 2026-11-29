@@ -3,6 +3,7 @@
 #include "hydrology_source_fields.h"
 /* 源流、泉眼与湿点的惰性目录 */
 #include "hydrology_sources.h"
+#include "world_water_claims.h"
 #include "surface_internal.h"
 #include "surface_detail.h"
 #include "hydrology_lakes.h"
@@ -1185,7 +1186,10 @@ int qlcg_river_edit_source(MacroWorld *w,const RiverEdit *edit,int remove) {
     }
     if(!status&&!network_store(w,n)) status=RIVER_EDIT_MEMORY;
     network_free(n);
-    if(!status) w->surface_revision++;
+    if (!status) {
+        w->surface_revision++;
+        qlcg_water_river_changed(w,edit->cell);
+    }
     return status;
 }
 

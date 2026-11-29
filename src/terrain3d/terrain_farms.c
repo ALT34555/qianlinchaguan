@@ -20,7 +20,7 @@ typedef struct {
     double anchor_x,anchor_z;
     const MacroWorld *world;
     float plot[5];
-    PropInstGPU crops[36];
+    PropInstGPU crops[QLCG_FARM_CROP_ROWS*QLCG_FARM_CROP_ROWS];
     int crop_count;
     bool crops_valid;
     WaterFormState water_form;
@@ -74,41 +74,42 @@ static bool farm_dry(const struct TerrainFarms *cache,const FarmCandidate *candi
     qlcg_farm_surface_footprint(&candidate->plot,points);
     for(int k=0;k<QLCG_FARM_FOOTPRINT_POINTS;k++) {
         float x=points[k][0],z=points[k][1];
-        float ground=qlcg_region_height_at(chunk,x,z),water=qlcg_region_water_at(chunk,x,z);
+        float wx=x+(chunk->center_cx-reg->center_cx)*32,wz=z+(chunk->center_cz-reg->center_cz)*32;
+        bool local=fabsf(x)<=16 && fabsf(z)<=16;
+        float ground=local?qlcg_region_height_at(chunk,x,z):qlcg_region_height_at(reg,wx,wz);
+        float water=local?qlcg_region_water_at(chunk,x,z):qlcg_region_water_at(reg,wx,wz);
         if(!qlcg_farm_surface_dry(ground,water))return false;
     }
     return true;
 }
 
-static void crop_positions(FarmPlacement *g,const FarmCandidate *candidate,const RegionData *chunk,const TerrainRenderer *tr) {
+static void crop_positions(FarmPlacement *g,const FarmCandidate *candidate,const RegionData *chunk,const TerrainRenderer *tr,const RegionData *reg) {
     if(g->crops_valid) return;
     g->crop_count=0;
     float c=cosf(candidate->plot.yaw),s=sinf(candidate->plot.yaw);
-    for(int z=0;z<6;z++) for(int x=0;x<6;x++) {
-        float u=(x-2.5f)*candidate->plot.width/6,v=(z-2.5f)*candidate->plot.depth/6;
-        float lx=candidate->plot.x+u*c-v*s,lz=candidate->plot.z+u*s+v*c;
-        float y=qlcg_region_height_at(chunk,lx,lz);if(!isfinite(y))continue;
+    for(int z=0;z<QLCG_FARM_CROP_ROWS;z++) for(int x=0;x<QLCG_FARM_CROP_ROWS;x++) {
+        float position[2];
+        qlcg_farm_crop_position(&candidate->plot,c,s,x,z,position);
+        float lx=position[0],lz=position[1];
+        float y=fabsf(lx)<=16 && fabsf(lz)<=16?qlcg_region_height_at(chunk,lx,lz):
+            qlcg_region_height_at(reg,lx+(chunk->center_cx-reg->center_cx)*32,lz+(chunk->center_cz-reg->center_cz)*32);if(!isfinite(y))continue;
         PropInstGPU p={0};p.x=(float)((double)chunk->center_x-tr->anchor_x)+lx;p.y=y;p.z=(float)((double)chunk->center_z-tr->anchor_z)+lz;
         p.sx=p.sy=p.sz=1;p.rot=candidate->plot.yaw;g->crops[g->crop_count++]=p;
     }
     g->crops_valid=true;
 }
 
-static int crop_season(const QlcgFarmPlot *plot,bool player_owned) {
-    return plot->stage==PD_STATE_NORMAL && (!player_owned || plot->seasonal_garden) ? plot->season : PD_SEASON_NONE;
-}
-
 static bool crop_model_matches(const FarmModel *model,const QlcgFarmPlot *plot,bool player_owned,int form) {
     int stage=plot->stage;
     if(stage<=PD_STATE_PLANTED || !plot->plant_id) return model==NULL;
-    int season=crop_season(plot,player_owned);
+    int season=qlcg_farm_crop_season(plot,player_owned);
     return model && model->vao && model->form==form && model->stage==stage && model->season==season &&
         !strcmp(model->id,plot->plant_id);
 }
 
 static FarmModel *crop_model(struct TerrainFarms *cache,const QlcgFarmPlot *plot,bool player_owned,int form) {
     int stage=plot->stage;
-    int season=crop_season(plot,player_owned);
+    int season=qlcg_farm_crop_season(plot,player_owned);
     if(stage<=PD_STATE_PLANTED||!plot->plant_id) return NULL;
     FarmModel *slot=NULL;
     for(int i=0;i<FARM_MODEL_CAP;i++) {
@@ -192,7 +193,7 @@ void qlcg_terrain_farms_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         int slot=stream->active[i];
         const RegionChunkSlot *resident=&stream->slots[slot];
         const RegionData *chunk=resident->data;
-        if(!chunk || chunk->site_chunk_type<QLCG_CHUNK_FARM_FIRST || chunk->site_chunk_type>QLCG_CHUNK_FARM_LAST ||
+        if(!chunk || !chunk->has_farm_surface ||
            !tr->chunks[slot].terrain_ready || tr->chunks[slot].serial!=resident->serial) continue;
         FarmCandidate candidate={.cx=chunk->center_cx,.cz=chunk->center_cz,.slot=slot,.serial=resident->serial};
         float dx=(candidate.cx-reg->center_cx)*(float)CHUNK_SIZE-tr->x;
@@ -238,7 +239,7 @@ void qlcg_terrain_farms_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         FarmModel *model=crop_model(cache,&candidate->plot,candidate->player_owned,form);
         cache->submitted[i]=model;
         if(!model) continue;
-        crop_positions(g,candidate,chunk,tr);
+        crop_positions(g,candidate,chunk,tr,reg);
         for(int j=0;j<g->crop_count&&model->count<FARM_CROP_CAP;j++) model->crops[model->count++]=g->crops[j];
     }
     for(int i=0;i<FARM_MODEL_CAP;i++) {

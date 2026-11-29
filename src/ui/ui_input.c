@@ -290,7 +290,7 @@ bool ui_edit_copy(const UiEditField *f) {
     sel_of(f, &a, &b);
     char tmp[UI_EDIT_TEXT_MAX];
     size_t n = (size_t)(b - a);
-    if (n >= sizeof(tmp)) n = (size_t)ui_u8_floor(f->buf, (uint32_t)(sizeof(tmp) - 1));
+    if (n >= sizeof(tmp)) n = (size_t)ui_u8_floor(f->buf + a, (uint32_t)(sizeof(tmp) - 1));
     memcpy(tmp, f->buf + a, n);
     tmp[n] = '\0';
     return ui_clip_set_utf8(tmp);

@@ -33,6 +33,7 @@ void qlcg_world_copy_surface(MacroWorld *dst,const MacroWorld *src) {
     dst->cultures.count=src->cultures.count;
     memcpy(dst->cultures.entries,src->cultures.entries,src->cultures.count*sizeof(QlcgCulture));
     dst->jurisdiction=NULL;dst->districts=NULL;
+    dst->water_claims=NULL;
 }
 
 const MacroWorld *qlcg_surface_worker_begin(QlcgSurfaceWorker **slot,const MacroWorld *source) {

@@ -2,6 +2,7 @@
 #define QLCG_SAVE_FIELDS_H
 #include "core/binary.h"
 #include "systems/world/planet_macro.h"
+void qlcg_fields_locale(QlCodec *io, char *code, size_t capacity);
 void qlcg_fields_profile(QlCodec *io, PlayerProfile *s);
 void qlcg_fields_bind(QlCodec *io, QlBind *s);
 void qlcg_fields_settings(QlCodec *io, GameSettings *s);

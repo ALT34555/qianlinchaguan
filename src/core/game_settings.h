@@ -75,7 +75,7 @@ typedef struct {
     /* 追加项；旧存档读不到则取默认 */
     bool              mirror_reflections;
     char              resolution[16];      /* "auto" 或 "1280x720" */
-    char              locale[32];          /* 界面语言代码，如 "zh-CN" / "en" */
+    char              locale[32];          /* 界面语言代码 */
 
     /* 触屏与虚拟按键 */
     bool              touch_controls;      /* 游戏内显示摇杆与动作键 */
@@ -107,10 +107,13 @@ typedef struct {
     bool              aim_highlight;
     bool              damage_numbers;
     bool              gameplay_hints;
+    int               shadow_distance;
+    int               plant_detail_distance;
 } GameSettings;
 
 #define QLCG_BINDS_MAGIC 0xB1AD0001u
-#define QLCG_SETTINGS_MAGIC    "QLCGST15"
+#define QLCG_SETTINGS_MAGIC    "QLCGST16"
+#define QLCG_SETTINGS_MAGIC_V15 "QLCGST15"
 #define QLCG_SETTINGS_MAGIC_V14 "QLCGST14"
 #define QLCG_SETTINGS_MAGIC_V13 "QLCGST13"
 #define QLCG_SETTINGS_MAGIC_V12 "QLCGST12"
@@ -123,6 +126,7 @@ typedef struct {
 #define QLCG_SETTINGS_MAGIC_V5 "QLCGSTG5"
 #define QLCG_SETTINGS_MAGIC_V4 "QLCGSTG4"
 #define QLCG_MAX_VEGETATION_DENSITY 9
+#define QLCG_DEFAULT_SHADOW_DISTANCE 4
 
 typedef struct {
     float understory;

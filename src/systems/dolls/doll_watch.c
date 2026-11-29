@@ -4,6 +4,18 @@
 
 typedef struct { float x,z; } WatchPoint;
 
+static WatchPoint box_local(QlcgWatchObstacle box,WatchPoint p) {
+    if(!box.yaw) return (WatchPoint){p.x-box.x,p.z-box.z};
+    float c=cosf(box.yaw),s=sinf(box.yaw),x=p.x-box.x,z=p.z-box.z;
+    return (WatchPoint){c*x+s*z,-s*x+c*z};
+}
+
+static WatchPoint box_world(QlcgWatchObstacle box,float x,float z) {
+    if(!box.yaw) return (WatchPoint){box.x+x,box.z+z};
+    float c=cosf(box.yaw),s=sinf(box.yaw);
+    return (WatchPoint){box.x+c*x-s*z,box.z+s*x+c*z};
+}
+
 static bool clip_axis(float start,float delta,float center,float half,float *enter,float *leave) {
     if(fabsf(delta)<.00001f)return fabsf(start-center)<half;
     float a=(center-half-start)/delta,b=(center+half-start)/delta;
@@ -14,9 +26,10 @@ static bool clip_axis(float start,float delta,float center,float half,float *ent
 static bool clear_path(const QlcgDollWatchContext *c,WatchPoint a,WatchPoint b) {
     for(int i=0;i<c->obstacle_count;i++) {
         QlcgWatchObstacle r=c->obstacles[i];
+        WatchPoint from=box_local(r,a),to=box_local(r,b);
         float enter=0,leave=1;
-        if(clip_axis(a.x,b.x-a.x,r.x,r.half_x,&enter,&leave) &&
-           clip_axis(a.z,b.z-a.z,r.z,r.half_z,&enter,&leave))return false;
+        if(clip_axis(from.x,to.x-from.x,0,r.half_x,&enter,&leave) &&
+           clip_axis(from.z,to.z-from.z,0,r.half_z,&enter,&leave))return false;
     }
     return true;
 }
@@ -28,7 +41,9 @@ static WatchPoint outside_target(const QlcgDollWatchContext *c,WatchPoint goal) 
     for(int i=0;i<c->obstacle_count;i++) {
         QlcgWatchObstacle r=c->obstacles[i];
         float rx=r.half_x+.2f,rz=r.half_z+.2f;
-        WatchPoint sides[]={{r.x-rx,goal.z},{r.x+rx,goal.z},{goal.x,r.z-rz},{goal.x,r.z+rz}};
+        WatchPoint local=box_local(r,goal);
+        WatchPoint sides[]={box_world(r,-rx,local.z),box_world(r,rx,local.z),
+                            box_world(r,local.x,-rz),box_world(r,local.x,rz)};
         for(int k=0;k<4;k++) {
             float d=hypotf(sides[k].x-goal.x,sides[k].z-goal.z);
             if(d<best && clear_path(c,sides[k],sides[k])) {result=sides[k];best=d;}
@@ -44,8 +59,8 @@ static WatchPoint corner_detour(const QlcgDollWatchContext *c,WatchPoint start,W
     for (int i=0;i<c->obstacle_count;i++) {
         QlcgWatchObstacle r=c->obstacles[i];
         for (int corner=0;corner<4;corner++) {
-            WatchPoint p={r.x+(corner&1?1.f:-1.f)*(r.half_x+.2f),
-                r.z+(corner&2?1.f:-1.f)*(r.half_z+.2f)};
+            WatchPoint p=box_world(r,(corner&1?1.f:-1.f)*(r.half_x+.2f),
+                (corner&2?1.f:-1.f)*(r.half_z+.2f));
             if (clear_path(c,p,p)) points[count++]=p;
         }
     }

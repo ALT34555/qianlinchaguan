@@ -77,6 +77,11 @@ static int lookup(Index *m,int x,int y,int z,int *created) {
     *created=1; return at;
 }
 void qlcg_terrain_detail_free(MacroWorld *w) { free(w->terrain_detail); w->terrain_detail=NULL; }
+void qlcg_terrain_detail_keep_after_prop_edit(MacroWorld *w, uint32_t prior_revision) {
+    if (w->terrain_detail && w->terrain_detail->revision == prior_revision)
+        w->terrain_detail->revision = w->surface_revision;
+}
+
 static struct TerrainDetailCache *cache_at(const MacroWorld *w) {
     MacroWorld *mutable=(MacroWorld *)w;
     if (w->terrain_detail && w->terrain_detail->revision!=w->surface_revision) qlcg_terrain_detail_free(mutable);

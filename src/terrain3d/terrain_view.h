@@ -2,6 +2,7 @@
 #define QLCG_TERRAIN_VIEW_H
 
 #include "ground_detail.h"
+#include "../systems/world/model/road/road_textures.h"
 #include "astronomy_render.h"
 #include "prop_sprites.h"
 
@@ -15,8 +16,8 @@
 #include "../systems/world/surface_stream.h"
 #include "../systems/world/model/plant_def.h"
 #include "../systems/world/model/plant_forms.h"
-#include "../systems/world/model/rock_def.h"
-#include "../systems/world/model/rock_material.h"
+#include "../systems/world/model/rocks/rock_def.h"
+#include "../systems/world/model/rocks/rock_material.h"
 #include "../systems/world/model/shore_models.h"
 
 /* 准星射线检视结果 */
@@ -108,11 +109,12 @@ typedef struct {
     float min[3], max[3];
 } TerrainBounds;
 
-enum { QL_VIEW_MAIN, QL_VIEW_REFLECT_A, QL_VIEW_REFLECT_B, QL_VIEW_SHADOW, QL_VIEW_COUNT };
+enum { QL_VIEW_MAIN, QL_VIEW_REFLECT_A, QL_VIEW_REFLECT_B, QL_VIEW_SHADOW, QL_VIEW_SHADOW_NEAR, QL_VIEW_COUNT };
 typedef struct {
     GLuint vao[3], buffer[3];
     int cursor, count, capacity[3];
     float matrix[16];
+    float range_xz[3];
     uint64_t version;
     bool valid;
 } TerrainInstanceView;
@@ -202,6 +204,9 @@ typedef struct {
     int cave_water_vertices;
     uint32_t cave_water_revision,cave_water_surface,cave_water_delta,river_revision;
     bool cave_water_ready;
+    GLuint road_vao,road_instances;
+    int road_count;
+    bool road_surface;
     GLuint cliff_vao, cliff_vbo;
     int cliff_vertex_count;
     GLuint cave_vao, cave_vbo;
@@ -309,7 +314,7 @@ struct TerrainRenderer {
     bool camera_reticle_visible, external_camera, build_camera, camera_reticle_on_flag;
     float build_ortho;
     const TerrainEditArea *build_edit_area;
-    int lot_grid_cx,lot_grid_cz,lot_grid_width,lot_grid_depth,lot_grid_detail;
+    int lot_grid_x,lot_grid_z,lot_grid_width,lot_grid_depth,lot_grid_detail; /* metres */
     GLuint tool_program, tool_vao, tool_vbo;
     unsigned tool_sprite_mask;
     double tool_swing_ms[2];
@@ -323,6 +328,9 @@ struct TerrainRenderer {
     struct TerrainSettlementCache *settlements;
     struct TerrainDolls *dolls;
     bool dolls_paused;
+    RoadTextures road_textures;
+    GLuint road_box_vbo,wagon_vao,wagon_mesh,wagon_poses;
+    int wagon_vertices;
     struct TerrainFarms *farms;
     double prepare_deadline, stream_ms, props_cpu_ms;
     double mesh_cpu_ms, upload_cpu_ms, budget_overrun_ms;
@@ -463,11 +471,11 @@ struct TerrainRenderer {
         const MacroWorld *world;
         float pose[5];
         uint64_t stream,mesh,props,dolls;
-        uint32_t delta,surface,territory,region_revision;
+        uint32_t delta,surface,territory,farms,region_revision;
         int measurement,locale,season;
         uint32_t water_revision;
         double water_minute;
-        bool valid,inspecting,highlight;
+        bool valid,inspecting,highlight,artificial;
     } probe_cache;
 
     /* 3D 自由自然工程笔刷与样条河流改道 */
@@ -510,6 +518,9 @@ struct TerrainRenderer {
     double                props_ms;
     int                   props_distance;
     int                   props_form;
+    int                   props_detail_distance;
+    int                   props_contact_cutoff;
+    uint64_t              props_contact_revision;
 };
 
 const PlantBatch *qlcg_terrain_plant_batch(const TerrainRenderer *tr,int key);

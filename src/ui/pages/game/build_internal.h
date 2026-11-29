@@ -3,16 +3,49 @@
 #include "panel_build.h"
 #include "app/app_state.h"
 #include "systems/world/world_lot.h"
-#include "systems/world/model/editor_buildings.h"
+#include "systems/world/world_road.h"
+#include "systems/world/model/buildings/editor_buildings.h"
 #include "systems/world/world_delta.h"
 #include "systems/world/world_prop_edit.h"
 #include "systems/world/world_claims.h"
+#include "systems/world/world_water_claims.h"
 #include "systems/world/world_settlement.h"
 #include "systems/world/surface_stream.h"
 enum { BUILD_MACRO,BUILD_TERRAIN,BUILD_HOUSE,BUILD_BUY };
-enum { FLAG_EDIT,FLAG_ACTIONS,FLAG_DISPATCH,FLAG_STORES };
+enum { FLAG_EDIT,FLAG_ACTIONS,FLAG_DISPATCH,FLAG_STORES,FLAG_HOUSING };
 enum { BUILD_DIALOG_NONE,BUILD_DIALOG_CONFIRM,BUILD_DIALOG_CANCEL,BUILD_DIALOG_SHORT,BUILD_DIALOG_CONVERT };
-enum { B_PLACE,B_MOVE,B_COPY,B_REMOVE,B_FLAG,B_SELECT,B_EXPAND,B_RELEASE,B_TEMPLATE };
+enum { B_PLACE,B_MOVE,B_COPY,B_REMOVE,B_FLAG,B_SELECT,B_EXPAND,B_RELEASE,B_TEMPLATE,B_ITEM_EDIT,B_ZONE,B_ROAD,B_RESIZE };
+enum { SURFACE_CLOSED,SURFACE_MATERIAL,SURFACE_COLOR };
+enum { SURFACE_CUSTOM_FAMILY=QLCG_BMAT_FAMILY_OTHER+1, SURFACE_PRESETS_PER_PAGE=3 };
+enum { CATALOG_ROOMS=QLCG_ITEM_KIND_COUNT,CATALOG_YARDS,CATALOG_TEMPLATES };
+enum { CAT_MODEL,CAT_LOT,CAT_FARM,CAT_BRUSH,CAT_PLANT,CAT_ROCK,CAT_FLAG,CAT_TEMPLATE,CAT_ZONE,CAT_ROAD };
+typedef struct {
+    int part,model,source,material,picker,family;
+    uint32_t sources,rgb,revision,changed,preview_revision;
+    int preset_page;
+    unsigned saved_material;
+    QlcgBuildingAppearance draft;
+    float point[3];
+    bool has_point,editor_open,texture_picker,restore_color;
+} BuildSurface;
+typedef struct {
+    UiRect safe,top,left,right,dock,toggle,status;
+    float unit,tabs;
+    bool split_dock;
+} BuildHud;
+typedef struct {
+    UiRect panel,picker,editor;
+    float unit,x,y,material_value_width;
+    int quick;
+    bool connected,entrance;
+} BuildSurfaceHud;
+typedef enum {
+    BI_NONE,BI_BACK,BI_BLOCK,BI_TERRAIN,BI_HOUSE,BI_CHAIR,BI_CHECK,BI_CLOSE,BI_HAND,BI_ROTATE,
+    BI_COPY,BI_REMOVE,BI_UNDO,BI_REDO,BI_VIEW,BI_TOP,BI_EYE,BI_GRID,BI_SUN,BI_MOON,BI_SEASON,
+    BI_ZOOM_IN,BI_ZOOM_OUT,BI_UP,BI_DOWN,BI_LEFT,BI_RIGHT,BI_PLANT,BI_STONE,
+    BI_TRANSPLANT,BI_UPROOT,BI_SUMMER,BI_AUTUMN,BI_WINTER,BI_LOT,BI_ROOM,BI_DOOR,BI_YARD,BI_SEAT,
+    BI_LAMP,BI_WALL,BI_BRUSH,BI_ACTION
+} BuildIcon;
 typedef struct { int work,new_claims;QlcgCivCost cost; } BuildQuote;
 typedef struct { bool pending;int cx,cz;float x,z; } BuildFlagMove;
 typedef struct {
@@ -20,19 +53,33 @@ typedef struct {
     RegionData *region;
     const TerritoryFaction *faction;
     char flag_uid[17];
-    bool from_atlas;
+    bool from_atlas,instant_conversion;
     int dialog,block,convert_food,convert_materials;
     BuildQuote quote;
     BuildFlagMove flag_move;
     QlcgCivEconomySnapshot stock;
     int flag_page,flag_choice,tent_choice,dispatch_food,donation_choice;
-    int cx,cz,flag_cx,flag_cz,mode,action,model,moving,page,filter,pack,lot_type,crop,prop,rooms;
+    uint32_t housing_resident;
+    int housing_row,housing_doll_row;
+    int cx,cz,flag_cx,flag_cz,mode,action,model,moving,filter,pack,lot_type,crop,prop,rooms;
+    QlcgParcel parcel;
+    int purpose,road_style,road_points,road_head,road_price;
+    RoadPoint path[ROAD_CONTROLS];
     int width,depth,start_cx,start_cz,move_cx,move_cz;
     bool moving_plant;
+    BuildSurface surface;
+    struct {bool active,hit,selection;int cx,cz,host,slot;float height;} mount_pick;
+    QlcgBuildingAppearance copy_appearance;
+    QlcgPartPlanting copy_planting[QLCG_PART_PLANTINGS];
+    uint8_t copy_planting_count;
     PropInstance plant;
     int season,brush_tool,material,day,view;
     uint32_t seed;
     bool grid,foundation,square,compact,manual_yaw,has_start;
+    bool preview_folded,ui_pointer,catalog_thumb,catalog_moved;
+    int catalog_drag;
+    float catalog_scroll,catalog_drag_y,category_scroll,filter_scroll;
+    int ui_slider;
     float fx,fz,yaw,pitch,distance,angle,brush,strength,start_x,start_z,copy_scale;
     uint32_t energy_revision;
     uint32_t work_revision;
@@ -59,17 +106,31 @@ typedef struct {
     int cx,cz;
     MacroWorld *owner;
     int local_x,local_z;
-    bool with_lot,with_claim,claimed;
+    bool with_lot,with_claim,claimed,with_purpose;
+    int purpose;
+    QlcgWaterTarget water;
+    int water_previous;
     uint32_t work_revision;
     QlcgLotEntry *saved;
     ChdLotSnapshot *ground;
 } BuildTile;
-typedef struct { BuildTile *tiles;int count,capacity;bool moves_flag;BuildFlagMove flag_move; } BuildAction;
+typedef struct { BuildTile *tiles;int count,capacity;bool moves_flag,moves_road,changes_parcel;int road_head,road_price,cx,cz;QlcgParcel selection;BuildFlagMove flag_move; } BuildAction;
+bool build_flags_leader(void);
+bool build_change_purpose(int cx,int cz,int purpose);
+uint32_t build_purpose_color(int purpose,unsigned alpha);
+bool build_road_point(double wx,double wz,bool finish);
+bool build_road_finish(void);
+double build_road_length(void);
+void build_road_clear(void);
+bool build_road_prepare(MacroWorld *owner,RoadNetwork **next,int *price);
+void build_road_lines(void (*line)(RoadPoint,RoadPoint,int,void *),void *context);
+void build_road_refresh(void);
 bool build_flag_target(int cx,int cz);
 void build_plan_flag_move(int cx,int cz,float x,float z);
 bool build_capture(BuildAction *a,int cx,int cz,bool lot,bool ground);
 MacroWorld *build_material_owner(void);
 bool build_change_claim(int cx,int cz,bool claimed);
+bool build_change_water(MacroWorld *owner,const QlcgWaterTarget *target,bool claimed);
 BuildQuote build_plan_quote(void);
 bool build_session_accept(bool instant);
 bool build_session_revert(void);
@@ -85,9 +146,17 @@ bool build_contains(int cx,int cz);
 RegionData *build_chunk(int cx,int cz);
 const PropInstance *build_pick_plant(int cx,int cz,float x,float z);
 bool build_plant_click(int cx,int cz,float x,float z);
+bool build_edit_planting(int cx,int cz,float x,float z,const float *eye,const float *direction);
 bool build_landscape(int cx,int cz,float x,float z);
-bool build_resize(int cx,int cz,int width,int depth);
-bool build_area_available(int cx,int cz,int width,int depth);
+QlcgParcel build_parcel_at(int cx,int cz,float x,float z);
+QlcgParcel build_footprint(double wx,double wz);
+bool build_parcel_change(QlcgParcel rect,const QlcgParcel *old);
+bool build_parcel_check(QlcgParcel rect,const QlcgParcel *old);
+bool build_parcel_hit(int cx,int cz,float x,float z);
+bool build_part_belongs(const QlcgLot *lot,int cx,int cz,int index);
+bool build_parcel_selected(void);
+QlcgParcel build_active_bounds(void);
+void build_clip_brush(ChdLotBrush *brush,int cx,int cz);
 const QlcgLot *build_lot(void);
 int build_tent_upgrade_target(void);
 void build_upgrade_tent(void);
@@ -95,15 +164,54 @@ void build_back(void);
 void build_mode(int mode);
 void build_history(bool redo);
 void build_rotate(void);
-bool build_line_tool(void);
+bool build_line_tool(int cx,int cz,float x,float z);
+int build_frame_target(unsigned cm[3],int *index);
+bool build_frame_step(int axis,int direction);
 int build_wall_steps(int cx,int cz,float x,float z,float *step_x,float *step_z);
 void build_remove_area(int cx,int cz,float x,float z);
 void build_target_cell(int *cx,int *cz,float *x,float *z);
 bool build_preview(int cx,int cz,float x,float z,QlcgSettlementPart *out);
 void build_click(int cx,int cz,float x,float z,bool twice);
-void build_toolbar(UiContext *ui,float top,float bottom,float row);
+BuildHud build_hud_layout(UiContext *ui);
+void build_hud_draw(UiContext *ui,const BuildHud *hud);
+void build_catalog_draw(UiContext *ui,const BuildHud *hud);
+void build_draw_status(UiContext *ui,UiRect box,float unit);
+void build_icon(UiContext *ui,BuildIcon icon,float x,float y,float size,uint32_t ink);
+void build_set_action(int action);
+float build_font(UiContext *ui,float size,float height);
+void build_text(UiContext *ui,UiRect box,float size,bool bold,bool centered,const char *label,uint32_t ink);
+void build_panel(UiContext *ui,UiRect box,QlToken fill);
+bool build_button(UiContext *ui,UiRect box,const char *label,BuildIcon icon,bool on);
+bool build_slider(UiContext *ui,UiRect box,int id,float *value,float min,float max);
+static inline bool build_hit(const UiContext *ui,UiRect r) {return ui_hit(ui,r.x,r.y,r.w,r.h);}
+static inline bool build_over(const UiContext *ui,UiRect r) {return ui_pointer_in_rect(ui,r.x,r.y,r.w,r.h);}
+static inline bool build_can_edit_surface(void) {return build.mode==BUILD_HOUSE || build.mode==BUILD_BUY;}
 void build_camera(UiContext *ui,bool canvas);
 void build_scene(UiContext *ui,bool canvas);
+bool build_project(UiContext *ui,float x,float y,float z,float *sx,float *sy);
 void build_preview_release(void);
+void build_thumbnail(UiContext *ui,UiRect box,int kind,int value,int land);
+bool build_material_thumbnail(UiContext *ui,UiRect box,QlcgSavedMaterial preset,uint32_t rgb);
+void build_thumbnail_release(UiContext *ui);
 bool build_candidate(int cx,int cz);
+bool build_plan_lot(int cx,int cz,QlcgLot *next);
+static inline bool build_surface_tool(void) {return build.action==B_ITEM_EDIT;}
+void build_surface_tool_set(void);
+bool build_surface_select(int cx,int cz,int part,int source);
+void build_surface_pick(const float origin[3],const float direction[3],float limit);
+float build_part_ray(const RegionData *chunk,const QlcgLot *lot,int index,const float origin[3],
+                     const float direction[3],float limit,int *source);
+int build_pick_lot_part(const QlcgLot *lot,int cx,int cz,float x,float z);
+const QlcgSettlementPart *build_surface_selected(void);
+void build_surface_step(int step);
+void build_surface_stage(int material,uint32_t rgb,bool dye);
+QlcgMaterialControls build_surface_controls(void);
+void build_surface_adjust(QlcgMaterialControls controls);
+void build_surface_use_material(unsigned index);
+bool build_surface_save_material(void);
+bool build_surface_commit(bool reset);
+bool build_set_primary_entrance(int part);
+BuildSurfaceHud build_surface_layout(UiContext *ui,const BuildHud *hud);
+void build_surface_draw(UiContext *ui,const BuildSurfaceHud *floating);
+MacroWorld *build_water_at(double x,double z,QlcgWaterTarget *target);
 #endif

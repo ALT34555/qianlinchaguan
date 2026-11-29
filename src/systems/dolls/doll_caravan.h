@@ -28,6 +28,8 @@ void qlcg_caravan_free_sites(MacroWorld *world);
 const QlcgLot *qlcg_caravan_site(const MacroWorld *world,int cx,int cz);
 bool qlcg_caravan_campsite(const MacroWorld *world,int cx,int cz,int owner,int tent_style);
 bool qlcg_caravan_passage(const MacroWorld *world,int cx,int cz,unsigned dir,bool detailed);
+float qlcg_caravan_road_speed(const QlcgCaravan *party,int tier);
+bool qlcg_caravan_road_route(const MacroWorld *world,QlcgCaravan *party,bool choose_site);
 bool qlcg_caravan_route(const MacroWorld *world,QlcgCaravan *party,bool choose_site,bool detailed);
 bool qlcg_doll_cave_weather(const MacroWorld *world,int cx,int cz,int64_t minute,float *temperature);
 bool qlcg_doll_cave_mine_ready(const MacroWorld *world,const QlcgCaveVisit *visit,CavePoint feet);

@@ -29,6 +29,7 @@ void app_river_craft_command(const char *arg) {
     if(!g_app.world||g_app.screen!=SCREEN_IN_GAME) { app_push_chat(tr("chat.world.noWorld")); return; }
     if(!craft_allowed()) { app_push_chat(tr("chat.commandsBlocked")); return; }
     if(g_app.river_craft.active) { app_push_chat(tr("river.on")); return; }
+    g_app.road_craft=(RoadCraft){0};
     g_app.river_craft.active=true; g_app.river_craft.tool=2; craft_clear();
     g_app.atlas.eng_tool=ENG_TOOL_NONE; g_app.terrain.eng_tool=ENG_TOOL_NONE;
     g_app.atlas.dragging=false; g_app.atlas.river_Release_pending=false;

@@ -1,8 +1,10 @@
 #include "world_town.h"
+#include "world_road.h"
 #include "world_lot.h"
 #include "world_internal.h"
 #include "hydrology_river.h"
 #include "save_portable.h"
+#include "world_water_claims.h"
 #include "world_polity.h"
 #include "systems/inventory/inventory_save.h"
 #include "cave_works.h"
@@ -55,7 +57,7 @@ bool qlcg_portable_header_write(FILE *file, const SaveSlotInfo *slot) {
     uint8_t *buf=malloc((size_t)body_sz);
     if (!buf) return false;
     SaveSlotInfo copy=*slot; QlCodec io=qlcg_codec_mem(buf,false,(uint64_t)body_sz);
-    qlcg_creator_sync_civilization(&copy.opt);
+    if (version>=35u) qlcg_creator_sync_civilization(&copy.opt);
     qlcg_fields_slot_ver(&io,&copy,version);
     bool ok=io.ok && io.bytes==(uint64_t)body_sz &&
         qlcg_section_write_buf(file,"QSV3",version-12u,buf,(size_t)body_sz);
@@ -158,6 +160,14 @@ static void faction_record(QlCodec *io,TerritoryFaction *f,uint32_t version) {
             if (r->job>=DOLL_SETTLEMENT_JOBS) io->ok=false;
         }
     }
+    if (version>=14) {
+        f->policies_declared=(uint8_t)qlcg_io_uint(io,f->policies_declared,1);
+        f->policies_enabled=(uint8_t)qlcg_io_uint(io,f->policies_enabled,1);
+        if ((f->policies_declared&~QLCG_FACTION_POLICY_MASK) ||
+            (f->policies_enabled&~f->policies_declared)) io->ok=false;
+    } else if (io->reading) {
+        f->policies_declared=f->policies_enabled=0;
+    }
     if (qlcg_civ_npc_count(NULL,f)-f->additional_residents>QLCG_CORE_RESIDENTS ||
         qlcg_civ_npc_count(NULL,f)>(version>=12?QLCG_TOWN_RESIDENTS:version>=9?QLCG_CORE_RESIDENTS:12) || f->level<0 || f->level>QLCG_CIV_LEVEL_MAX) io->ok=false;
 }
@@ -174,6 +184,7 @@ static bool factions_write(FILE *file, const MacroWorld *world) {
         if (f.active && (f.id!=(int)i || f.flag_cell<0 || (uint32_t)f.flag_cell>=cells)) measure.ok=false;
     }
     qlcg_cultures_write(&measure,&world->cultures,&world->opt);
+    qlcg_polity_ties_write(&measure,world);
     if (!measure.ok) return false;
     if(world->chunk_claims) {
         size_t size;
@@ -190,6 +201,7 @@ static bool factions_write(FILE *file, const MacroWorld *world) {
             faction_record(&io,&f,QLCG_FACTION_SAVE_VERSION);
         }
         qlcg_cultures_write(&io,&world->cultures,&world->opt);
+        qlcg_polity_ties_write(&io,world);
         qlcg_io_uint(&io,2,1);qlcg_io_uint(&io,size+holes,4);
         for(size_t i=0;i<size;i++) {
             const QlcgChunkClaim *claim=claims+i;
@@ -216,6 +228,7 @@ static bool factions_write(FILE *file, const MacroWorld *world) {
         faction_record(&io,&f,QLCG_FACTION_SAVE_VERSION);
     }
     qlcg_cultures_write(&io,&world->cultures,&world->opt);
+    qlcg_polity_ties_write(&io,world);
     qlcg_io_uint(&io,sparse,1);
     if (sparse) {
         qlcg_io_uint(&io,(uint32_t)nondef,4);
@@ -306,6 +319,10 @@ static bool unpack_factions(TerritoryFaction *decoded,QlcgCultureSet *cultures,c
         memcpy(world->factions, decoded, count * sizeof(*decoded));
     }
     if (section_version>=5) qlcg_cultures_read(&io,cultures,&dims,section_version>=11);
+    if (section_version>=13 && io.ok && !qlcg_polity_ties_read(&io,world,&dims)) return false;
+    if (section_version<13 && world) {
+        free(world->polity_ties);world->polity_ties=NULL;world->polity_tie_count=0;
+    }
     if (!io.ok) return false;
     const QlcgCultureSet *loaded=section_version>=5?cultures:NULL;
     if (save_ver>=14u) {
@@ -320,7 +337,6 @@ static bool unpack_factions(TerritoryFaction *decoded,QlcgCultureSet *cultures,c
                 factions_loaded(world,(int)count,day,loaded);
                 for(uint32_t i=0;i<count;i++) if(decoded[i].active)
                     qlcg_claims_refresh_flag_cell(world,decoded[i].flag_cell);
-                if (!qlcg_polity_jurisdictions(world)) return false;
             }
             return true;
         }
@@ -503,7 +519,9 @@ static bool planes_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
         if (!qlcg_portable_rivers(file,archive,end) || fseek(file,body,SEEK_SET)) { qlcg_river_archive_free(archive);free(archive);return false; }
         part.play_mode=world->opt.play_mode;
         memcpy(part.world_name,world->opt.world_name,sizeof(part.world_name));
-        MacroWorld *made=qlcg_world_generate_with_rivers(&part,archive->river_archive);
+        MacroWorld *made=version==5?
+            qlcg_world_generate_for_load(&part,archive->river_archive,save_ver):
+            qlcg_world_generate_with_rivers(&part,archive->river_archive);
         free(archive);
         if (!made) return false;
         bool ok=bundle_read(file,made,&part,-1,end,false,save_ver);
@@ -597,7 +615,7 @@ static bool bundle_write(FILE *file, const MacroWorld *world, bool planes, QlcgS
         if (!ok) return false;
     }
     uint32_t retained[MAX_FACTIONS];
-    if(!qlcg_cave_works_write(file,world) || !qlcg_cave_water_write(file,world) || !qlcg_cave_deposits_write(file,world) ||
+    if(!qlcg_road_write(file,world) || !qlcg_cave_works_write(file,world) || !qlcg_cave_water_write(file,world) || !qlcg_cave_deposits_write(file,world) ||
        !qlcg_civ_economy_write_retained(file,world,retained) || !qlcg_chd_write(file,world)) return false;
     if(planes) {
         InventoryRules rules=world->inventory_rules;
@@ -612,7 +630,8 @@ static bool bundle_write(FILE *file, const MacroWorld *world, bool planes, QlcgS
         if (version>=INV_SAVE_WEAR) inventory_rules_fields(&io,&rules);
         if (!io.ok || !qlcg_section_finish(file,start)) return false;
     }
-    return qlcg_doll_life_write_retained(file,world,retained) && qlcg_lot_write(file,world) && qlcg_event_state_write(file,world);
+    return qlcg_doll_life_write_retained(file,world,retained) && qlcg_lot_write(file,world) &&
+        qlcg_water_claims_write(file,world) && qlcg_event_state_write(file,world);
 }
 static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions *opt, int deltas, long limit, bool planes, uint32_t save_ver) {
     bool legacy_claims=true;
@@ -640,12 +659,13 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
             if(k==2 && save_ver>=30u && !qlcg_cave_discovery_read(file,limit,world))return false;
         } else {
             if (!qlcg_section_open(file,tags[k],limit,&end)) return false;
-            if (k==3) { ok=world?qlcg_ice_read_optional_lim(file,world,end):qlcg_ice_tail_valid_lim(file,end); if(ok) fseek(file,end,SEEK_SET); }
+            if (k==3) ok=world?qlcg_ice_read_optional_lim(file,world,end):qlcg_ice_tail_valid_lim(file,end);
             else if (k==4) ok=qlcg_astra_events_read(file,world,end);
             else ok=planes_read(file,world,opt,end,save_ver);
             if (!ok || ftell(file)!=end) return false;
         }
     }
+    if(save_ver>=40u && !qlcg_road_read(file,limit,world,opt)) return false;
     if(save_ver>=28u && !qlcg_cave_works_read(file,limit,world)) return false;
     if(save_ver>=29u && !qlcg_cave_water_read(file,limit,world)) return false;
     if(save_ver>=30u && !qlcg_cave_deposits_read(file,limit,world))return false;
@@ -661,13 +681,26 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
     if (save_ver>=21u) {
         if (!qlcg_doll_life_read(file,limit,world,owners)) return false;
     } else if (world) qlcg_doll_life_free(world);
-    if (!qlcg_lot_read(file,limit,world)) return false;
-    if(world) qlcg_eng_restore_macro_deltas(world);
+    long lot_start,lot_end;
+    uint32_t lot_version;
+    if (world) {
+        if (!qlcg_section_open_ver(file,"LOT1",limit,QLCG_LOT_SECTION_VERSION,&lot_version,&lot_end)) return false;
+        lot_start=ftell(file);
+        if (lot_start<0 || fseek(file,lot_end,SEEK_SET)) return false;
+        qlcg_eng_restore_macro_deltas(world);
+    } else if (!qlcg_lot_read(file,limit,NULL)) return false;
+    if (save_ver>=39u && !qlcg_water_claims_read(file,limit,world,opt,owners)) return false;
+    if (world && save_ver<39u) qlcg_water_claims_free(world);
     if(save_ver>=20u) {
         int cells=opt->columns*(opt->map_mode==WORLD_MAP_INFINITE?opt->columns:opt->columns/2);
         if(!qlcg_event_state_read(file,limit,world,cells)) return false;
     }
     if(ftell(file)!=limit) return false;
+    if (world) {
+        if (!legacy_claims && !qlcg_polity_jurisdictions(world)) return false;
+        if (fseek(file,lot_start,SEEK_SET) || !qlcg_lot_read_payload(file,lot_end,lot_version,world) ||
+            fseek(file,limit,SEEK_SET)) return false;
+    }
     if(world && save_ver<18u) qlcg_chd_clear(world);
     if(world&&legacy_claims&&!qlcg_claims_migrate(world)) return false;
     if (world && world->opt.artificial_enabled) {
@@ -688,20 +721,24 @@ bool qlcg_portable_body_write(FILE *file, const MacroWorld *world) {
     return qlcg_portable_body_write_shared(file,world,NULL);
 }
 bool qlcg_portable_body_copy(FILE *in, long limit, FILE *out, QlcgSaveShares *shares) {
+    return qlcg_portable_body_copy_version(in,limit,out,shares,QLCG_SAVE_VERSION);
+}
+bool qlcg_portable_body_copy_version(FILE *in, long limit, FILE *out, QlcgSaveShares *shares, uint32_t save_version) {
     long start=ftell(in);
     for (int k=0;k<8;k++) {
         long end;
         if (k!=5 && k!=7) {
             if (!qlcg_section_open_ver(in,tags[k],limit,k==1?QLCG_FACTION_SAVE_VERSION:k==0?3:1,NULL,&end) ||
                 fseek(in,end,SEEK_SET)) return false;
-            if(k==2 && !qlcg_cave_discovery_read(in,limit,NULL))return false;
+            if(k==2 && save_version>=30u && !qlcg_cave_discovery_read(in,limit,NULL))return false;
             continue;
         }
         long pos=ftell(in);
         uint8_t *data=NULL;
         size_t size=0;
-        if (!shared_read(in,k,limit,true,&data,&size,&end)) return false;
-        bool ok=qlcg_file_copy_range(in,start,pos-start,out) && shared_write(out,k,data,size,shares);
+        if (!shared_read(in,k,limit,save_version>=25u,&data,&size,&end)) return false;
+        QlcgSaveShares *compatible_shares=save_version>=25u?shares:NULL;
+        bool ok=qlcg_file_copy_range(in,start,pos-start,out) && shared_write(out,k,data,size,compatible_shares);
         free(data);
         if (!ok || fseek(in,end,SEEK_SET)) return false;
         start=end;

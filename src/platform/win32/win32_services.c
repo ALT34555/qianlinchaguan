@@ -31,6 +31,20 @@ void qlcg_platform_local_time(QlLocalTime *out) {
     unpack_time(&st, out);
 }
 
+void qlcg_platform_device_language(char language[3]) {
+    memset(language, 0, 3);
+    ULONG count = 0, length = 0;
+    if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, NULL, &length) || length < 3) return;
+    wchar_t *names = malloc((size_t)length * sizeof(*names));
+    if (!names) return;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names, &length) && count &&
+        names[0] && names[1] && (!names[2] || names[2] == L'-')) {
+        wchar_t primary[] = {names[0], names[1], 0};
+        qlcg_wide_to_utf8(primary, language, 3);
+    }
+    free(names);
+}
+
 int qlcg_platform_local_offset(void) {
     SYSTEMTIME utc, local;
     FILETIME fu, fl;
@@ -94,7 +108,7 @@ int qlcg_platform_replace(const char *from, const char *to) {
     from=source; to=destination;
     wchar_t a[2048], b[2048];
     return qlcg_utf8_to_wide(from, a, 2048) && qlcg_utf8_to_wide(to, b, 2048) &&
-        MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+        MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : -1;
 }
 
 bool qlcg_platform_copy(const char *from, const char *to) {

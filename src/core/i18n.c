@@ -24,6 +24,121 @@ static const BuiltinPair k_builtin[] = {
     { "civ.rare", "稀有物品", "Rare item" },
     { "civ.dailyEnergy", "日耗能 %d（成人 %d，建筑 %d） · 外出木匠 %d 人", "Daily energy %d (residents %d, buildings %d) · Gathering carpenters %d" },
     { "build.confirm", "确认", "Confirm" },
+    { "build.mode.macro", "区块规划", "Plot planning" },
+    { "build.mode.terrain", "编辑地块", "Landscaping" },
+    { "build.mode.house", "搭建建筑", "Build" },
+    { "build.mode.buy", "摆放家具", "Furnish" },
+    { "build.hand", "抓手", "Move" },
+    { "build.transplant", "移栽", "Transplant" },
+    { "build.rotate", "旋转", "Rotate" },
+    { "build.copy", "吸管", "Copy" },
+    { "build.remove", "拆除", "Remove" },
+    { "build.uproot", "拔除", "Uproot" },
+    { "build.undo", "撤销", "Undo" },
+    { "build.redo", "重做", "Redo" },
+    { "build.view.oblique", "斜视", "Angled" },
+    { "build.view.top", "顶视", "Top" },
+    { "build.view.scene", "实景", "Ground" },
+    { "build.grid", "网格", "Grid" },
+    { "build.dayNight", "昼夜", "Day/night" },
+    { "build.season", "四季", "Season" },
+    { "build.zoomIn", "拉近", "Zoom in" },
+    { "build.zoomOut", "拉远", "Zoom out" },
+    { "build.expandCatalog", "展开列表", "Show list" },
+    { "build.collapseCatalog", "收起列表", "Hide list" },
+    { "build.materialLabel", "材质", "Material" },
+    { "build.colorLabel", "颜色", "Color" },
+    { "build.roundBrush", "圆刷", "Round" },
+    { "build.squareBrush", "方刷", "Square" },
+    { "build.brushRadius", "半径 %.0fm", "Radius %.0fm" },
+    { "build.brushStrength", "力度 %.2f", "Force %.2f" },
+    { "build.item.all", "全部", "All" },
+    { "build.item.room", "房屋", "Rooms" },
+    { "build.item.yard", "庭院", "Courtyards" },
+    { "build.item.frame", "框架", "Frames" },
+    { "build.item.pillar", "柱子", "Pillars" },
+    { "build.item.roof", "屋顶", "Roofs" },
+    { "build.item.wall", "墙体", "Walls" },
+    { "build.item.fence", "围栏", "Fences" },
+    { "build.item.platform", "平台", "Platforms" },
+    { "build.item.stairs", "楼梯与梯子", "Stairs and Ladders" },
+    { "build.item.ladder", "梯子", "Ladders" },
+    { "build.item.staircase", "楼梯", "Stairs" },
+    { "build.item.door", "门", "Doors" },
+    { "build.item.window", "窗", "Windows" },
+    { "build.item.template", "合院模板", "Layouts" },
+    { "build.item.table", "桌子", "Tables" },
+    { "build.item.decorating", "装饰品", "Decorations" },
+    { "build.item.tent", "帐篷", "Tents" },
+    { "build.item.resting", "卧具", "Bedding" },
+    { "build.item.chair", "椅子", "Chairs" },
+    { "build.item.mat", "坐垫", "Seat mats" },
+    { "build.item.stool", "小板凳", "Stools" },
+    { "build.item.bench", "长凳", "Benches" },
+    { "build.item.pendant", "吊灯", "Pendant lights" },
+    { "build.item.table_lamp", "桌灯", "Table lamps" },
+    { "build.item.floor_lamp", "落地灯", "Floor lamps" },
+    { "build.item.wall_lamp", "挂壁灯", "Wall lamps" },
+    { "build.item.cooking_fire", "烹饪用火", "Cooking fires" },
+    { "build.item.torch", "照明用火", "Torches and firelights" },
+    { "build.item.floor_decor", "落地装饰", "Floor decorations" },
+    { "build.item.table_decor", "桌面装饰", "Tabletop decorations" },
+    { "build.item.wall_decor", "墙面装饰", "Wall decorations" },
+    { "build.item.seat", "坐具", "Seating" },
+    { "build.item.garden", "园艺", "Gardening" },
+    { "build.item.livestock", "畜牧", "Livestock" },
+    { "build.item.light", "灯具", "Lighting" },
+    { "build.item.fire", "火塘", "Fire sources" },
+    { "build.item.workbench", "工坊", "Workbenches" },
+    { "build.dye", "改色", "Recolor" },
+    { "build.replaceMaterial", "改材质", "Material" },
+    { "build.itemEdit", "物品编辑", "Edit item" },
+    { "build.restoreSurface", "还原", "Restore" },
+    { "build.applySurface", "应用", "Apply" },
+    { "build.primaryEntrance", "主要入口", "Main entrance" },
+    { "build.materialEditor", "材质编辑", "Material editor" },
+    { "build.saveMaterial", "保存为新材质", "Save as new material" },
+    { "build.control.texture", "纹理", "Texture" },
+    { "build.control.textureDepth", "纹理深度", "Texture depth" },
+    { "build.texture.none", "无", "None" },
+    { "build.control.transparency", "透明度", "Transparency" },
+    { "build.control.reflectivity", "反光度", "Reflectivity" },
+    { "build.control.smoothness", "平滑度", "Smoothness" },
+    { "build.control.emission", "自发光", "Emission" },
+    { "build.family.metal", "金属", "Metals" },
+    { "build.family.wood", "木制", "Wood" },
+    { "build.family.hide", "毛皮", "Hides" },
+    { "build.family.stone", "石料", "Stone" },
+    { "build.family.manufactured", "人工", "Crafted" },
+    { "build.family.other", "其它", "Other" },
+    { "build.family.custom", "自定义", "Custom" },
+    { "build.surface.other", "其它", "Other" },
+    { "build.surface.metal", "金属", "Metal" },
+    { "build.surface.iron", "铁", "Iron" },
+    { "build.surface.copper", "铜", "Copper" },
+    { "build.surface.bronze", "青铜", "Bronze" },
+    { "build.surface.brass", "黄铜", "Brass" },
+    { "build.surface.wood", "木材", "Wood" },
+    { "build.surface.bamboo", "竹材", "Bamboo" },
+    { "build.surface.hide", "兽皮", "Hide" },
+    { "build.surface.leather", "皮革", "Leather" },
+    { "build.surface.fur", "毛皮", "Fur" },
+    { "build.surface.wool", "羊毛", "Wool" },
+    { "build.surface.felt", "毛毡", "Felt" },
+    { "build.surface.stone", "石料", "Stone" },
+    { "build.surface.cloth", "布料", "Cloth" },
+    { "build.surface.paper", "纸", "Paper" },
+    { "build.surface.rope", "绳索", "Rope" },
+    { "build.surface.ceramic", "陶瓷", "Ceramic" },
+    { "build.surface.glass", "玻璃", "Glass" },
+    { "build.surface.plaster", "灰泥", "Plaster" },
+    { "build.surface.brick", "砖", "Brick" },
+    { "build.surface.tile", "瓦", "Tile" },
+    { "build.surface.thatch", "茅草", "Thatch" },
+    { "build.surface.earth", "泥土", "Earth" },
+    { "build.surface.vegetation", "草木", "Foliage" },
+    { "build.surface.fire", "火焰", "Fire" },
+    { "build.surface.water", "水", "Water" },
     { "build.confirmTitle", "确认本次建设？", "Confirm this building plan?" },
     { "build.cancelTitle", "放弃本次编辑？", "Discard these edits?" },
     { "build.cancelBody", "放弃后，用地将恢复到本次编辑前的状态。", "Discarding restores the land to its state before editing." },
@@ -42,6 +157,9 @@ static const BuiltinPair k_builtin[] = {
     { "build.materials.full", "建材库存已满，无法退回这笔建材", "Insufficient storage for the material refund" },
     { "build.wallQuote", "%d 段围墙 · 需要 %d 建材 · 库存 %d", "%d wall sections · %d materials · %d in stores" },
     { "build.modelPrice", "建材 %d · %d 人天 · %.1f × %.1f m", "%d materials · %d person-days · %.1f × %.1f m" },
+    { "build.frameWidth", "宽", "Width" },
+    { "build.frameDepth", "长", "Length" },
+    { "build.frameHeight", "高", "Height" },
     { "build.workProgress", "工程量 %d/%d · 工匠 %d/%d · 用地 %d 级（日耗能 %d） · 建材 %d", "Work %d/%d · Crew %d/%d · Lot Lv.%d (%d energy/day) · Materials %d" },
     { "build.workAdvanced", "工匠已推进这块用地的工程，无法撤回此前的编辑", "Construction has advanced on this lot since this edit" },
     { "civ.constructionCrew", "在工地施工 %d 人 · 外出采石 %d 人", "Building on site %d · Gathering stone %d" },
@@ -99,7 +217,7 @@ static const BuiltinPair k_builtin[] = {
     { "inv.use.field.done", "收成已存入领地仓库", "Harvest stored in the settlement" },
     { "caravan.cargo", "随团粮草 %d", "Carried provisions %d" },
     { "civ.block.ready", "可发展", "Ready" },
-    { "civ.block.noFlag", "置旗地失效", "Inactive claim" },
+    { "civ.block.noFlag", "领地主旗失效", "Inactive main flag" },
     { "civ.block.food", "粮草不足", "Not enough provisions" },
     { "civ.block.wood", "木材不足", "Not enough wood" },
     { "civ.block.fiber", "纤维不足", "Not enough fiber" },
@@ -259,13 +377,15 @@ static const BuiltinPair k_builtin[] = {
     { "caravan.role.scout", "勘察者", "Caravan scout" },
     { "caravan.role.guard", "保卫者", "Caravan guard" },
     { "caravan.role.craft", "工匠", "Caravan craftsperson" },
-    { "flag.buildSite", "搭建置旗地", "Build flag grounds" },
+    { "flag.buildSite", "建设社区中心", "Build community center" },
+    { "flag.provisionalSite", "置旗地", "Flag Site" },
     { "flag.actions", "主旗操作", "Main flag" },
+    { "flag.housing", "住所安排", "Housing assignments" },
     { "caravan.dispatch", "派遣旅团", "Dispatch caravan" },
     { "caravan.dispatch.tent", "选择帐篷", "Choose a tent" },
     { "caravan.dispatch.confirm", "确认派遣", "Send caravan" },
     { "caravan.dispatch.sent", "旅团已出发，携带%s。", "Caravan departed with %s." },
-    { "caravan.dispatch.away", "这处置旗地已有旅团在外。", "This settlement already has a caravan away." },
+    { "caravan.dispatch.away", "该领地已有旅团在外。", "This settlement already has a caravan away." },
     { "caravan.dispatch.adults", "至少需要两名可出行的成年居民。", "At least two available adult residents are needed." },
     { "caravan.dispatch.route", "附近没有适合这款帐篷的可达营地。", "No suitable campsite for this tent is within reach." },
     { "caravan.dispatch.unavailable", "当前无法从这面主旗派遣。", "This flag cannot dispatch a caravan right now." },
@@ -392,6 +512,8 @@ static const BuiltinPair k_builtin[] = {
     { "inv.item.stone.name", "石料", "Stone" },
     { "inv.item.coal.name", "煤", "Coal" },
     { "inv.item.copper_ore.name", "铜矿石", "Copper ore" },
+    { "inv.item.steel.name", "钢铁", "Steel" },
+    { "inv.item.oil.name", "石油", "Petroleum" },
     { "inv.item.iron_ore.name", "铁矿石", "Iron ore" },
     { "inv.item.torch.name", "火把", "Torch" },
     { "inv.item.flag.name", "旗帜", "Flag" },
@@ -706,7 +828,7 @@ static const BuiltinPair k_builtin[] = {
     { "creator.civ.fixedDepth",         "政体层级上限为 1",              "Maximum polity depth is 1" },
     { "creator.civ.insufficient",       "本图有 %d 个独立 AI 政体，开局至少需要 %d 个。", "This map has %d independent AI polities. Starting requires at least %d." },
     { "creator.civ.preview",            "此文明档位现可在舆图预览", "This civilization era is available in the atlas preview" },
-    { "player.flagSpawn",               "将出生点设为己方置旗地",       "Set spawn point as your own flag site" },
+    { "player.flagSpawn",               "将出生点设为己方社区中心",     "Set spawn point as your own community center" },
     { "creator.fold.geoFull",           "地理",                         "Geography" },
     { "creator.macroSize.0",            "小",                           "Small" },
     { "creator.macroSize.1",            "均衡",                         "Balanced" },
@@ -735,7 +857,7 @@ static const BuiltinPair k_builtin[] = {
     { "calendar.yuan",                  "元历",                         "Yuan Calendar" },
     { "settings.speed",                 "时间流速",                     "Time speed" },
     { "creator.fold.humanFull",         "人间",                         "Humanity" },
-    { "creator.independence",           "允许远方置旗地演化独立",       "Allow distant flag sites to become independent" },
+    { "creator.independence",           "允许远方势力置旗自立",         "Allow distant factions to establish flag sites" },
     { "creator.mapAdjustHint",          "在右侧舆图上拖动浏览，滚轮缩放。", "Drag to browse the atlas; wheel to zoom." },
     { "atlas.spawn",                    "回到出生点",                   "Jump to spawn" },
     { "atlas.overview",                 "全览星球",                     "Planet overview" },
@@ -873,6 +995,8 @@ static const BuiltinPair k_builtin[] = {
                                         "Radius %d m · %d chunks render distance; vegetation distance is capped by render distance." },
     { "settings.advancedVisuals",       "高级视觉效果",                 "Advanced visual effects" },
     { "settings.enhancedLighting",     "增强光影",                     "Enhanced lighting" },
+    { "settings.shadowDistance",        "阴影渲染距离",                 "Shadow render distance" },
+    { "settings.plantDetailDistance",   "植物细节距离",                 "Plant detail distance" },
     { "settings.scrollStyle",          "画卷风格",                     "Painted scroll style" },
     { "settings.scrollPalette",        "画卷设色",                     "Scroll palette" },
     { "settings.scrollPalette.qinglu",  "青绿",                         "Blue-green" },
@@ -1624,15 +1748,17 @@ static const BuiltinPair k_builtin[] = {
     { "chunk.land_5_5_5.desc", "陆地", "Land" },
     { "chunk.owned_land.name", "有主之地", "Claimed Land" },
     { "chunk.owned_land.desc", "属于某个阵营的土地", "Land belonging to a faction" },
-    { "chunk.flag_land.name", "置旗地", "Flag Site" },
-    { "chunk.flag_land.desc", "新阵营的置旗之地", "The flag site of a new faction" },
+    { "chunk.flag_land.name", "社区中心", "Community Center" },
+    { "chunk.flag_land.desc", "设有聚落主旗的社区中心", "The settlement's community center and main flag" },
+    { "chunk.private_residence.name", "私人住宅", "Private Residence" },
+    { "chunk.private_residence.desc", "私人住宅", "Private Residence" },
     { "climate.0", "热带", "Tropical" },
     { "climate.1", "亚热带", "Subtropical" },
     { "climate.2", "常规", "Normal" },
     { "climate.3", "温带", "Temperate" },
     { "climate.4", "寒带", "Cold" },
     { "atlas.filter.none", "无筛查", "No filter" },
-    { "atlas.filter.flag", "9001 置旗地", "9001 Flag Sites" },
+    { "atlas.filter.flag", "9001 主旗区块", "9001 Main Flags" },
     { "atlas.filter.owned", "9000 有主之地", "9000 Claimed Land" },
     { "atlas.filter.water", "水体与湿地 0xx", "Water and Wetlands 0xx" },
     { "atlas.filter.frozen", "常年冰封 1xx", "Permanently Frozen 1xx" },
@@ -1648,13 +1774,14 @@ static const BuiltinPair k_builtin[] = {
     { "probe.water.still", "静水", "Still Water" },
     { "probe.water.title", "水体 · %s %s", "Water · %s %s" },
     { "probe.surface.title", "地表 · %s %s", "Surface · %s %s" },
+    { "probe.flag.detail", "人造区块 · %s (距离 %.1f m)", "Built area · %s (%.1f m away)" },
 
     /* 世界文化选项 */
     { "creator.culture", "文化与地名语言", "Culture and place-name languages" },
     { "creator.culture.builtin", "内置语言", "Built-in languages" },
     { "creator.culture.mods", "Mod 附加语言", "Mod languages" },
-    { "culture.zh-CN", "中文", "Chinese" },
-    { "culture.zh-Hant", "繁体中文", "Traditional Chinese" },
+    { "culture.hans", "中文", "Chinese" },
+    { "culture.hant", "繁体中文", "Traditional Chinese" },
     { "culture.en", "英文", "English" },
     { "creator.culture.hint", "自动文化从勾选且提供姓名池的语言中抽取。没有可用选项时优先采用界面语言。", "Generated cultures draw from checked languages with name pools. If none are available, the interface language takes priority." },
 
@@ -1793,9 +1920,9 @@ static const BuiltinPair k_builtin[] = {
 
 #define BUILTIN_COUNT ((int)(sizeof(k_builtin) / sizeof(k_builtin[0])))
 static const QlLocaleMeta k_builtin_locales[] = {
-    [QLCG_LOCALE_ZH_CN] = { "zh-CN", "简体中文" },
+    [QLCG_LOCALE_HANS] = { "hans", "简体中文" },
     [QLCG_LOCALE_EN] = { "en", "English" },
-    [QLCG_LOCALE_ZH_HANT] = { "zh-Hant", "繁體中文" }
+    [QLCG_LOCALE_HANT] = { "hant", "繁體中文" }
 };
 _Static_assert(sizeof(k_builtin_locales) / sizeof(*k_builtin_locales) == QLCG_BUILTIN_LOCALES,
                "Built-in locale count mismatch");
@@ -1821,6 +1948,43 @@ static bool locale_equal(const char *a, const char *b) {
     return strlen(a) == strlen(b) && locale_prefix(a, b);
 }
 
+static bool old_builtin_code(const char *code) {
+    return locale_equal(code, "zh-CN") || locale_equal(code, "zh-Hant");
+}
+
+int qlcg_i18n_display_index(int row) {
+    static const int order[] = {QLCG_LOCALE_HANS, QLCG_LOCALE_HANT, QLCG_LOCALE_EN};
+    return row >= 0 && row < QLCG_BUILTIN_LOCALES ? order[row] : row;
+}
+
+const char *qlcg_i18n_device_locale(const char *device_language) {
+    int index = device_language && locale_prefix(device_language, "en") ? QLCG_LOCALE_EN : QLCG_LOCALE_HANS;
+    return k_builtin_locales[index].code;
+}
+
+static int legacy_chinese_locale(const char *code, bool exact) {
+    if (!code || !locale_prefix(code, "zh") || !code[2]) return -1;
+    const char *subtag = code + 3;
+    if (exact && strpbrk(subtag, "-_")) return -1;
+    if (locale_prefix(subtag, "CN") || locale_prefix(subtag, "Hans")) return QLCG_LOCALE_HANS;
+    if (locale_prefix(subtag, "Hant") || locale_prefix(subtag, "TW") ||
+        locale_prefix(subtag, "HK") || locale_prefix(subtag, "MO")) return QLCG_LOCALE_HANT;
+    return -1;
+}
+
+const char *qlcg_i18n_legacy_code(const char *code) {
+    int index = legacy_chinese_locale(code, true);
+    if (index < 0) return code;
+    for (int i = 0; i < g_mod_count; ++i)
+        if (locale_equal(code, g_mod_packs[i].meta.code)) return code;
+    return k_builtin_locales[index].code;
+}
+
+void qlcg_i18n_migrate_code(char *code) {
+    int index = legacy_chinese_locale(code, true);
+    if (index >= 0 && old_builtin_code(code)) strcpy(code, k_builtin_locales[index].code);
+}
+
 static int pack_compare(const void *a, const void *b) {
     return qlcg_stricmp(((const QlLocalePack *)a)->meta.code, ((const QlLocalePack *)b)->meta.code);
 }
@@ -1844,9 +2008,12 @@ static int next_format_arg(const char **text) {
             while (*p >= '0' && *p <= '9') ++p;
             if (p - precision > 3) return -1;
         }
+        bool wide_integer=p[0]=='l' && p[1]=='l';
+        if (wide_integer) p+=2;
         if (!*p || !strchr("diuoxXfFeEgGaAs", *p) || (*p == 's' && numeric_flags) ||
-            (alternate && strchr("diu", *p))) return -1;
+            (alternate && strchr("diu", *p)) || (wide_integer && !strchr("diuoxX",*p))) return -1;
         *text = p + 1;
+        if (wide_integer) return *p=='d' || *p=='i' ? 'D' : 'U';
         switch (*p) {
             case 'i': return 'd';
             case 'o': case 'x': case 'X': return 'u';
@@ -1906,7 +2073,7 @@ int qlcg_i18n_rescan(const wchar_t *mod_dir) {
             if (!qlcg_utf8_to_wide(e.name, folder, 1024)) continue;
             QlLocalePack *pack=&g_mod_packs[g_mod_count];
             if (!qlcg_locale_pack_load(pack_dir, folder, pack)) continue;
-            bool duplicate=false;
+            bool duplicate=old_builtin_code(pack->meta.code);
             for (int i = 0; i < QLCG_BUILTIN_LOCALES; ++i)
                 if (locale_equal(k_builtin_locales[i].code,pack->meta.code)) duplicate=true;
             for (int i = 0; i < g_mod_count; ++i)
@@ -1956,25 +2123,19 @@ static int resolve_locale(const char *code) {
             best_length = length;
         }
     }
-    if (best_length <= 2 && locale_prefix(code, "zh") && code[2]) {
-        const char *subtag = code + 3;
-        if (locale_prefix(subtag, "Hant") || locale_prefix(subtag, "TW") ||
-            locale_prefix(subtag, "HK") || locale_prefix(subtag, "MO")) {
-            return QLCG_LOCALE_ZH_HANT;
-        }
-    }
+    int legacy = best_length <= 2 ? legacy_chinese_locale(code, false) : -1;
+    if (legacy >= 0) return legacy;
     return best;
 }
 
 void qlcg_i18n_set_locale(const char *code) {
     if (g_locale_count <= 0) qlcg_i18n_rescan(QLCG_L10N_DIR);
     int index = resolve_locale(code);
-    g_cur_idx = index >= 0 ? index : QLCG_LOCALE_ZH_CN;
+    g_cur_idx = index >= 0 ? index : QLCG_LOCALE_HANS;
 }
 
 const char *qlcg_i18n_get_locale(void) {
-    if (g_locale_count <= 0) return "zh-CN";
-    return g_locales[g_cur_idx].code;
+    return qlcg_i18n_meta(g_cur_idx)->code;
 }
 
 int qlcg_i18n_get_index(void) {
@@ -2003,13 +2164,16 @@ static const char *traditional_spelling(const char *text) {
 }
 
 const char *qlcg_i18n_content_text(const char *text) {
-    return g_cur_idx == QLCG_LOCALE_ZH_HANT ? traditional_spelling(text) : text;
+    return g_cur_idx == QLCG_LOCALE_HANT ? traditional_spelling(text) : text;
 }
 
 const char *qlcg_t(const char *key) {
     if (!key || !key[0]) return "";
     if (g_cur_idx >= QLCG_BUILTIN_LOCALES && g_cur_idx - QLCG_BUILTIN_LOCALES < g_mod_count) {
-        const char *value = qlcg_locale_pack_text(&g_mod_packs[g_cur_idx - QLCG_BUILTIN_LOCALES], "ui", key);
+        const QlLocalePack *pack = &g_mod_packs[g_cur_idx - QLCG_BUILTIN_LOCALES];
+        const char *value = qlcg_locale_pack_text(pack, "ui", key);
+        if (!value && !strcmp(key, "culture.hans")) value = qlcg_locale_pack_text(pack, "ui", "culture.zh-CN");
+        if (!value && !strcmp(key, "culture.hant")) value = qlcg_locale_pack_text(pack, "ui", "culture.zh-Hant");
         if (value) return value;
     }
     /* 外置语言缺词时取简体原文 */
@@ -2033,9 +2197,9 @@ const char *qlcg_i18n_name_text(const char *culture, const char *domain, const c
         index = resolve_locale(pack->name_fallback);
     }
     if (strcmp(domain, "flags") != 0) return NULL;
-    if (index == QLCG_LOCALE_ZH_HANT)
-        return traditional_spelling(qlcg_builtin_flag_text("zh-CN", key));
-    return qlcg_builtin_flag_text(index == QLCG_LOCALE_ZH_CN ? "zh-CN" : "en", key);
+    if (index == QLCG_LOCALE_HANT)
+        return traditional_spelling(qlcg_builtin_flag_text(QLCG_LOCALE_HANS, key));
+    return qlcg_builtin_flag_text(index, key);
 }
 
 const char *qlcg_i18n_flag_place_name(const char *culture, uint32_t draw) {

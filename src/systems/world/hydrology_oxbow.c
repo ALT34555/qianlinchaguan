@@ -210,7 +210,8 @@ void qlcg_oxbow_free(MacroWorld *w) {
 
 void qlcg_oxbow_surface(const MacroWorld *w,double wx,double wz,RiverSurfaceSample *out) {
     if (out->kind!=WATER_KIND_DRY) return;
-    const OxbowPlan *p=qlcg_oxbow_plan(w,qlcg_macro_cell_at(w,wx,wz));
+    int cell=qlcg_macro_cell_at(w,wx,wz);
+    const OxbowPlan *p=qlcg_oxbow_plan(w,cell);
     if (!p) return;
     Point q=qlcg_frame_local(&p->frame,wx,wz);
     double dx=q.x-p->x,dz=q.z-p->z;
@@ -234,6 +235,7 @@ void qlcg_oxbow_surface(const MacroWorld *w,double wx,double wz,RiverSurfaceSamp
         out->height=(float)(rim-basin*qlcg_smooth01d(-edge/fmax(1e-6,width*.75)));
         if (out->height<p->level-.025) {
             out->kind=WATER_KIND_LAKE;
+            out->lake_body=QLCG_OXBOW_BODY+cell;
             out->level=(float)p->level;
             out->decorative=1;
             out->width=(float)(inner+outer);

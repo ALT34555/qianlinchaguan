@@ -13,11 +13,26 @@ bool game_build_open(void) {return build.region && build.world==g_app.world && g
 bool game_build_editing(void) {return game_build_open() && build.flag_page==FLAG_EDIT;}
 bool game_build_stores_open(void) {return game_build_open() && build.flag_page==FLAG_STORES;}
 bool game_build_pointer_down(UiContext *ui) {return flag_warehouse_pointer_down(ui);}
-void game_build_pointer_cancel(void) {flag_warehouse_pointer_cancel();}
+void game_build_pointer_cancel(void) {
+    flag_warehouse_pointer_cancel();
+    build.ui_pointer=build.catalog_moved=false;
+    build.catalog_drag=0;
+    build.ui_slider=0;
+}
 bool game_build_warehouse_dragging(void) {return flag_warehouse_dragging();}
 bool build_contains(int cx,int cz) {
+    if(build.parcel.width) {
+        if(build.parcel.type!=LOT_CUSTOM) return false;
+        QlcgParcel local=qlcg_parcel_local(build.parcel,cx,cz);
+        const QlcgLot *part=qlcg_lot_at(build.world,cx,cz);
+        QlcgCivTerritory t;
+        if(!part || !qlcg_civ_territory_at(build.world,cx,cz,&t) || t.faction!=build.faction) return false;
+        if(!part->parcel_count) return qlcg_parcel_equal(build.parcel,build_parcel_at(cx,cz,0,0));
+        for(unsigned i=0;i<part->parcel_count;i++) if(qlcg_parcel_equal(local,part->parcels[i])) return true;
+        return false;
+    }
     const QlcgLot *lot=build_lot();
-    if(!lot || lot->type!=LOT_CUSTOM) return false;
+    if(!lot || lot->type!=LOT_CUSTOM || lot->parcel_count) return false;
     int dx=cx-build.cx+lot->offset_x,dz=cz-build.cz+lot->offset_z;
     if(dx<0 || dz<0 || dx>lot->extra_x || dz>lot->extra_z) return false;
     QlcgCivTerritory t;
@@ -42,7 +57,8 @@ static bool can_edit(const QlcgCivTerritory *t) {
 static const TerritoryFaction *flag_owner(float wx,float wz) {
     QlcgCivTerritory flag;
     if (!qlcg_civ_territory_at(g_app.world,(int)floorf(wx/32),(int)floorf(wz/32),&flag) ||
-        flag.type!=QLCG_FLAG_CHUNK || !can_edit(&flag)) return NULL;
+        flag.type!=QLCG_FLAG_CHUNK ||
+        (!can_edit(&flag) && !qlcg_doll_can_assign_home(flag.owner,flag.faction))) return NULL;
     return flag.faction;
 }
 MacroWorld *build_flag_home(void) {
@@ -97,7 +113,7 @@ static bool open_editor(const TerritoryFaction *f,int cx,int cz,int flag_x,int f
     build=(BuildEditor){.world=g_app.world,.region=region,.faction=f,.cx=cx,.cz=cz,.flag_cx=flag_x,.flag_cz=flag_z,.from_atlas=remote,
         .flag_page=remote?FLAG_EDIT:FLAG_ACTIONS,.flag_choice=0,
         .fx=x,.fz=z,.pitch=-.96f,.yaw=.32f,.distance=90,.grid=true,
-        .lot_type=LOT_CUSTOM,.action=B_SELECT,.moving=-1,.width=1,.depth=1,.brush=4,.strength=.75f,.season=-1,
+        .lot_type=LOT_CUSTOM,.action=B_SELECT,.moving=-1,.width=32,.depth=32,.brush=4,.strength=.75f,.season=-1,
         .seed=g_app.world->opt.seed,.entered_ms=qlcg_time_ms(),.last_x=g_app.ui.mouse_x,.last_y=g_app.ui.mouse_y};
     memcpy(build.flag_uid,f->uid,sizeof(build.flag_uid));
     app_key_track_clear();ui_touch_reset(&g_app.touch);app_set_mouse_lock(false);
@@ -111,20 +127,36 @@ bool game_build_interact(void) {
     int cx=(int)floorf(hit.wx/32),cz=(int)floorf(hit.wz/32);
     return f && open_editor(f,cx,cz,cx,cz,false);
 }
-bool game_build_remote(int cx,int cz) {
+bool game_build_remote_at(double x,double z) {
     QlcgCivTerritory t;
+    int cx=(int)floor(x/CHUNK_SIZE),cz=(int)floor(z/CHUNK_SIZE);
     if (game_build_open() || !g_app.region || !app_doll_controlled(NULL) || g_app.view_mode!=VIEW_MODE_ATLAS ||
-        !qlcg_civ_territory_at(g_app.world,cx,cz,&t) || !can_edit(&t)) return false;
+        !g_app.world) return false;
+    double lx,lz;
+    MacroWorld *owner=qlcg_infinite_resolve(g_app.world,x,z,&lx,&lz);
+    QlcgWaterTarget target;
+    if (owner && qlcg_water_target(owner,lx,lz,&target)) {
+        int id=qlcg_water_owner(owner,&target);
+        if (id<0) return false;
+        t=(QlcgCivTerritory){.owner=owner,.faction=owner->factions+id,
+            .cx=(int)floor(lx/CHUNK_SIZE),.cz=(int)floor(lz/CHUNK_SIZE)};
+        if (!qlcg_claims_canonical(owner,&t.cx,t.cz)) return false;
+    } else if (!qlcg_civ_territory_at(g_app.world,cx,cz,&t)) return false;
+    if (!can_edit(&t)) return false;
     app_toggle_world_view();
     if (!can_enter()) {g_app.view_mode=VIEW_MODE_ATLAS;return false;}
     qlcg_lot_models_init();
     return open_editor(t.faction,cx,cz,cx+(t.faction->cx-t.cx),cz+(t.faction->cz-t.cz),true);
+}
+bool game_build_remote(int cx,int cz) {
+    return game_build_remote_at((cx+.5)*CHUNK_SIZE,(cz+.5)*CHUNK_SIZE);
 }
 void game_build_close(void) {
     if(!build.region || !build_session_revert()) return;
     flag_warehouse_pointer_cancel();
     build_forget();
     build_preview_release();
+    build_thumbnail_release(&g_app.ui);
     if (build.from_atlas) g_app.view_mode=VIEW_MODE_ATLAS;
     if (build.region==g_app.region)
         qlcg_region_stream_require(build.region,g_app.terrain.x,g_app.terrain.z);
@@ -133,23 +165,25 @@ void game_build_close(void) {
 }
 void build_mode(int mode) {
     build_stroke_end();
-    if(mode && (!build_lot() || build_lot()->type!=LOT_CUSTOM)) {
+    if(mode && (!build_parcel_selected() || !qlcg_parcel_intersects(build.parcel,(QlcgParcel){build.cx*32,build.cz*32,32,32}))) build.parcel=build_parcel_at(build.cx,build.cz,0,0);
+    if(mode && (!build_lot() || build_lot()->type!=LOT_CUSTOM || (build.parcel.width && build.parcel.type!=LOT_CUSTOM))) {
         snprintf(build.message,sizeof(build.message),"先选择己方区块，再点“编辑此用地”");return;
     }
     bool changed_layer=(!mode)!=(!build.mode);
-    build.copy_scale=1;build.mode=mode;build.action=mode?B_PLACE:B_SELECT;build.moving=-1;build.moving_plant=false;build.has_start=false;build.page=build.filter=0;
+    build.surface.sources=0;build.copy_appearance=(QlcgBuildingAppearance){0};
+    build.copy_planting_count=0;
+    build.copy_scale=1;build.mode=mode;build.action=mode?B_PLACE:B_SELECT;build.moving=-1;build.moving_plant=false;build.has_start=false;
+    build.filter=mode==BUILD_HOUSE?CATALOG_ROOMS:mode==BUILD_BUY?QLCG_ITEM_SEAT:0;
+    build.catalog_scroll=build.category_scroll=build.filter_scroll=0;
     build.manual_yaw=false;build.area_drag=false;build.styles=false;build.message[0]=0;
     if(changed_layer) {
         build.entered_ms=0;
         build.fx=(build.cx+.5f)*32;build.fz=(build.cz+.5f)*32;
-        const QlcgLot *lot=build_lot();
-        if(mode && lot) {
-            build.fx+=(lot->extra_x*.5f-lot->offset_x)*32;
-            build.fz+=(lot->extra_z*.5f-lot->offset_z)*32;
-        }
-        build.distance=mode?39*(1+fmaxf(lot->extra_x,lot->extra_z)):90;build.pitch=-.96f;build.view=0;
+        QlcgParcel r=build_active_bounds();
+        if(mode) {build.fx=r.x+r.width*.5f;build.fz=r.z+r.depth*.5f;}
+        build.distance=mode?fmaxf(12,1.22f*fmaxf(r.width,r.depth)):90;build.pitch=-.96f;build.view=0;
     }
-    if(mode==BUILD_BUY) build.model=LOT_TEA;
+    if(mode==BUILD_BUY) build.model=qlcg_building_item_handle("item_seating_wood_chair_1");
     if(mode==BUILD_HOUSE) for(int ordinal=0;;ordinal++) {
         int i=qlcg_lot_style_unit(build.pack,ordinal);
         if(i<0) break;
@@ -159,7 +193,14 @@ void build_mode(int mode) {
 }
 void build_back(void) {
     build_stroke_end();
+    if(build.road_points) {build.road_points=0;return;}
     if(build.styles) {build.styles=false;return;}
+    if(build_surface_tool()) {
+        if(build.surface.texture_picker) build.surface.texture_picker=false;
+        else if(build.surface.sources && build.surface.picker) build.surface.picker=SURFACE_CLOSED;
+        else build_surface_tool_set();
+        return;
+    }
     if(build.moving>=0 || build.moving_plant || build.has_start || build.area_drag) {build.moving=-1;build.moving_plant=false;build.has_start=false;build.area_drag=false;}
     else if(build.mode) build_mode(BUILD_MACRO);
     else build_dialog_open(BUILD_DIALOG_CANCEL);
@@ -177,13 +218,25 @@ void game_build_key(unsigned key,bool repeat) {
     }
     if(key==QL_KEY_ESCAPE && !repeat) {build_back();return;}
     bool ctrl=qlcg_platform_key_down(QL_KEY_CONTROL);
-    if(!repeat && ctrl && (key=='Z'||key=='Y')) {build_history(key=='Y');return;}
+    if(!repeat && ctrl && (key=='Z'||key=='Y')) {
+        if(key=='Z' && build.action==B_ROAD && build.road_points) build.road_points--;
+        else build_history(key=='Y');
+        return;
+    }
+    if(build.action==B_ROAD && !repeat) {
+        if(key==QL_KEY_BACK && build.road_points) {build.road_points--;return;}
+        if(key==QL_KEY_RETURN) {build_road_finish();return;}
+    }
     if(!repeat && key=='R') build_rotate();
     if(!repeat && key=='G') build.grid=!build.grid;
     if(build.mode && !repeat && (key=='V'||key=='X'||key=='K'||key==QL_KEY_DELETE)) {
-        build_stroke_end();
-        build.action=key=='V'?B_MOVE:key=='K'?B_COPY:B_REMOVE;build.moving=-1;build.moving_plant=false;build.has_start=false;
+        build_set_action(key=='V'?B_MOVE:key=='K'?B_COPY:B_REMOVE);
     }
+}
+MacroWorld *build_water_at(double x,double z,QlcgWaterTarget *target) {
+    double lx,lz;
+    MacroWorld *w=qlcg_infinite_resolve(build.world,x,z,&lx,&lz);
+    return w && qlcg_water_target(w,lx,lz,target)?w:NULL;
 }
 bool build_candidate(int cx,int cz) {
     QlcgCivTerritory t;
@@ -196,7 +249,7 @@ bool build_candidate(int cx,int cz) {
            t.owner==w && t.faction==build.faction) return qlcg_claims_land(w,(int)floor(lx/32),(int)floor(lz/32));
     return false;
 }
-static bool plan_lot(int cx,int cz,QlcgLot *next) {
+bool build_plan_lot(int cx,int cz,QlcgLot *next) {
     BuildAction action={0};
     bool reset_ground=next->type==LOT_LAND;
     if(!build_capture(&action,cx,cz,true,reset_ground) || !qlcg_lot_commit(build.world,cx,cz,next)) {
@@ -208,31 +261,42 @@ static bool plan_lot(int cx,int cz,QlcgLot *next) {
     build_remember(action);
     return true;
 }
-static bool plan_preset(int cx,int cz,int pack,uint32_t seed,int turn) {
-    QlcgLot next={0};
-    if(!qlcg_lot_preset(&next,pack,seed,turn)) return false;
-    for(int i=0;i<next.count;i++) next.parts[i].planned=true;
-    bool ok=plan_lot(cx,cz,&next);
-    free(next.parts);
-    return ok;
+static QlcgParcel selected_preset(void) {
+    if(build.parcel.width) return build.parcel.type==LOT_PRESET && build_parcel_selected()?build.parcel:(QlcgParcel){0};
+    return build_parcel_at(build.cx,build.cz,0,0);
 }
 int build_tent_upgrade_target(void) {
-    const QlcgLot *lot=build_lot();
-    if(!lot || lot->type!=LOT_PRESET) return -1;
+    QlcgParcel r=selected_preset();
+    if(r.type!=LOT_PRESET) return -1;
+    int cx=(int)floor((r.x+16)/32.),cz=(int)floor((r.z+16)/32.);
+    const QlcgLot *lot=qlcg_lot_at(build.world,cx,cz);
+    if(!lot) return -1;
     int target=qlcg_lot_tent_upgrade(lot->pack);
+    QlcgParcel local=qlcg_parcel_local(r,cx,cz);
     for(int i=0;target>=0 && i<lot->count;i++)
-        if(lot->parts[i].work_left || lot->parts[i].planned) return -1;
+        if(qlcg_parcel_contains(local,lot->parts[i].x,lot->parts[i].z) &&
+           (lot->parts[i].work_left || lot->parts[i].planned)) return -1;
     return target;
 }
 void build_upgrade_tent(void) {
-    QlcgCivTerritory territory;
-    if(!qlcg_civ_territory_at(build.world,build.cx,build.cz,&territory) || territory.faction!=build.faction) return;
+    QlcgParcel r=selected_preset();
     int pack=build_tent_upgrade_target();
     if(pack<0) return;
-    const QlcgLot *lot=build_lot();
-    if(plan_preset(build.cx,build.cz,pack,lot->seed,lot->turn)) build.action=B_SELECT;
+    const QlcgLot *lot=qlcg_lot_at(build.world,(int)floor((r.x+16)/32.),(int)floor((r.z+16)/32.));
+    build.pack=pack;build.seed=lot->seed;build.angle=(float)lot->turn*90;
+    if(build_parcel_change(r,&r)) build_set_action(B_SELECT);
 }
-static void macro_click(int cx,int cz,bool twice) {
+static void macro_click(int cx,int cz,float x,float z,bool twice) {
+    double wx=(cx+.5)*32+x,wz=(cz+.5)*32+z;
+    if(build.action==B_ROAD) {build_road_point(wx,wz,twice);return;}
+    if (build.action==B_EXPAND || build.action==B_RELEASE) {
+        QlcgWaterTarget target;
+        MacroWorld *water=build_water_at((cx+.5)*(double)CHUNK_SIZE+x,(cz+.5)*(double)CHUNK_SIZE+z,&target);
+        if (water) {
+            if (build_change_water(water,&target,build.action==B_EXPAND)) {build.cx=cx;build.cz=cz;}
+            return;
+        }
+    }
     QlcgCivTerritory t;
     if(!qlcg_civ_territory_at(build.world,cx,cz,&t)) {
         if(build.action!=B_EXPAND || !build_candidate(cx,cz)) return;
@@ -240,43 +304,41 @@ static void macro_click(int cx,int cz,bool twice) {
         return;
     }
     if(t.faction!=build.faction) return;
+    if(build.action==B_ZONE) {build_change_purpose(cx,cz,build.purpose);return;}
+    if(build.action==B_RESIZE) return;
     build.cx=cx;build.cz=cz;
+    QlcgParcel hit=build_parcel_at(cx,cz,x,z);
     const QlcgLot *old=build_lot();
-    if(t.type==QLCG_FLAG_CHUNK || build_flag_target(cx,cz)) return;
-    if(twice && old && old->type==LOT_CUSTOM) {build_mode(BUILD_HOUSE);return;}
-    if((build.action==B_RELEASE || (build.action==B_PLACE && build.lot_type!=LOT_CUSTOM)) &&
-       old && (old->extra_x || old->extra_z)) {
-        snprintf(build.message,sizeof(build.message),"先将此用地调整为 1×1，即可分别规划各区块");return;
-    }
+    if(t.type==QLCG_FLAG_CHUNK || build_flag_target(cx,cz)) {build.parcel=(QlcgParcel){0};return;}
     if(build.action==B_RELEASE) {
-        if(t.type==QLCG_FLAG_CHUNK) return;
-        build_change_claim(cx,cz,false);return;
+        if((!old || (!old->extra_x && !old->extra_z)) && build_change_claim(cx,cz,false)) build.parcel=(QlcgParcel){0};
+        return;
     }
     if(build.action!=B_PLACE) {
-        build.width=old?old->extra_x+1:1;build.depth=old?old->extra_z+1:1;
+        build.parcel=hit;
+        if(hit.type==LOT_CUSTOM) {
+            build.width=hit.width;build.depth=hit.depth;
+            if(twice) build_mode(BUILD_HOUSE);
+        }
         return;
     }
-    if(build.lot_type==LOT_CUSTOM) {build_resize(cx,cz,build.width,build.depth);return;}
-    if(build.lot_type==LOT_PRESET && old && old->type==LOT_PRESET && old->pack==build.pack &&
-       old->seed==build.seed && old->turn==(int)(build.angle/90)%4) {build.message[0]=0;return;}
-    QlcgLot next={.type=build.lot_type,.turn=(int)(build.angle/90)%4};
-    if(next.type==LOT_PRESET) {
-        plan_preset(cx,cz,build.pack,build.seed,next.turn);
+    if(build.lot_type==LOT_LAND) {
+        if(hit.width) build_parcel_change((QlcgParcel){0},&hit);
+        else if(!old || !old->parcel_count) {QlcgLot land={.type=LOT_LAND};build_plan_lot(cx,cz,&land);}
         return;
-    } else if(next.type>=9010) {
-        const QlcgCropType *crop=build.crop>=0?qlcg_crop_type_at(build.crop):NULL;
-        const char *id=crop?crop->id:build.crop<0?qlcg_plant_species_id(-1-build.crop):NULL;
-        if(!id) return;
-        snprintf(next.crop,sizeof(next.crop),"%s",id);
     }
-    plan_lot(cx,cz,&next);
+    QlcgParcel proposed=build_footprint(wx,wz);
+    bool exact=hit.width && hit.x==proposed.x && hit.z==proposed.z && hit.width==proposed.width && hit.depth==proposed.depth;
+    if(exact && hit.type==LOT_PRESET && proposed.type==LOT_PRESET && old && old->pack==build.pack &&
+       old->seed==build.seed && old->turn==(int)(build.angle/90)%4) {build.parcel=hit;return;}
+    build_parcel_change(proposed,exact?&hit:NULL);
 }
 static RegionData *selected_chunk(void) {
     return qlcg_region_chunk_at(build.region,(build.cx-build.region->center_cx)*32.f,(build.cz-build.region->center_cz)*32.f,NULL,NULL);
 }
 static bool neighbors_clear(int cx,int cz,const QlcgSettlementPart *p) {
     const QlcgLot *lot=qlcg_lot_at(build.world,cx,cz);
-    if(!lot || (!lot->extra_x && !lot->extra_z)) return true;
+    if(!lot || (!lot->parcel_count && !lot->extra_x && !lot->extra_z)) return true;
     for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
         if((!x && !z) || !build_contains(cx+x,cz+z)) continue;
         QlcgSettlementPart local=*p;local.x-=x*32;local.z-=z*32;
@@ -287,18 +349,75 @@ static bool neighbors_clear(int cx,int cz,const QlcgSettlementPart *p) {
 }
 static bool ground_allows(const RegionData *chunk,const QlcgSettlementPart *p) {
     if(!chunk || !neighbors_clear(chunk->center_cx,chunk->center_cz,p)) return false;
+    if(build.parcel.width && !qlcg_lot_fits_rect(qlcg_lot_at(build.world,chunk->center_cx,chunk->center_cz),p,
+        qlcg_parcel_local(build.parcel,chunk->center_cx,chunk->center_cz))) return false;
+    if(p->parent>=0 && qlcg_lot_decoration_surface(qlcg_building_item_from_handle(p->model))) return true;
     if(chunk->flag_count) {
         QlcgLot one={.parts=(QlcgSettlementPart *)p,.count=1};
         if(qlcg_lot_pick(&one,chunk->flags[0].x,chunk->flags[0].z,.85f)>=0) return false;
     }
     /* 平台与台阶可跨越池塘 */
-    if(p->model==LOT_DECK || p->model==LOT_STEPS) return true;
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(p->model);
+    if(qlcg_building_item_handmade(item) &&
+       (item->category==QLCG_ITEM_PLATFORM || item->category==QLCG_ITEM_STAIRS)) return true;
     return qlcg_region_water_at(chunk,p->x,p->z)<=qlcg_region_height_at(chunk,p->x,p->z)+.45f;
 }
-bool build_line_tool(void) {
-    return build.mode && build.action==B_PLACE &&
-        ((build.mode==BUILD_TERRAIN && !build.prop && build.brush_tool==LOT_RECT) ||
-         (build.mode!=BUILD_TERRAIN && qlcg_lot_is_wall(build.model)));
+int build_frame_target(unsigned cm[3],int *index) {
+    if(build.mode!=BUILD_HOUSE) return -1;
+    int handle=build.model,root=-1;
+    float scale=build.copy_scale>0?build.copy_scale:1;
+    if(build.action==B_MOVE && build.moving>=0) {
+        const QlcgLot *lot=qlcg_lot_at(build.world,build.move_cx,build.move_cz);
+        if(!lot || build.moving>=lot->count) return -1;
+        const QlcgSettlementPart *picked=lot->parts+build.moving;
+        const QlcgBuildingItem *item=qlcg_building_item_from_handle(picked->model);
+        root=build.moving;
+        if(picked->parent>=0 && item && (item->category==QLCG_ITEM_WALL ||
+           item->category==QLCG_ITEM_ROOF || item->category==QLCG_ITEM_PILLAR))
+            root=picked->parent;
+        if(root>=lot->count) return -1;
+        handle=lot->parts[root].model;scale=lot->parts[root].scale;
+    } else if(build.action!=B_PLACE) return -1;
+    if(!qlcg_lot_frame_dimensions(handle,scale,cm)) return -1;
+    if(index) *index=root;
+    return handle;
+}
+
+bool build_frame_step(int axis,int direction) {
+    unsigned cm[3];
+    int index,base=build_frame_target(cm,&index);
+    if(base<0 || (unsigned)axis>=3 || (direction!=1 && direction!=-1)) return false;
+    int next=direction>0?(int)(cm[axis]/100+1)*100:((int)cm[axis]-1)/100*100;
+    if(next<100 || next>3200) return false;
+    cm[axis]=(unsigned)next;
+    int fitted=qlcg_building_item_fitted(base,cm[0],cm[1],cm[2]);
+    if(fitted<0) return false;
+    if(build.action==B_MOVE) {
+        int cx=build.move_cx,cz=build.move_cz;
+        QlcgLot edited={0};
+        if(!qlcg_lot_copy(&edited,qlcg_lot_at(build.world,cx,cz))) return false;
+        QlcgSettlementPart frame=edited.parts[index];
+        frame.model=fitted;frame.scale=1;
+        bool ok=qlcg_lot_put(&edited,frame,index);
+        const RegionData *chunk=build_chunk(cx,cz);
+        for(int i=index;ok && i<edited.count;i++)
+            if(qlcg_lot_branch_contains(&edited,index,i)) ok=ground_allows(chunk,edited.parts+i);
+        if(ok) ok=build_plan_lot(cx,cz,&edited);
+        if(ok) build.model=edited.parts[build.moving].model;
+        free(edited.parts);
+        return ok;
+    }
+    build.model=fitted;build.copy_scale=1;
+    return true;
+}
+
+bool build_line_tool(int cx,int cz,float x,float z) {
+    if(!build.mode || build.action!=B_PLACE) return false;
+    if(build.mode==BUILD_TERRAIN) return !build.prop && build.brush_tool==LOT_RECT;
+    if(!qlcg_lot_is_wall(build.model)) return false;
+    if(build.has_start) return true;
+    QlcgSettlementPart wall={.model=build.model,.parent=-1,.slot=-1,.x=x,.z=z,.scale=1};
+    return !qlcg_lot_attach(qlcg_lot_at(build.world,cx,cz),&wall,-1);
 }
 void build_remove_area(int cx,int cz,float x,float z) {
     float ax=build.start_x,az=build.start_z;
@@ -313,7 +432,7 @@ void build_remove_area(int cx,int cz,float x,float z) {
         if(!qlcg_lot_copy(&next,lot)) {build_discard(&a,true);return;}
         for(int k=next.count-1;k>=0;k--) {
             float px=next.parts[k].x+i*32,pz=next.parts[k].z+j*32;
-            if(px>=fminf(ax,bx) && px<=fmaxf(ax,bx) && pz>=fminf(az,bz) && pz<=fmaxf(az,bz)) qlcg_lot_remove(&next,k);
+            if(build_part_belongs(&next,xx,zz,k) && px>=fminf(ax,bx) && px<=fmaxf(ax,bx) && pz>=fminf(az,bz) && pz<=fmaxf(az,bz)) qlcg_lot_remove(&next,k);
         }
         bool ok=next.count==lot->count || (build_capture(&a,xx,zz,true,false) && qlcg_lot_commit(build.world,xx,zz,&next));
         free(next.parts);
@@ -339,6 +458,7 @@ static void build_wall_line(int cx,int cz,float x,float z) {
         int ox=(int)floorf((px+16)/32),oz=(int)floorf((pz+16)/32);
         int xx=build.start_cx+ox,zz=build.start_cz+oz;
         QlcgSettlementPart part={.model=build.model,.parent=-1,.scale=1,.yaw=step_x?0:1.5707963f,.x=px-ox*32,.z=pz-oz*32};
+        part.appearance=build.copy_appearance;
         part.planned=true;
         QlcgLot next={0};
         bool ok=build_contains(xx,zz) && ground_allows(build_chunk(xx,zz),&part) && build_capture(&a,xx,zz,true,false) &&
@@ -353,16 +473,38 @@ bool build_preview(int cx,int cz,float x,float z,QlcgSettlementPart *out) {
     if(!lot) return false;
     const QlcgLot *src=build.moving>=0?qlcg_lot_at(build.world,build.move_cx,build.move_cz):NULL;
     QlcgSettlementPart p=src && build.moving<src->count?src->parts[build.moving]:
-        (QlcgSettlementPart){.model=build.model,.slot=-1,.parent=-1,.scale=build.copy_scale>0?build.copy_scale:1};
+        (QlcgSettlementPart){.model=build.model,.slot=-1,.parent=-1,.scale=build.copy_scale>0?build.copy_scale:1,
+            .appearance=build.copy_appearance};
+    /* 离墙后窗体还原目录原模型 */
+    QlcgWindowOpening previous_opening;
+    if(qlcg_building_window_opening(p.model,&previous_opening))
+        qlcg_building_item_fit_info(p.model,&p.model,NULL,NULL,NULL);
+    if(!src && build.copy_planting_count) {
+        p.planting_count=build.copy_planting_count;
+        memcpy(p.planting,build.copy_planting,p.planting_count*sizeof(*p.planting));
+    }
     const QlcgBuildingModel *m=qlcg_lot_model(p.model);
     if(!m) return false;
-    bool furniture=build.mode==BUILD_BUY || p.model>=LOT_TEA;
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
+    const bool accessory=qlcg_building_item_socket(item)!=NULL;
+    const bool frame_part=item && (item->category==QLCG_ITEM_WALL || item->category==QLCG_ITEM_PILLAR);
+    const bool chair=item && item->subtype==QLCG_ITEM_CHAIR;
+    const bool surface_fixture=item && (item->category==QLCG_ITEM_DOOR || item->category==QLCG_ITEM_WINDOW);
+    const QlcgBuildingItemKind decor=qlcg_lot_decoration_surface(item);
+    const bool exact_surface=decor && build.mount_pick.hit && !build.mount_pick.selection &&
+        cx==build.mount_pick.cx && cz==build.mount_pick.cz;
+    p.flags&=~QLCG_PART_SURFACE;
+    if((chair || frame_part) && p.parent>=0) {p.slot=-1;p.y=0;}
+    bool furniture=build.mode==BUILD_BUY || item;
+    int level=build.faction?build.faction->level:0;
+    if(build.moving<0 && !(item?qlcg_building_item_available(item,level):qlcg_lot_style_available(build.pack,level))) return false;
     float step=furniture?.5f:2;
     if(qlcg_platform_key_down(QL_KEY_MENU)) step=.01f;
     else if(!furniture && m->kind!=QLCG_BUILDING_DOOR) {
         step=p.scale>1 || m->plot_size[0]>12 || m->plot_size[2]>12?16:8;x-=step*.5f;z-=step*.5f;
     }
     p.x=roundf(x/step)*step;p.z=roundf(z/step)*step;
+    if(exact_surface) {p.x=x;p.z=z;}
     if(step>=8) {p.x+=step*.5f;p.z+=step*.5f;}
     if(!furniture && m->kind!=QLCG_BUILDING_DOOR) {
         p.slot=qlcg_clampi((int)floorf((p.z+16)/8),0,3)*4+qlcg_clampi((int)floorf((p.x+16)/8),0,3);
@@ -370,6 +512,13 @@ bool build_preview(int cx,int cz,float x,float z,QlcgSettlementPart *out) {
             p.flags=build.foundation?QLCG_PART_FLAT:QLCG_PART_SLOPE;
     }
     p.yaw=build.angle*.01745329252f;p.parent=-1;
+    if(decor==QLCG_ITEM_PENDANT) p.slot=exact_surface?build.mount_pick.slot:-1;
+    if(decor) p.y=decor==QLCG_ITEM_WALL_DECOR ?
+        (exact_surface?build.mount_pick.height-(float)(m->bounds_min[1]+m->bounds_max[1])*.5f*p.scale:NAN):0;
+    if(item && (item->category==QLCG_ITEM_FRAME ||
+       (item->category==QLCG_ITEM_WALL && (item->mount_width>0 || item->opening_count>0))))
+        p.flags=QLCG_PART_FLAT;
+    int ignore=cx==build.move_cx && cz==build.move_cz?build.moving:-1;
     if(!build.manual_yaw && m->kind==QLCG_BUILDING_ROOM) {
         float near=12;
         for(int i=0;i<lot->count;i++) if(qlcg_lot_model(lot->parts[i].model)->kind==QLCG_BUILDING_YARD) {
@@ -377,38 +526,79 @@ bool build_preview(int cx,int cz,float x,float z,QlcgSettlementPart *out) {
             if(d<near) {near=d;p.yaw=roundf(atan2f(-dx,dz)/1.5707963f)*1.5707963f;}
         }
     }
-    bool mounted=m->kind!=QLCG_BUILDING_DOOR || qlcg_lot_door(lot,&p);
+    bool attached=decor?
+        ((!build.mount_pick.active || exact_surface) &&
+         qlcg_lot_attach_decoration(lot,&p,ignore,exact_surface?build.mount_pick.host:-1)):
+        ((accessory || surface_fixture || chair || frame_part) && qlcg_lot_attach(lot,&p,ignore));
+    const bool required=accessory || decor==QLCG_ITEM_TABLE_DECOR || decor==QLCG_ITEM_WALL_DECOR || decor==QLCG_ITEM_PENDANT;
+    bool mounted=attached || (!required && (m->kind!=QLCG_BUILDING_DOOR || qlcg_lot_door(lot,&p)));
+    if(!isfinite(p.y)) p.y=0;
     *out=p;
-    return mounted && qlcg_lot_placeable(lot,&p,cx==build.move_cx && cz==build.move_cz?build.moving:-1) && ground_allows(build_chunk(cx,cz),&p);
+    if(!mounted || !qlcg_lot_placeable(lot,&p,ignore) || !ground_allows(build_chunk(cx,cz),&p)) return false;
+    if(src) for(int i=build.moving+1;i<src->count;i++) {
+        QlcgSettlementPart child;
+        if(!qlcg_lot_branch_contains(src,build.moving,i)) continue;
+        if(!qlcg_lot_branch_part(src,build.moving,&p,i,&child) || !ground_allows(build_chunk(cx,cz),&child)) return false;
+        if(ignore<0) child.parent=-1;
+        const QlcgBuildingItem *child_item=qlcg_building_item_from_handle(child.model);
+        if((qlcg_lot_is_chair(child.model) || (child_item && child_item->category==QLCG_ITEM_PILLAR) ||
+            (child.flags&QLCG_PART_SURFACE)) &&
+           !qlcg_lot_placeable(lot,&child,ignore)) return false;
+    }
+    return true;
 }
 /* 跨格构件及其门归属同一区块。 */
 void build_target_cell(int *cx,int *cz,float *x,float *z) {
-    if(!build.mode || build.mode==BUILD_TERRAIN || !build_contains(*cx,*cz) || build.moving_plant) return;
+    if(!build.mode || build.mode==BUILD_TERRAIN || build.moving_plant) return;
+    if(build.mount_pick.hit) {
+        *x-=32*(build.mount_pick.cx-*cx);*z-=32*(build.mount_pick.cz-*cz);
+        *cx=build.mount_pick.cx;*cz=build.mount_pick.cz;
+        return;
+    }
+    if(!build_contains(*cx,*cz) || build.mount_pick.active) return;
     const QlcgLot *current=qlcg_lot_at(build.world,*cx,*cz);
-    if(!current->extra_x && !current->extra_z) return;
-    bool select=build.moving<0 && (build.action==B_MOVE || build.action==B_REMOVE || build.action==B_COPY);
+    if(!current || (!current->parcel_count && !current->extra_x && !current->extra_z)) return;
+    bool select=build.moving<0 && (build.action==B_MOVE || build.action==B_REMOVE || build.action==B_COPY || build_surface_tool());
     if(select && qlcg_lot_pick(current,*x,*z,0)>=0) return;
     const QlcgBuildingModel *model=qlcg_lot_model(build.model);
-    bool mount=build.mode==BUILD_HOUSE && (build.action==B_PLACE || build.moving>=0) && model && model->kind==QLCG_BUILDING_DOOR;
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(build.model);
+    const bool chair=item && item->subtype==QLCG_ITEM_CHAIR;
+    const bool decor=qlcg_lot_decoration_surface(item)!=QLCG_ITEM_NONE;
+    const bool accessory=qlcg_building_item_socket(item) ||
+        (item && (item->category==QLCG_ITEM_DOOR || item->category==QLCG_ITEM_WINDOW ||
+                  item->category==QLCG_ITEM_WALL || item->category==QLCG_ITEM_PILLAR)) || chair || decor;
+    bool mount=(build.mode==BUILD_HOUSE || (build.mode==BUILD_BUY && (chair || decor))) &&
+        (build.action==B_PLACE || build.moving>=0) &&
+        model && (accessory || model->kind==QLCG_BUILDING_DOOR);
     if(!select && !mount) return;
     int best_x=0,best_z=0;
     float best=INFINITY;
     for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
-        const QlcgLot *lot=qlcg_lot_neighbor(build.world,current,*cx,*cz,i,j);
+        const QlcgLot *lot=current->parcel_count?(build_contains(*cx+i,*cz+j)?qlcg_lot_at(build.world,*cx+i,*cz+j):NULL):
+            qlcg_lot_neighbor(build.world,current,*cx,*cz,i,j);
         if(!lot || !lot->count) continue;
         float px=*x-i*32,pz=*z-j*32;
         if(select) {
             if(qlcg_lot_pick(lot,px,pz,0)>=0) {best_x=i;best_z=j;best=0;}
         } else {
-            QlcgSettlementPart door={.model=build.model,.x=px,.z=pz};
-            if(!qlcg_lot_door(lot,&door)) continue;
-            float d=hypotf(door.x-px,door.z-pz);
+            QlcgSettlementPart part={.model=build.model,.slot=-1,.parent=-1,.scale=1,.x=px,.z=pz};
+            int ignore=*cx+i==build.move_cx && *cz+j==build.move_cz?build.moving:-1;
+            if(!(accessory?qlcg_lot_attach(lot,&part,ignore):qlcg_lot_door(lot,&part))) continue;
+            float d=item && item->category==QLCG_ITEM_WALL && part.parent>=0 ?
+                qlcg_lot_frame_edge_distance(lot->parts+part.parent,part.slot,px,pz):hypotf(part.x-px,part.z-pz);
             if(d<best) {best=d;best_x=i;best_z=j;}
         }
     }
     *cx+=best_x;*cz+=best_z;*x-=best_x*32;*z-=best_z*32;
 }
+int build_pick_lot_part(const QlcgLot *lot,int cx,int cz,float x,float z) {
+    int pick=lot && build.mount_pick.selection && cx==build.mount_pick.cx && cz==build.mount_pick.cz?
+        build.mount_pick.host:qlcg_lot_pick(lot,x,z,0);
+    return build_part_belongs(lot,cx,cz,pick)?pick:-1;
+}
 bool build_make_template(QlcgLot *out,int pack,uint32_t seed,int turn,int rooms) {
+    if(!qlcg_lot_style_available(pack,build.faction?build.faction->level:0)) return false;
+    if(qlcg_lot_manor_grid(pack)) return qlcg_manor_preset(out,pack,seed,turn,rooms);
     float half=qlcg_lot_tent_half(pack);
     for (int i=0;i<(rooms?160:1);i++) {
         QlcgLot candidate={0};
@@ -432,15 +622,17 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
             bool same=cx==build.flag_cx && cz==build.flag_cz;
             build_plan_flag_move(cx,cz,same?x:0,same?z:0);
         }
-        else macro_click(cx,cz,twice);
+        else macro_click(cx,cz,x,z,twice);
         return;
     }
-    if(!build_contains(cx,cz)) return;
+    if(!build_parcel_hit(cx,cz,x,z)) return;
     build_target_cell(&cx,&cz,&x,&z);
     build.cx=cx;build.cz=cz;
     const QlcgLot *old=build_lot();
     if(!old || old->type!=LOT_CUSTOM) return;
-    int pick=qlcg_lot_pick(old,x,z,0);
+    if(build.mode==BUILD_TERRAIN && build_edit_planting(cx,cz,x,z,NULL,NULL)) return;
+    int pick=build_pick_lot_part(old,cx,cz,x,z);
+    if(build_surface_tool()) {build_surface_select(cx,cz,pick,-1);return;}
     if((build.action==B_COPY || build.action==B_REMOVE || (build.action==B_MOVE && build.moving<0)) &&
        (build.moving_plant || build.mode==BUILD_TERRAIN || pick<0)) {
         if(build_plant_click(cx,cz,x,z)) return;
@@ -452,16 +644,31 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
         QlcgSettlementPart p=old->parts[pick];
         build.model=p.model;build.angle=p.yaw*57.29578f;build.manual_yaw=true;
         const QlcgBuildingModel *model=qlcg_lot_model(p.model);
-        for(int i=0;i<qlcg_lot_style_count();i++) if(!strcmp(model->pack,qlcg_lot_style_id(i))) build.pack=i;
-        bool structural=qlcg_lot_is_wall(p.model) || p.model==LOT_GATE || p.model==LOT_WIDE_GATE ||
-            p.model==LOT_STEPS || p.model==LOT_DECK || model->kind==QLCG_BUILDING_ROOM || model->kind==QLCG_BUILDING_DOOR;
+        const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
+        if(!item) {
+            int style=qlcg_lot_style_find(model->pack);
+            if(style>=0) build.pack=style;
+        }
+        bool structural=model->kind==QLCG_BUILDING_ROOM || model->kind==QLCG_BUILDING_DOOR;
+        if(item) switch(item->category) {
+        case QLCG_ITEM_WALL: case QLCG_ITEM_FENCE: case QLCG_ITEM_DOOR: case QLCG_ITEM_WINDOW:
+        case QLCG_ITEM_ROOF: case QLCG_ITEM_FRAME: case QLCG_ITEM_PILLAR: case QLCG_ITEM_PLATFORM:
+        case QLCG_ITEM_STAIRS: case QLCG_ITEM_TENT:
+            structural=true;
+            break;
+        default: break;
+        }
         build.mode=structural?BUILD_HOUSE:BUILD_BUY;
-        if(build.action==B_COPY) {build.action=B_PLACE;build.copy_scale=p.scale;}
+        if(build.action==B_COPY) {
+            build.action=B_PLACE;build.copy_scale=p.scale;build.copy_appearance=p.appearance;
+            build.copy_planting_count=p.planting_count;
+            memcpy(build.copy_planting,p.planting,p.planting_count*sizeof(*p.planting));
+        }
         else {build.moving=pick;build.move_cx=cx;build.move_cz=cz;}
         return;
     }
     bool terrain=build.mode==BUILD_TERRAIN && build.action==B_PLACE;
-    bool linear=build.action==B_PLACE && qlcg_lot_is_wall(build.model) && !terrain;
+    bool linear=!terrain && build_line_tool(cx,cz,x,z);
     if((linear || (terrain && !build.prop && build.brush_tool==LOT_RECT)) && !build.has_start) {
         build.start_cx=cx;build.start_cz=cz;build.start_x=roundf(x/2)*2;build.start_z=roundf(z/2)*2;build.has_start=true;return;
     }
@@ -482,6 +689,12 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
         QlcgLot prefab={0};
         if(build_make_template(&prefab,build.pack,build.seed,(int)(build.angle/90)%4,build.rooms)) {
             float ox=qlcg_clampf(roundf(x/8)*8,-8,8),oz=qlcg_clampf(roundf(z/8)*8,-8,8);
+            int grid=qlcg_lot_manor_grid(build.pack);
+            if(grid) {
+                float margin=(4-grid)*4.f;
+                ox=qlcg_clampf(roundf(x/4)*4,-margin,margin);
+                oz=qlcg_clampf(roundf(z/4)*4,-margin,margin);
+            }
             RegionData *chunk=build_chunk(cx,cz);
             int start=next.count;ok=true;
             for(int j=0;j<prefab.count && ok;j++) {
@@ -494,8 +707,10 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
         QlcgSettlementPart p;
         bool transfer=build.moving>=0 && (cx!=build.move_cx || cz!=build.move_cz);
         ok=build_preview(cx,cz,x,z,&p);
-        if(ok && build.action==B_PLACE && p.parent>=0) {
-            for(int i=0;i<old->count;i++) if(old->parts[i].parent==p.parent && old->parts[i].model==p.model) {
+        if(ok && build.action==B_PLACE && p.parent>=0 && !(p.flags&QLCG_PART_SURFACE)) {
+            bool slotted=qlcg_lot_manor_id(old->parts[p.parent].model) || qlcg_lot_mounted_item(&p);
+            for(int i=0;i<old->count;i++) if(old->parts[i].parent==p.parent && old->parts[i].model==p.model &&
+               (!slotted || old->parts[i].slot==p.slot)) {
                 free(next.parts);build_discard(&a,false);build.message[0]=0;return;
             }
         }
@@ -505,11 +720,7 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
             const QlcgLot *old_source=qlcg_lot_at(build.world,build.move_cx,build.move_cz);
             QlcgLot source={0};
             ok=old_source && build_capture(&a,build.move_cx,build.move_cz,true,false) && qlcg_lot_copy(&source,old_source);
-            int parent=next.count-1;
-            for(int i=build.moving+1;ok && i<source.count;i++) if(source.parts[i].parent==build.moving) {
-                QlcgSettlementPart child=source.parts[i];child.parent=parent;
-                ok=qlcg_lot_socket(&p,&child) && qlcg_lot_put(&next,child,-1);
-            }
+            if(ok) ok=qlcg_lot_copy_children(&source,build.moving,&next,next.count-1);
             if(ok) {
                 qlcg_lot_remove(&source,build.moving);
                 ok=qlcg_lot_commit(build.world,build.move_cx,build.move_cz,&source);
@@ -519,6 +730,7 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
         if(ok && build.foundation && qlcg_lot_model(p.model)->kind==QLCG_BUILDING_ROOM) {
             float half=4*p.scale;
             ChdLotBrush brush={.tool=LOT_RECT,.x=p.x-half,.z=p.z-half,.end_x=p.x+half,.end_z=p.z+half,.radius=half};
+            build_clip_brush(&brush,cx,cz);
             qlcg_chd_lot_brush(build.world,selected_chunk(),&brush);
         }
     }
@@ -533,21 +745,23 @@ void build_click(int cx,int cz,float x,float z,bool twice) {
 }
 void game_build_draw(UiContext *ui) {
     if(build.flag_page!=FLAG_EDIT) {game_view_terrain(ui);flag_actions_draw(ui);return;}
-    float h=ui->win_h-ui->safe_edges[1]-ui->safe_edges[3];
-    float row=fminf(32*ui->met.size,h*.070f);
-    float top=ui->safe_edges[1]+row*2+6,bottom=ui->win_h-ui->safe_edges[3]-row*(build.compact?1:3)-6;
-    bool canvas=!build.styles && ui->mouse_y>top && ui->mouse_y<bottom && !ui->toast_blocked;
-    if(build.dialog) {
-        build_scene(ui,false);
-        bool blocked=ui->input_blocked;
-        int wheel=ui->wheel_delta;
-        ui->input_blocked=true;ui->wheel_delta=0;
-        build_toolbar(ui,top,bottom,row);
-        ui->input_blocked=blocked;ui->wheel_delta=wheel;
-        build_dialog_draw(ui);
-    } else {
-        build_camera(ui,canvas);build_scene(ui,canvas);
-        build_toolbar(ui,top,bottom,row);
-        if(build.dialog) build_dialog_draw(ui);
-    }
+    BuildHud hud=build_hud_layout(ui);
+    BuildSurfaceHud floating=build_surface_layout(ui,&hud);
+    bool canvas=!build.dialog && !build.styles && !ui_pointer_blocked(ui) && build_over(ui,hud.safe) &&
+        !build_over(ui,hud.top) && !build_over(ui,hud.left) && !build_over(ui,hud.right) &&
+        !build_over(ui,hud.toggle) && !build_over(ui,hud.dock) &&
+        !build_over(ui,floating.panel) && !build_over(ui,floating.picker) && !build_over(ui,floating.editor);
+    if(ui->mouse_pressed) build.ui_pointer=!canvas;
+    if(!ui->mouse_down) build.ui_slider=0;
+    if(!build.dialog) build_camera(ui,canvas && !build.ui_pointer);
+    build_scene(ui,canvas && !build.ui_pointer);
+    if(hud.unit>0 && !ui->reduce_motion) {ui_flush(ui);ui_backdrop_capture(ui);}
+    bool blocked=ui->input_blocked;
+    ui->input_blocked=blocked || build.dialog!=BUILD_DIALOG_NONE;
+    build_hud_draw(ui,&hud);
+    floating=build_surface_layout(ui,&hud);
+    build_surface_draw(ui,&floating);
+    ui->input_blocked=blocked;
+    if(!ui->mouse_down) build.ui_pointer=false;
+    if(build.dialog) build_dialog_draw(ui);
 }

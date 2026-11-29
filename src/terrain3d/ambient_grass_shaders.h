@@ -1,6 +1,6 @@
 #ifndef QLCG_AMBIENT_GRASS_SHADERS_H
 #define QLCG_AMBIENT_GRASS_SHADERS_H
-#include "equipment_shaders.h"
+#include "terrain_shader_common.h"
 
 static const char *GRASS_VS =
     "#version 330 core\n"
@@ -126,26 +126,12 @@ static const char *GRASS_FS =
     "uniform float uWet;\n"
     "uniform float uSnowAmt;\n"
     "uniform float uTipSnow;\n"
-    "uniform mat4  uShadowVP;\n"
-    "uniform highp sampler2DShadow uShadowTex;\n"
-    "uniform int   uShadowOn;\n"
-    "uniform vec2  uShadowTexel;\n"
+    QLCG_SURFACE_SHADOWS
     "out vec4 frag;\n"
     "vec3 qlcgHighlight(vec3 color){\n"
     "  float peak = max(color.r, max(color.g, color.b));\n"
     "  float high = max(peak - 0.75, 0.0);\n"
     "  return color * ((0.75 + 0.25 * high / (0.25 + high)) / max(peak, 0.75));\n"
-    "}\n"
-    "float qlcgShadow(vec3 wp){\n"
-    "  if (uShadowOn == 0) return 1.0;\n"
-    "  vec4 sc = uShadowVP * vec4(wp, 1.0);\n"
-    "  vec3 pc = sc.xyz / sc.w * 0.5 + 0.5;\n"
-    "  if (pc.x <= 0.0 || pc.x >= 1.0 || pc.y <= 0.0 || pc.y >= 1.0 || pc.z >= 1.0) return 1.0;\n"
-    "  float sum = 0.0;\n"
-    "  for (int i = -1; i <= 1; i++)\n"
-    "    for (int j = -1; j <= 1; j++)\n"
-    "      sum += texture(uShadowTex, vec3(pc.xy + vec2(float(i), float(j)) * uShadowTexel, pc.z - 0.0012));\n"
-    "  return mix(sum / 9.0, 1.0, smoothstep(0.84, 1.0, max(abs(pc.x * 2.0 - 1.0), abs(pc.y * 2.0 - 1.0))));\n"
     "}\n"
     "void main(){\n"
     "  float h = clamp(vH, 0.0, 1.0);\n"

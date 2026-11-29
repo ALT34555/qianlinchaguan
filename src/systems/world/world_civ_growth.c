@@ -1,7 +1,11 @@
 #include "world_civ_growth.h"
 #include "world_civ_economy.h"
+#include "world_civ_internal.h"
+#include "world_road.h"
 #include "world_claims.h"
 #include "world_culture.h"
+#include "world_lot.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -82,15 +86,20 @@ static bool cover_growth_deficit(MacroWorld *w,TerritoryFaction *tf,bool expand,
 bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
     if (!w->civ_economy && !qlcg_civ_economy_update(w,previous_day,previous_day,false)) return false;
     bool changed=false;
+    bool housing_due[MAX_FACTIONS]={false};
     struct CivGrowthCache *cache=NULL;
     for (int f=0; f<w->faction_count && f<MAX_FACTIONS; f++) {
         TerritoryFaction *tf=&w->factions[f];
         if (!tf->active) continue;
+        if(!tf->is_player && current_day>previous_day && w->opt.natural_evolution>0 &&
+           (current_day-previous_day>=7 || ((unsigned)current_day+(unsigned)f)%7u<(unsigned)(current_day-previous_day)) &&
+           qlcg_road_ai_build(w,tf,current_day)) changed=true;
         float efficiency=qlcg_civ_labor_efficiency(w,tf)*qlcg_civ_economy_labor_scale(w,tf);
         const QlcgCulture *culture=qlcg_culture_for_faction(w,tf);
         float willingness=culture?.5f+culture->expansion_willingness*.01f:1.f;
         int claims=periods(&tf->claim_progress,previous_day,current_day,w->opt.natural_expansion*efficiency*willingness,12,CIV_CLAIMS);
         int levels=periods(&tf->upgrade_progress,previous_day,current_day,w->opt.natural_evolution*efficiency,60,4);
+        housing_due[f]=(claims || levels) && !tf->is_player;
         for (int step=0;step<levels && tf->level<QLCG_CIV_LEVEL_MAX;step++) {
             int blk=qlcg_civ_economy_upgrade_block(w,tf);
             if ((blk==CIV_BLOCK_FOOD || blk==CIV_BLOCK_MATERIALS)) cover_growth_deficit(w,tf,false,current_day);
@@ -100,15 +109,13 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
         }
         if(w->chunk_claims) {
             for(int step=0;step<claims;step++) {
-                int x,z,blk=qlcg_civ_economy_expand_block(w,tf);
+                int blk=qlcg_civ_economy_expand_block(w,tf);
                 if (blk!=CIV_BLOCK_NONE && blk!=CIV_BLOCK_FOOD && blk!=CIV_BLOCK_MATERIALS) break;
-                if (!qlcg_claims_candidate(w,f,&x,&z)) break;
-                size_t count;
-                qlcg_claims_list(w,&count);
-                if (!qlcg_claims_reserve(w,count+1)) break;
+                QlcgCivExpansion claim;
+                if (!qlcg_civ_expansion_candidate(w,tf,&claim)) break;
                 if (blk!=CIV_BLOCK_NONE && !cover_growth_deficit(w,tf,true,current_day)) break;
-                if (!qlcg_civ_economy_pay_expand(w,tf)) break;
-                if(qlcg_claims_add(w,x,z,f,QLCG_TERRITORY_CHUNK)) changed=true;
+                if (!qlcg_civ_expansion_commit(&claim,tf,false)) break;
+                if (!claim.water.key.kind) changed=true;
             }
             continue;
         }
@@ -150,7 +157,6 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
                     if (!qlcg_civ_economy_pay_expand(w,tf)) continue;
                     w->claim_faction[nb]=(int16_t)f;
                     w->claim_type[nb]=1;
-                    w->chunk_type[nb]=9000;
                     cache->seen[nb]=(unsigned char)(f+1);
                     remaining--;
                     changed=true;
@@ -158,6 +164,10 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
             }
             if (retry) enqueue(q,cell);
         }
+    }
+    for(int f=0;f<w->faction_count && f<MAX_FACTIONS;f++) if(housing_due[f] && w->factions[f].level>=4) {
+        uint32_t seed=qlcg_hash_u32(w->opt.seed^qlcg_hash_str(w->factions[f].uid)^(uint32_t)current_day);
+        if(qlcg_lot_build_manor(w,w->factions+f,seed)) changed=true;
     }
     if (w->civ_growth && w->civ_growth->revision==w->territory_revision)
         w->civ_growth->revision=w->territory_revision+(changed?1u:0u);

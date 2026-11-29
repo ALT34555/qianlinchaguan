@@ -1,0 +1,2 @@
+{{"house_1005_room_1_const","青基红瓦·单层立架工地",&site_meshes[20],{8,0,8},{-4,0,-4},{4,2.46,4},site_extension_20_s,2,site_extension_20_d,1,"house_1005","house_1005_room_1_const",QLCG_BUILDING_ROOM,&house_1005_construction_collision,77,0,qlcg_building_material_pool+252151,9,1},572128,2400,3600},
+{{"house_1005_yard_1_const","青砖院落整平工地",&site_meshes[21],{8,0,8},{-3.945,0,-3.945},{3.945,1.113532,3.945},NULL,0,site_extension_21_d,1,"house_1005","house_1005_yard_1_const",QLCG_BUILDING_YARD,&house_1005_construction_collision,45,0,qlcg_building_material_pool+244827,28,78},608128,2369,3072},

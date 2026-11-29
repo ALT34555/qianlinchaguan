@@ -1,5 +1,5 @@
 #include "terrain_cliffs.h"
-#include "../systems/world/model/cliff_rock.h"
+#include "../systems/world/model/rocks/cliffs/cliff_rock.h"
 #include "../systems/world/surface_internal.h"
 #include "../systems/world/surface_stream.h"
 #include "../systems/world/surface_macro.h"

@@ -45,6 +45,8 @@ typedef struct {
     float x,z,end_x,end_z,radius,strength;
     bool square,fixed_target;
     float target;
+    bool clipped;
+    float west,north,east,south;
     unsigned joined_edges; /* west, east, north, south */
 } ChdLotBrush;
 struct RegionData;

@@ -6,6 +6,7 @@ bool game_build_editing(void);
 bool game_build_swap_saved(void);
 bool game_build_interact(void);
 bool game_build_remote(int cx,int cz);
+bool game_build_remote_at(double x,double z);
 void game_build_close(void);
 void game_build_key(unsigned key,bool repeat);
 void game_build_draw(UiContext *ui);

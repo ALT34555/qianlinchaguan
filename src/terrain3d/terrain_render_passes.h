@@ -5,6 +5,7 @@
 #include "terrain_visibility.h"
 #include "terrain_outline.h"
 
+GLuint qlcg_terrain_bind_settlement_program(TerrainRenderer *tr,const TerrainVisualFrame *frame,const float fog_color[3]);
 void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
                              const TerrainVisualFrame *frame, const TerrainFrustum *frustum,
                              const float relative_mvp[16], const float fog_color[3],

@@ -76,16 +76,26 @@ enum { FALL_RANGE=245, FALL_SLOT_SIDE=2*(FALL_RANGE/CHUNK_SIZE+2)+1 };
 typedef struct { int slot,count; float distance; } VisibleFall;
 
 static int river_openings(const TerrainChunkGPU *gpu,const RegionData *c,GLuint program,float ox,float oz) {
-    GLint path=qlcg_gl_uniform(program,"uOpeningPath[0]"),span=qlcg_gl_uniform(program,"uOpeningSpan[0]");
+    GLfloat paths[QLCG_CAVE_CHUNK_MAX][4],spans[QLCG_CAVE_CHUNK_MAX][4];
     int count=0;
     for(int i=0;i<c->caves->count && i<QLCG_CAVE_CHUNK_MAX;i++){
         const QlcgCave *v=c->caves->caves+i;
         if(v->kind!=CAVE_KIND_CURTAIN || gpu->falls.widths[i]<=0)continue;
         float x=v->segs[0].bx,z=v->segs[0].bz,dx=v->portal_x[0]-x,dz=v->portal_z[0]-z;
         float len=fmaxf(.01f,hypotf(dx,dz));
-        glUniform4f(path+count,x+ox,z+oz,dx/len,dz/len);
-        glUniform4f(span+count,gpu->falls.widths[i],len,v->water_level,v->lip_level);
+        paths[count][0]=x+ox;
+        paths[count][1]=z+oz;
+        paths[count][2]=dx/len;
+        paths[count][3]=dz/len;
+        spans[count][0]=gpu->falls.widths[i];
+        spans[count][1]=len;
+        spans[count][2]=v->water_level;
+        spans[count][3]=v->lip_level;
         count++;
+    }
+    if(count){
+        glUniform4fv(qlcg_gl_uniform(program,"uOpeningPath[0]"),count,paths[0]);
+        glUniform4fv(qlcg_gl_uniform(program,"uOpeningSpan[0]"),count,spans[0]);
     }
     return count;
 }
@@ -226,9 +236,7 @@ void qlcg_terrain_draw_water(TerrainRenderer *tr, const RegionData *reg, const T
         RegionData *c = st->slots[slot].data;
         TerrainChunkGPU *gpu=tr->chunks+slot;
         uint32_t revision=qlcg_cave_water_chunk_revision(c);
-        if(c->river_stations && gpu->river_revision!=revision){
-            qlcg_water_mesh_refresh_ice(gpu,c);gpu->river_revision=revision;
-        }
+        if(c->river_stations && gpu->river_revision!=revision)qlcg_water_mesh_refresh_ice(gpu,c);
         bool cave=gpu->cave_visible && c->caves && c->water_world && c->water_world->opt.cave_generation>=QLCG_CAVES_WATER;
         if(gpu->water_idx_count<=0 && !cave && !c->has_source_drop)continue;
         if(!qlcg_frustum_bounds(frustum,&tr->chunks[slot].bounds))continue;

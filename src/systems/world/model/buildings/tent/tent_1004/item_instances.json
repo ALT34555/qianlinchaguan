@@ -1,0 +1,64 @@
+{
+  "tent_1004_room_1_antler": [
+    ["item_tent_tent_58",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_totem": [
+    ["item_tent_tent_59",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_fur": [
+    ["item_tent_tent_60",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_flags": [
+    ["item_tent_tent_61",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_herbs": [
+    ["item_tent_tent_62",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_bows": [
+    ["item_tent_tent_63",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_room_1_saddles": [
+    ["item_tent_tent_60",0,-0.03,-0.01766689,0,1,1.07920792,1]
+  ],
+  "tent_1004_room_1_kumis": [
+    ["item_tent_tent_64",0,-0.03,-0.01766689,0]
+  ],
+  "tent_1004_yard_1_campfire": [
+    ["item_fire_sources_campfire_6",0,-0.28000003,0.01630899,0]
+  ],
+  "tent_1004_yard_1_campfire_pot": [
+    ["item_fire_sources_campfire_7",0.00484173,-0.29605625,-0.06732803,0]
+  ],
+  "tent_1004_yard_1_workbench": [
+    ["item_workbenches_workbench_11",0,-0.29999998,0.02175001,0]
+  ],
+  "tent_1004_yard_1_livestock_pen": [
+    ["item_livestock_pen_6",0,-0.30000002,0.00525203,0]
+  ],
+  "tent_1004_room_2_khans": [
+    ["item_fire_sources_brazier_20",-3.01,-0.13231368,7.10909483,0],
+    ["item_fire_sources_brazier_20",3.01,-0.13231368,7.10909483,0],
+    ["item_tent_tent_65",0,-0.20461694,0.28104735,0]
+  ],
+  "tent_1004_room_2_warrior": [
+    ["item_fire_sources_brazier_20",-3.01,-0.13231368,7.21054674,0],
+    ["item_fire_sources_brazier_20",3.01,-0.13231368,7.21054674,0],
+    ["item_tent_tent_66",0,-0.20374615,0.28149998,0]
+  ],
+  "tent_1004_room_2_shaman": [
+    ["item_fire_sources_hearth_14",-3.53,-0.03334436,6.66,0],
+    ["item_tent_tent_67",0,-0.20353898,0.28029967,0]
+  ],
+  "tent_1004_door_1_felt": [
+    ["item_doors_door_146",0,-2e-8,0.02,0]
+  ],
+  "tent_1004_door_1_wood": [
+    ["item_doors_double_door_1",0,-2e-8,0.02855951,0]
+  ],
+  "tent_1004_door_2_royal": [
+    ["item_doors_door_147",0,5e-8,0.02855951,0]
+  ],
+  "tent_1004_door_2_leather": [
+    ["item_doors_door_148",0,-2e-8,0.02855951,0]
+  ]
+}

@@ -1,7 +1,7 @@
 #include "doll_caravan.h"
 #include "../world/world_claims.h"
 #include "../world/world_delta.h"
-#include "../world/model/editor_buildings.h"
+#include "../world/model/buildings/editor_buildings.h"
 #include "../world/surface_internal.h"
 #include <math.h>
 #include <stdlib.h>
@@ -86,6 +86,7 @@ static void add_node(RouteNode *nodes,int *count,const RouteNode *next) {
 }
 
 bool qlcg_caravan_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool detailed) {
+    if(qlcg_caravan_road_route(w,g,choose_site)) return true;
     RouteNode nodes[ROUTE_NODES]={{.x=g->cx,.z=g->cz,.parent=-1,
         .distance=distance(w,g->cx,g->cz,g->goal_x,g->goal_z),
         .estimate=route_estimate(w,g,g->cx,g->cz,choose_site)}};

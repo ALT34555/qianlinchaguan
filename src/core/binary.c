@@ -218,13 +218,15 @@ size_t qlcg_lz4_compress(const void *src, size_t src_size, void *dst, size_t dst
     if (!src || !dst || dst_cap<qlcg_lz4_bound(src_size)) return 0;
     const uint8_t *ip=(const uint8_t *)src, *iend=ip+src_size, *anchor=ip;
     uint8_t *op=(uint8_t *)dst, *oend=op+dst_cap;
-    uint32_t ht[4096]={0};
     if (src_size>=13) {
+        unsigned shift=src_size<512 ? 24 : src_size<2048 ? 22 : 20;
+        uint32_t ht[4096];
+        memset(ht,0,(size_t)(UINT32_C(1)<<(32-shift))*sizeof(*ht));
         const uint8_t *mflimit=iend-12;
         ip++;
         while (ip<=mflimit) {
             uint32_t seq; memcpy(&seq,ip,4);
-            uint32_t h=(seq*2654435761u)>>20;
+            uint32_t h=(seq*2654435761u)>>shift;
             uint32_t ref_pos=ht[h];
             ht[h]=(uint32_t)(ip-(const uint8_t *)src)+1u;
             const uint8_t *ref=ref_pos?((const uint8_t *)src+ref_pos-1u):NULL;

@@ -1,7 +1,7 @@
 /* 连续世界：圆形视距与区块生命周期 */
 #include "surface_stream.h"
 #include "cave_deposits.h"
-#include "model/rock_material.h"
+#include "model/rocks/rock_material.h"
 #include "surface_internal.h"
 #include "surface_foundation.h"
 #include "surface_worker.h"
@@ -386,7 +386,8 @@ void qlcg_region_stream_update(RegionData *reg, float lx, float lz,
         reg->water_form = here->water_form;
         reg->water_freeze = here->water_freeze;
         reg->site_cell = here->site_cell;
-        reg->site_chunk_type = here->site_chunk_type;
+        reg->site_artificial_chunk_type = here->site_artificial_chunk_type;
+        reg->has_farm_surface = here->has_farm_surface;
         reg->site_natural_chunk_type = here->site_natural_chunk_type;
         reg->site_height = here->site_height;
     }

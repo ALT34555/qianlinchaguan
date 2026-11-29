@@ -1,4 +1,5 @@
 #include "world_town.h"
+#include "world_water_claims.h"
 #include "world_claims.h"
 #include "world_infinite.h"
 #include "world_civ_economy.h"
@@ -94,6 +95,7 @@ static void transfer(MacroWorld *w,int x,int z,int from,int to,const QlcgCivRegi
 }
 void qlcg_district_transfer(MacroWorld *w,int x,int z,int from,int to) {
     transfer(w,x,z,from,to,w->creator_regions);
+    if (from!=to) qlcg_water_shore_changed(w,x,z);
 }
 static void claim_change(MacroWorld *w,int x,int z,int id,int delta,const QlcgCivRegions *regions) {
     if (!w->districts) return;
@@ -102,9 +104,11 @@ static void claim_change(MacroWorld *w,int x,int z,int id,int delta,const QlcgCi
 }
 void qlcg_district_claim_change(MacroWorld *w,int x,int z,int id,int delta) {
     claim_change(w,x,z,id,delta,w->creator_regions);
+    qlcg_water_shore_changed(w,x,z);
 }
 bool qlcg_district_build(MacroWorld *w,const QlcgCivRegions *regions) {
     qlcg_district_free(w);
+    qlcg_water_district_changed(w);
     if (w->opt.initial_civ_limit!=QLCG_CIV_CONTINUOUS || !w->jurisdiction || !w->faction_count) return true;
     struct QlcgDistricts *d=calloc(1,sizeof(*d));
     if (!d) return false;

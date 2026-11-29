@@ -335,7 +335,8 @@ static float cloud_mask(const PrecipField *f, double unix_ms, float lon, float l
     const MacroWorld *w = f->world;
     float circ = w && w->circumference > 1.0f ? w->circumference : 1.0f;
     float wx = lon / (2.0f * PRECIP_PI) * circ;
-    float wz = -lat / PRECIP_PI * circ;
+    bool flat = w && qlcg_world_flat(w);
+    float wz = -lat / PRECIP_PI * (flat ? circ : circ * 0.5f);
     float days = (float)(unix_ms / 86400000.0);
     float scale = fmaxf(1.0f, roundf((float)f->columns * 3.0f / 128.0f)) * 128.0f / circ;
     float u = wx * scale - days * 1.7f;
@@ -345,7 +346,7 @@ static float cloud_mask(const PrecipField *f, double unix_ms, float lon, float l
     float broad = cloud_at(f, u + dx, v + dz);
     float fine = cloud_at(f, wx * scale * 2.0f + dx + days * 0.8f + 37.0f,
                           wz * scale * 2.0f + dz - days * 0.7f + 71.0f);
-    float pole = w && qlcg_world_flat(w) ? 1.0f : clampf(cosf(wz / circ * (2.0f * PRECIP_PI)) * 4.0f, 0.0f, 1.0f);
+    float pole = flat ? 1.0f : clampf(cosf(lat) * 4.0f, 0.0f, 1.0f);
     return smooth01(0.40f, 0.65f, 0.5f + ((broad * 0.75f + fine * 0.25f) - 0.5f) * pole);
 }
 

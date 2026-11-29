@@ -2,6 +2,7 @@
 #include "world_prop_edit.h"
 #include "planet_macro.h"
 #include "surface_internal.h"
+#include "surface_detail.h"
 #include "local_terrain_edits.h"
 #include "world_claims.h"
 #include "world_town.h"
@@ -446,6 +447,7 @@ bool qlcg_chd_lot_apply(MacroWorld *w,const RegionData *chunk,const ChdLotBrush 
     bool changed=false;
     for(int iz=0;iz<SIDE;iz++) for(int ix=0;ix<SIDE;ix++) {
         float x=ix*2.f-16,z=iz*2.f-16;
+        if(brush->clipped && (x<brush->west || x>=brush->east || z<brush->north || z>=brush->south)) continue;
         float dx=fabsf(x-brush->x),dz=fabsf(z-brush->z);
         float weight=fmaxf(0,1-(brush->square?fmaxf(dx,dz):hypotf(dx,dz))/brush->radius);
         if(brush->tool==LOT_RECT) weight=x>=fminf(brush->x,brush->end_x) && x<=fmaxf(brush->x,brush->end_x) &&
@@ -712,6 +714,7 @@ void qlcg_chd_visit_workbenches(const MacroWorld *w,int cx,int cz,ChdPropVisit v
 }
 static bool dirty_prop(MacroWorld *w,float x,float z) {
     uint32_t prior=w->surface_revision++;
+    qlcg_terrain_detail_keep_after_prop_edit(w,prior);
     qlcg_world_surface_dirty(w,w->delta_version,prior,x-2,z-2,x+2,z+2,!qlcg_world_flat(w));
     return true;
 }

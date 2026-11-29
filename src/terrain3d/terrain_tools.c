@@ -382,6 +382,7 @@ const char *qlcg_terrain_tool_use(TerrainRenderer *tr, RegionData *reg, MacroWor
                 uint32_t roll=qlcg_hash_u32(hit.doll.id^(uint32_t)(uint64_t)(tr->tool_swing_ms[off_hand]*1000));
                 int damage=qlcg_doll_strike_item(w,hit.doll,hit.doll_part,item,power,roll,tr->weather_unix_ms);
                 if (damage) {
+                    qlcg_doll_record_contact(w,hit.doll,tr->weather_unix_ms,DOLL_CONTACT_COMBAT);
                     if (!inventory_scope_applies(w->inventory_rules.no_wear,true,false))
                         inventory_wear_equipped(&w->inventory,slot,INV_WEAR_POINT);
                     qlcg_terrain_doll_impact(tr,reg,w,hit.doll,damage,settings->damage_numbers);

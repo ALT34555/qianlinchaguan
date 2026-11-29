@@ -1,4 +1,5 @@
 #include "cave_sites_internal.h"
+#include "cave_works_internal.h"
 #include "cave_ore.h"
 #include "cave_water_internal.h"
 #include "world_caves_internal.h"
@@ -377,6 +378,14 @@ int qlcg_cave_tunnel_shortcuts(const MacroWorld *w,int cx,int cz,QlcgTunnelShort
 }
 bool qlcg_cave_tunnel_path(const MacroWorld *w,int cx,int cz,const QlcgTunnelShortcut *edge,QlcgCaveVisit *path) {
     if(!w || !edge || !path)return false;
+    if(edge->road) {
+        unsigned id=edge->id^0x80000000u;
+        if(edge->kind!=CAVE_KIND_CIV_TUNNEL || edge->portal>1 || id>=qlcg_cave_route_count(w)) return false;
+        const CaveRoute *r=w->cave_works->routes+id;
+        *path=(QlcgCaveVisit){.id=edge->id,.kind=edge->kind};
+        for(int i=0;i<r->count;i++) if(!append(path,r->points[edge->portal?r->count-1-i:i])) return false;
+        return refine_route(w,path);
+    }
     QlcgTunnelShortcut matched;
     Tunnels s={.w=w,.cx=cx,.cz=cz,.cap=1,.out=&matched,.wanted=edge};
     near_tunnels(&s);

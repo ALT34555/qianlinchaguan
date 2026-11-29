@@ -120,6 +120,8 @@ static void draw_world_creator(UiContext *ui) {
     bool need_regen=false;
     QlLocalTime now={0};
     qlcg_platform_local_time(&now);
+    if (now.year<1 || now.month<1 || now.month>12 || now.day<1 || now.day>31)
+        now=(QlLocalTime){.year=1979,.month=3,.day=6};
     int modern_year=qlcg_clampi(now.year,1900,2498);
     const uint32_t projection_select = 0x435213u;
     const uint32_t calendar_select = 0x435212u;
@@ -331,7 +333,7 @@ static void draw_world_creator(UiContext *ui) {
         if (ui_checkbox(ui, L.x + L.indent, L.cursor, tr("creator.civ.link"), &opt->calendar_linked) && opt->calendar_linked)
             set_creator_progress(opt, qlcg_civ_from_year(opt->calendar_mode, opt->start_year, modern_year, opt->civ_degree));
         L.cursor += ui_checkbox_height(ui) + L.row_gap;
-        if (opt->calendar_linked) creator_date_inputs(&L, opt, modern_year);
+        creator_date_inputs(&L, opt, modern_year);
         if (ui_layout_fold(&L,0x435227u,tr("creator.civ.calendar"),&g_app.fold_creator_date)) {
             const char *cals[4];
             int current = 0;
@@ -499,7 +501,7 @@ static void draw_world_creator(UiContext *ui) {
             bool checked[QLCG_MAX_LOCALES];
             for (int i = 0; i < count; ++i) {
                 if (i == QLCG_BUILTIN_LOCALES) ui_layout_note(&L, tr("creator.culture.mods"), true);
-                const QlLocaleMeta *meta = qlcg_i18n_culture_meta(i);
+                const QlLocaleMeta *meta = qlcg_i18n_culture_meta(qlcg_i18n_display_index(i));
                 const char *label = meta->label;
                 char culture_key[48];
                 if (!meta->is_mod) {
@@ -516,7 +518,7 @@ static void draw_world_creator(UiContext *ui) {
                 for (int i = 0; i < count; ++i) {
                     if (checked[i]) {
                         snprintf(opt->culture_choices[next], sizeof(opt->culture_choices[next]),
-                                 "%s", qlcg_i18n_culture_meta(i)->code);
+                                 "%s", qlcg_i18n_culture_meta(qlcg_i18n_display_index(i))->code);
                         ++next;
                     }
                 }
@@ -590,9 +592,10 @@ static void draw_world_creator(UiContext *ui) {
         }
 
         const ChunkInspectInfo *ci = &g_app.atlas.hover_info;
-        if (ci->type_def) {
+        const ChunkTypeDef *display=qlcg_inspect_display_type(ci);
+        if (display) {
             snprintf(buf, sizeof(buf), "(%d, %d) %s %s · %.0fm · %.1f℃",
-                     ci->cx, ci->cz, ci->type_def->code, qlcg_chunk_type_name(ci->type_def), ci->elevation, ci->temperature);
+                     ci->cx, ci->cz, display->code, qlcg_inspect_display_name(g_app.world,ci), ci->elevation, ci->temperature);
         } else {
             snprintf(buf, sizeof(buf), "%s", tr("atlas.viewportTipShort"));
         }

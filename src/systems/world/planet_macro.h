@@ -182,6 +182,7 @@ typedef struct {
     int32_t town_cx,town_cz;
     uint8_t additional_residents;
     QlcgTownResident residents[QLCG_TOWN_RESIDENTS-QLCG_CORE_RESIDENTS];
+    uint8_t policies_declared, policies_enabled;
 } TerritoryFaction;
 
 /* 活跃自然灾害事件实体 */
@@ -292,6 +293,10 @@ typedef struct MacroWorld {
     InventoryRules      inventory_rules;
     QlcgDollRef saved_host;
     QlcgDollRef active_host;
+    uint64_t doll_contact_order,doll_importance_revision;
+    bool doll_tiered;
+    struct QlcgPolityTie *polity_ties;
+    size_t polity_tie_count;
     Inventory *active_host_inventory;
     struct QlcgDollLifeResident *independent;
     struct QlcgDollFamily *doll_family;
@@ -356,6 +361,7 @@ typedef struct MacroWorld {
     float              *river_level;
     struct RiverSurfaceCache *river_surface;
     struct RiverArchive *river_archive;
+    struct RoadNetwork *roads;
     bool river_archive_preloaded, legacy_mountains;
     struct SourceRiverCache *source_rivers;
     struct OxbowCatalog *oxbow_catalog;
@@ -379,7 +385,6 @@ typedef struct MacroWorld {
 
     uint8_t            *water;
     uint8_t            *saline;
-    uint8_t            *waterfall_flag;
     uint8_t            *wetland_flag;
     uint8_t            *landform;
     int16_t            *chunk_type;
@@ -400,12 +405,18 @@ typedef struct MacroWorld {
     int                 faction_count;
     int                 last_civ_day;
     bool                last_civ_enabled;
-    uint32_t            territory_revision,construction_revision,jurisdiction_revision;
+    uint32_t            territory_revision,construction_revision,jurisdiction_revision,claim_revision;
+    struct QlcgWaterClaims *water_claims;
+    uint32_t            water_claim_revision;
     struct CivGrowthCache *civ_growth;
     struct CivEconomy *civ_economy;
+    struct QlcgZone *zones;
+    int zone_count,zone_capacity;
     struct QlcgLotEntry *lots;
     struct QlcgLotEntry **lot_index;
     size_t lot_capacity,lot_count,spanning_lots;
+    struct QlcgSavedMaterial *saved_materials;
+    unsigned saved_material_count,saved_material_capacity;
     struct QlcgDollLife *doll_life;
     struct QlcgLotEntry *caravan_sites;
     uint32_t caravan_revision;
@@ -605,8 +616,9 @@ typedef struct RegionData {
     int             center_cx, center_cz;
     int             site_cell;
     int             climate_season;   /* 采样时的本地气候季 */
-    int             site_chunk_type;
     int             site_natural_chunk_type;
+    int             site_artificial_chunk_type;
+    bool            has_farm_surface;
     float           site_height;
 
     float          *heights;
@@ -664,9 +676,9 @@ typedef struct {
     int                     cx, cz;
     int                     macro_col, macro_row;
     int                     cell_id;
-    int                     type_id;
     int                     natural_type_id;
-    const ChunkTypeDef     *type_def;
+    int                     artificial_type_id;
+    const ChunkTypeDef     *natural_type_def;
     float                   elevation;
     float                   water_level;
     float                   temperature;
@@ -680,6 +692,10 @@ typedef struct {
     const TerritoryFaction *territory;
     SpecialLandform         landform;
 } ChunkInspectInfo;
+
+static inline const ChunkTypeDef *qlcg_inspect_display_type(const ChunkInspectInfo *info) {
+    return info->artificial_type_id?qlcg_get_chunk_type(info->artificial_type_id):info->natural_type_def;
+}
 
 /* 本地存档元数据（对齐 LocalSave */
 enum { QLCG_LEGACY_INLINE_DELTAS = 64 };
@@ -779,7 +795,7 @@ typedef struct {
     SaveSlotMeta slots[QLCG_SAVE_SLOT_COUNT];
 } SaveFileInfo;
 
-#define QLCG_SAVE_VERSION 38u
+#define QLCG_SAVE_VERSION 40u
 static inline bool qlcg_save_version_supported(uint32_t v) { return v>=24u && v<=QLCG_SAVE_VERSION; }
 
 bool qlcg_saves_migrate_file(const char *path);
@@ -823,6 +839,8 @@ void                qlcg_world_free(MacroWorld *w);
 int                 qlcg_world_cell_at_wxz(const MacroWorld *w, float wx, float wz);
 void                qlcg_world_cell_center(const MacroWorld *w, int cell, float *wx, float *wz);
 void                qlcg_world_inspect_chunk(const MacroWorld *w, int cx, int cz, ChunkInspectInfo *out);
+void                qlcg_world_inspect_natural_chunk(const MacroWorld *w,int cx,int cz,ChunkInspectInfo *out);
+const char         *qlcg_inspect_display_name(const MacroWorld *w,const ChunkInspectInfo *info);
 int                 qlcg_world_natural_chunk_material(const MacroWorld *w, int cx, int cz);
 int                 qlcg_world_base_chunk_material(const MacroWorld *w, int cx, int cz);
 enum { QLCG_SPAWN_REVEAL_RADIUS = 4 };

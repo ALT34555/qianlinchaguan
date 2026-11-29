@@ -1,0 +1,2 @@
+{{"house_0007_room_1_const","树皮棚工地",&site_meshes[10],{8,0,8},{-3.94,0,-3.94},{3.94,3.37592,3.94},site_extension_10_s,2,site_extension_10_d,1,"house_0007","house_0007_room_1_const",QLCG_BUILDING_ROOM,&house_0007_construction_collision,77,0,qlcg_building_material_pool+246450,25,1},281044,900,2010},
+{{"house_0007_yard_1_const","枝棚定桩工地",&site_meshes[11],{8,0,8},{-3.94,0,-3.94},{3.94,0.5,3.94},NULL,0,site_extension_11_d,1,"house_0007","house_0007_yard_1_const",QLCG_BUILDING_YARD,&house_0007_construction_collision,27,0,qlcg_building_material_pool+252827,6,78},295864,472,1074},

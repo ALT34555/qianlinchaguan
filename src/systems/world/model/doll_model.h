@@ -65,6 +65,8 @@ const QlcgDollModel *qlcg_doll_model(void);
 float qlcg_doll_body_height(QlcgDollBody body);
 void qlcg_doll_pose(QlcgDollAction action, float phase, float out[QLCG_DOLL_BONE_COUNT * 16]);
 void qlcg_doll_shaped_pose(QlcgDollAction action,float phase,QlcgDollBody body,float out[QLCG_DOLL_BONE_COUNT * 16]);
+void qlcg_doll_work_pose(QlcgDollAction action,float phase,QlcgDollBody body,
+                         const float target[3],float blend,float out[QLCG_DOLL_BONE_COUNT * 16]);
 void qlcg_doll_chair_pose(float phase,float seat_height,QlcgDollBody body,float out[QLCG_DOLL_BONE_COUNT * 16]);
 const float (*qlcg_doll_chair_bounds(void))[3];
 const QlcgDollSeatInfo *qlcg_doll_seat_info(QlcgDollSeat seat);

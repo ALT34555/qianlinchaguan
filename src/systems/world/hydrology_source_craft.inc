@@ -241,6 +241,7 @@ int qlcg_river_craft_source(MacroWorld *w,const RiverEdit *edit,int remove) {
         if(!network_record(stages[k].network,&updates[k].buffer)) status=RIVER_EDIT_MEMORY;
     }
     if(!status&&stage_count&&!qlcg_river_archive_commit(w,updates,stage_count)) status=RIVER_EDIT_MEMORY;
+    if (!status) for (int k=0;k<stage_count;k++) qlcg_water_river_changed(w,updates[k].cell);
     for(int k=0;k<stage_count;k++) { network_free(stages[k].network); qlcg_river_buffer_free(&updates[k].buffer); }
     for(int k=0;k<HYDROLOGY_PATH_POINTS*2;k++) free(pieces[k].points);
     free(stages); free(pieces); free(updates); if(!status) w->surface_revision++;

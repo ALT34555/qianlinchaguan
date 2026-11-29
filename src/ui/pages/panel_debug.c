@@ -2,6 +2,7 @@
 #include "app/app_state.h"
 #include "terrain3d/terrain_metrics.h"
 #include "systems/world/faction_naming.h"
+#include "systems/world/world_civ_economy.h"
 #include "systems/dolls/doll_life.h"
 #include "systems/world/climate_zone.h"
 #include <math.h>
@@ -14,7 +15,8 @@
 static struct {
     const MacroWorld *world;
     int cx,cz;
-    uint32_t delta,surface,territory;
+    uint32_t delta,surface,territory,farms;
+    bool artificial;
     ChunkInspectInfo chunks[DM_GRID*DM_GRID];
 } debug_cache;
 
@@ -22,15 +24,23 @@ void game_debug_cache_clear(void) { memset(&debug_cache,0,sizeof(debug_cache)); 
 
 static void debug_cache_update(void) {
     const MacroWorld *w=g_app.world;
-    if(debug_cache.world==w && debug_cache.cx==g_app.player_cx && debug_cache.cz==g_app.player_cz &&
-       debug_cache.delta==w->delta_version && debug_cache.surface==w->surface_revision &&
-       debug_cache.territory==w->territory_revision)return;
-    for(int z=0;z<DM_GRID;z++)for(int x=0;x<DM_GRID;x++)
-        qlcg_world_inspect_chunk(w,g_app.player_cx+x-DM_HALF,g_app.player_cz+z-DM_HALF,
-                                 &debug_cache.chunks[z*DM_GRID+x]);
+    uint32_t farms=qlcg_civ_farms_revision(w);
+    bool same_ground=debug_cache.world==w && debug_cache.cx==g_app.player_cx && debug_cache.cz==g_app.player_cz &&
+        debug_cache.delta==w->delta_version && debug_cache.surface==w->surface_revision;
+    if (same_ground && debug_cache.territory==w->territory_revision && debug_cache.farms==farms &&
+        debug_cache.artificial==w->opt.artificial_enabled) return;
+    if (!same_ground) {
+        for(int z=0;z<DM_GRID;z++) for(int x=0;x<DM_GRID;x++) {
+            if (z==DM_HALF && x==DM_HALF) continue;
+            qlcg_world_inspect_natural_chunk(w,g_app.player_cx+x-DM_HALF,g_app.player_cz+z-DM_HALF,
+                                             &debug_cache.chunks[z*DM_GRID+x]);
+        }
+    }
+    qlcg_world_inspect_chunk(w,g_app.player_cx,g_app.player_cz,&debug_cache.chunks[DM_HALF*DM_GRID+DM_HALF]);
     debug_cache.world=w;debug_cache.cx=g_app.player_cx;debug_cache.cz=g_app.player_cz;
     debug_cache.delta=w->delta_version;debug_cache.surface=w->surface_revision;
-    debug_cache.territory=w->territory_revision;
+    debug_cache.territory=w->territory_revision;debug_cache.farms=farms;
+    debug_cache.artificial=w->opt.artificial_enabled;
 }
 
 /* 八向箭头，索引同 FLOW_DIR_NAMES */
@@ -181,14 +191,15 @@ void render_debug_overlay_f12(UiContext *ui) {
                 ChunkInspectInfo ci=debug_cache.chunks[(dz+DM_HALF)*DM_GRID+dx+DM_HALF];
                 float qx = mx0 + (float)(dx + DM_HALF) * cell;
                 float qy = my0 + (float)(dz + DM_HALF) * cell;
-                uint32_t fill = qlcg_chunk_display_color(ci.type_def);
+                const ChunkTypeDef *terrain=ci.natural_type_def;
+                uint32_t fill = qlcg_chunk_display_color(terrain);
                 uint32_t ink = label_ink(fill);
                 ui_draw_rect(ui, qx, qy, cell - 1.0f * z, cell - 1.0f * z,
                              ui_rgba_hex(fill, 240));
-                if (ci.type_def->code && ci.type_def->code[0])
+                if (terrain->code && terrain->code[0])
                     ui_draw_text_px_center(ui, UI_FACE_MONO, cell * 0.30f, false,
                                            qx + cell * 0.5f, qy + 2.0f * z,
-                                           ci.type_def->code, ink);
+                                           terrain->code, ink);
                 if (ci.river_width > 0.0f) {
                     const char *arrow = flow_arrow_of(ci.flow_dir_name);
                     if (arrow)
@@ -199,8 +210,8 @@ void render_debug_overlay_f12(UiContext *ui) {
                 /* 收集图例，最多 8 种 */
                 bool dup = false;
                 for (int k = 0; k < nlegend; k++)
-                    if (legend[k] == ci.type_def) dup = true;
-                if (!dup && nlegend < 8) legend[nlegend++] = ci.type_def;
+                    if (legend[k] == terrain) dup = true;
+                if (!dup && nlegend < 8) legend[nlegend++] = terrain;
             }
         }
 
@@ -255,8 +266,9 @@ void render_debug_overlay_f12(UiContext *ui) {
         ui_draw_text(ui, FONT_SMALL, px + pad, y, buf, ui->pal.text_main);
         y += small_h;
 
+        const ChunkTypeDef *display=qlcg_inspect_display_type(&cur);
         snprintf(buf, sizeof(buf), "%s: %s %s", tr("debug.type"),
-                 cur.type_def->code ? cur.type_def->code : "-", qlcg_chunk_type_name(cur.type_def));
+                 display->code ? display->code : "-", qlcg_inspect_display_name(g_app.world,&cur));
         ui_draw_text(ui, FONT_SMALL, px + pad, y, buf, ui->pal.text_main);
         y += small_h;
 

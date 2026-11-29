@@ -1,6 +1,7 @@
 
 #include "systems/world/cave_water.h"
 #include "terrain_view.h"
+#include "systems/world/world_road.h"
 #include "../systems/dolls/doll_life.h"
 #include "../systems/world/world_settlement.h"
 #include "../systems/world/world_caves.h"
@@ -383,6 +384,8 @@ void qlcg_terrain_update_player(TerrainRenderer *tr, RegionData *reg, MacroWorld
     bool boosted=pants!=INV_SLOT_COUNT && !tr->flying && !tr->in_water;
     if (boosted) speed *= 1.6f;
     if (gliding) speed = fmaxf(speed, SPRINT_SPEED);
+    if(host && !tr->flying && !tr->in_water && tr->on_ground && !gliding)
+        speed*=qlcg_road_speed_at(w,reg->center_x+tr->x,reg->center_z+tr->z);
     speed *= speed_sc;
     if (host && !tr->flying) speed*=qlcg_doll_leg_speed(&host->combat);
     float brush = tr->flying ? 1.0f

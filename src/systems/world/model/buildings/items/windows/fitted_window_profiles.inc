@@ -1,0 +1,385 @@
+/* 保留源窗的净开口、饰边材质和可透视的窗棂轮廓。 */
+    {"diamond_window_1",{0,0.57f,0.413f,0.491f,true},0.48f,0.0f,1.14f,{QLCG_BMAT_BRASS,0xc7a262},{QLCG_BMAT_BRASS,0xc7a262},{QLCG_BMAT_BRASS,0xc7a262},{QLCG_BMAT_BRASS,0xc7a262},0},
+    {"lattice_window_1",{0,0.4525f,0.6f,0.3775f,false},0.685f,0.0f,0.905f,{QLCG_BMAT_WOOD,0x4d2d23},{QLCG_BMAT_WOOD,0x4d2d23},{QLCG_BMAT_WOOD,0x4d2d23},{QLCG_BMAT_WOOD,0x4d2d23},0, 4, {
+        {-0.339f,-0.301f,0.038f,0.867f,{QLCG_BMAT_WOOD,0x4d2d23}},
+        {-0.019f,0.019f,0.038f,0.867f,{QLCG_BMAT_WOOD,0x4d2d23}},
+        {0.301f,0.339f,0.038f,0.867f,{QLCG_BMAT_WOOD,0x4d2d23}},
+        {-0.64f,0.64f,0.425f,0.48f,{QLCG_BMAT_WOOD,0x4d2d23}}
+    }},
+    {"lattice_window_3",{0,0.33f,0.415f,0.25f,false},0.505f,0.0f,0.66f,{QLCG_BMAT_WOOD,0x432f24},{QLCG_BMAT_WOOD,0x432f24},{QLCG_BMAT_WOOD,0x432f24},{QLCG_BMAT_WOOD,0x432f24},0, 5, {
+        {-0.298f,-0.262f,0.07f,0.59f,{QLCG_BMAT_WOOD,0x432f24}},
+        {-0.108f,-0.072f,0.07f,0.59f,{QLCG_BMAT_WOOD,0x432f24}},
+        {0.072f,0.108f,0.07f,0.59f,{QLCG_BMAT_WOOD,0x432f24}},
+        {0.262f,0.298f,0.07f,0.59f,{QLCG_BMAT_WOOD,0x432f24}},
+        {-0.425f,0.425f,0.31f,0.35f,{QLCG_BMAT_WOOD,0x432f24}}
+    }},
+    {"mullion_window_1",{0,0.4f,0.72f,0.32f,false},0.8f,0.0f,0.8f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 4, {
+        {-0.72f,0.72f,0.38f,0.42f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.375f,-0.345f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {0.345f,0.375f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_2",{0,0.5f,0.67f,0.42f,false},0.75f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 4, {
+        {-0.67f,0.67f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.35f,-0.32f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {0.32f,0.35f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_3",{0,0.5f,0.47f,0.42f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 2, {
+        {-0.47f,0.47f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_4",{0,0.4f,0.72f,0.32f,false},0.8f,0.0f,0.8f,{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},0, 4, {
+        {-0.72f,0.72f,0.38f,0.42f,{QLCG_BMAT_WOOD,0x543328}},
+        {-0.02f,0.02f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x543328}},
+        {-0.375f,-0.345f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x543328}},
+        {0.345f,0.375f,0.08f,0.72f,{QLCG_BMAT_WOOD,0x543328}}
+    }},
+    {"mullion_window_5",{0,0.5f,0.67f,0.42f,false},0.75f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},0, 4, {
+        {-0.67f,0.67f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x543328}},
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x543328}},
+        {-0.35f,-0.32f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x543328}},
+        {0.32f,0.35f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x543328}}
+    }},
+    {"mullion_window_6",{0,0.5f,0.47f,0.42f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},{QLCG_BMAT_WOOD,0x543328},0, 2, {
+        {-0.47f,0.47f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x543328}},
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x543328}}
+    }},
+    {"mullion_window_7",{0,0.405f,0.59f,0.325f,false},0.67f,0.0f,0.81f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 2, {
+        {-0.59f,0.59f,0.385f,0.425f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.73f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_8",{0,0.37f,0.73f,0.29f,false},0.81f,0.0f,0.74f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 4, {
+        {-0.73f,0.73f,0.35f,0.39f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.38f,-0.35f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {0.35f,0.38f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_9",{0,0.475f,0.595f,0.395f,false},0.675f,0.0f,0.95f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 2, {
+        {-0.595f,0.595f,0.455f,0.495f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.87f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_13",{0,0.405f,0.59f,0.325f,false},0.67f,0.0f,0.81f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 2, {
+        {-0.59f,0.59f,0.385f,0.425f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.73f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_14",{0,0.37f,0.73f,0.29f,false},0.81f,0.0f,0.74f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 4, {
+        {-0.73f,0.73f,0.35f,0.39f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.38f,-0.35f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {0.35f,0.38f,0.08f,0.66f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_15",{0,0.475f,0.595f,0.395f,false},0.675f,0.0f,0.95f,{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},{QLCG_BMAT_WOOD,0x3d281a},0, 2, {
+        {-0.595f,0.595f,0.455f,0.495f,{QLCG_BMAT_WOOD,0x3d281a}},
+        {-0.02f,0.02f,0.08f,0.87f,{QLCG_BMAT_WOOD,0x3d281a}}
+    }},
+    {"mullion_window_10",{0,0.471f,0.45f,0.425f,false},0.56f,0.026f,0.983f,{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},0, 2, {
+        {-0.2f,-0.16f,0.046f,0.896f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.16f,0.2f,0.046f,0.896f,{QLCG_BMAT_BRASS,0xa57654}}
+    }},
+    {"mullion_window_12",{0,0.471f,0.345f,0.425f,false},0.455f,0.026f,0.982f,{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},0, 2, {
+        {-0.2f,-0.16f,0.046f,0.896f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.16f,0.2f,0.046f,0.896f,{QLCG_BMAT_BRASS,0xa57654}}
+    }},
+    {"shutter_2",{0,0.2485f,0.285f,0.1935f,false},0.415f,0.035f,0.516f,{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_STONE,0x66737a},0, 3, {
+        {-0.285f,0.285f,0.104f,0.147f,{QLCG_BMAT_WOOD,0x64493a}},
+        {-0.285f,0.285f,0.254f,0.297f,{QLCG_BMAT_WOOD,0x64493a}},
+        {-0.285f,0.285f,0.394f,0.437f,{QLCG_BMAT_WOOD,0x64493a}}
+    }},
+    {"sighting_window_1",{0,0.325f,0.195f,0.285f,false},0.235f,0.0f,0.65f,{QLCG_BMAT_WOOD,0x3d2d42},{QLCG_BMAT_WOOD,0x3d2d42},{QLCG_BMAT_WOOD,0x3d2d42},{QLCG_BMAT_WOOD,0x3d2d42},0},
+    {"window_2",{0,0.35f,0.83f,0.28f,false},0.9f,0.0f,0.7f,{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},0, 2, {
+        {-0.018f,0.018f,0.07f,0.63f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.83f,0.83f,0.333f,0.368f,{QLCG_BMAT_WOOD,0x3b2519}}
+    }},
+    {"window_3",{0,0.55f,0.73f,0.48f,false},0.8f,0.0f,1.1f,{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},0, 6, {
+        {-0.018f,0.018f,0.07f,1.03f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.73f,0.73f,0.533f,0.568f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.418f,-0.382f,0.07f,1.03f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {0.382f,0.418f,0.07f,1.03f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.73f,0.73f,0.258f,0.293f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.73f,0.73f,0.808f,0.843f,{QLCG_BMAT_WOOD,0x3b2519}}
+    }},
+    {"window_5",{0,0.5f,0.48f,0.43f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},WINDOW_CANOPY, 2, {
+        {-0.018f,0.018f,0.07f,0.93f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.48f,0.48f,0.483f,0.518f,{QLCG_BMAT_WOOD,0x3b2519}}
+    }},
+    {"window_9",{0,0.3f,0.82f,0.22f,false},0.9f,0.0f,0.6f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 2, {
+        {-0.02f,0.02f,0.08f,0.52f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.82f,0.82f,0.28f,0.32f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_10",{0,0.55f,0.72f,0.47f,false},0.8f,0.0f,1.1f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 4, {
+        {-0.02f,0.02f,0.08f,1.02f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.72f,0.72f,0.53f,0.57f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.42f,-0.38f,0.08f,1.02f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {0.38f,0.42f,0.08f,1.02f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_11",{0,0.5f,0.47f,0.42f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 2, {
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_12",{0,0.5f,0.47f,0.42f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},WINDOW_CANOPY, 2, {
+        {-0.02f,0.02f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.48f,0.52f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_92",{0,0.65f,1.13f,0.58f,false},1.2f,0.0f,1.3f,{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},{QLCG_BMAT_WOOD,0x3b2519},0, 6, {
+        {-0.018f,0.018f,0.07f,1.23f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-1.13f,1.13f,0.633f,0.668f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-0.618f,-0.582f,0.07f,1.23f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {0.582f,0.618f,0.07f,1.23f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-1.13f,1.13f,0.308f,0.343f,{QLCG_BMAT_WOOD,0x3b2519}},
+        {-1.13f,1.13f,0.958f,0.993f,{QLCG_BMAT_WOOD,0x3b2519}}
+    }},
+    {"window_14",{0,0.315f,0.37f,0.235f,false},0.51f,0.0f,0.65f,{QLCG_BMAT_WOOD,0x5c4028},{QLCG_BMAT_BRICK,0xa87d4e},{QLCG_BMAT_WOOD,0x5c4028},{QLCG_BMAT_WOOD,0x5c4028},0, 2, {
+        {-0.13f,-0.09f,0.09f,0.56f,{QLCG_BMAT_WOOD,0x7e6144}},
+        {0.09f,0.13f,0.09f,0.56f,{QLCG_BMAT_WOOD,0x7e6144}}
+    }},
+    {"window_15",{0,0.39f,0.47f,0.31f,false},0.61f,0.0f,0.8f,{QLCG_BMAT_WOOD,0x5c4028},{QLCG_BMAT_BRICK,0xa87d4e},{QLCG_BMAT_WOOD,0x5c4028},{QLCG_BMAT_WOOD,0x5c4028},0, 3, {
+        {-0.235f,-0.195f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x7e6144}},
+        {-0.02f,0.02f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x7e6144}},
+        {0.195f,0.235f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x7e6144}}
+    }},
+    {"window_25",{0,0.315f,0.37f,0.235f,false},0.51f,0.0f,0.65f,{QLCG_BMAT_WOOD,0x69472a},{QLCG_BMAT_BRICK,0xa87d4e},{QLCG_BMAT_WOOD,0x69472a},{QLCG_BMAT_WOOD,0x69472a},0, 2, {
+        {-0.13f,-0.09f,0.09f,0.56f,{QLCG_BMAT_WOOD,0x926746}},
+        {0.09f,0.13f,0.09f,0.56f,{QLCG_BMAT_WOOD,0x926746}}
+    }},
+    {"window_26",{0,0.39f,0.47f,0.31f,false},0.61f,0.0f,0.8f,{QLCG_BMAT_WOOD,0x69472a},{QLCG_BMAT_BRICK,0xa87d4e},{QLCG_BMAT_WOOD,0x69472a},{QLCG_BMAT_WOOD,0x69472a},0, 3, {
+        {-0.235f,-0.195f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x926746}},
+        {-0.02f,0.02f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x926746}},
+        {0.195f,0.235f,0.09f,0.71f,{QLCG_BMAT_WOOD,0x926746}}
+    }},
+    {"window_17",{0,0.375f,0.52f,0.295f,false},0.6f,0.0f,0.75f,{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},0, 2, {
+        {-0.193f,-0.153f,0.08f,0.67f,{QLCG_BMAT_BRONZE,0xa4793f}},
+        {0.153f,0.193f,0.08f,0.67f,{QLCG_BMAT_BRONZE,0xa4793f}}
+    }},
+    {"window_18",{0,0.425f,0.52f,0.345f,false},0.6f,0.0f,0.85f,{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},0, 3, {
+        {-0.28f,-0.24f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xa4793f}},
+        {-0.02f,0.02f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xa4793f}},
+        {0.24f,0.28f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xa4793f}}
+    }},
+    {"window_28",{0,0.375f,0.52f,0.295f,false},0.6f,0.0f,0.75f,{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},0, 2, {
+        {-0.193f,-0.153f,0.08f,0.67f,{QLCG_BMAT_BRONZE,0xad894e}},
+        {0.153f,0.193f,0.08f,0.67f,{QLCG_BMAT_BRONZE,0xad894e}}
+    }},
+    {"window_38",{0,0.425f,0.52f,0.345f,false},0.6f,0.0f,0.85f,{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},{QLCG_BMAT_WOOD,0x3d2e1e},0, 3, {
+        {-0.28f,-0.24f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xad894e}},
+        {-0.02f,0.02f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xad894e}},
+        {0.24f,0.28f,0.08f,0.77f,{QLCG_BMAT_BRONZE,0xad894e}}
+    }},
+    {"window_29",{0,0.35f,0.82f,0.27f,false},0.9f,0.0f,0.7f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 4, {
+        {-0.32f,-0.28f,0.08f,0.62f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.28f,0.32f,0.08f,0.62f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.82f,0.82f,0.213f,0.253f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.82f,0.82f,0.447f,0.487f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_30",{0,0.55f,0.72f,0.47f,false},0.8f,0.0f,1.1f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 4, {
+        {-0.287f,-0.247f,0.08f,1.02f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.247f,0.287f,0.08f,1.02f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.72f,0.72f,0.347f,0.387f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.72f,0.72f,0.713f,0.753f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_32",{0,0.5f,0.47f,0.42f,false},0.55f,0.0f,1.0f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 4, {
+        {-0.203f,-0.163f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.163f,0.203f,0.08f,0.92f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.47f,0.47f,0.313f,0.353f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.47f,0.47f,0.647f,0.687f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_33",{0,0.573f,0.47f,0.42f,false},0.55f,0.073f,1.073f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},WINDOW_CANOPY, 4, {
+        {-0.203f,-0.163f,0.153f,0.993f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.163f,0.203f,0.153f,0.993f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.47f,0.47f,0.386f,0.426f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.47f,0.47f,0.72f,0.76f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_34",{0,0.45f,0.72f,0.37f,false},0.8f,0.0f,0.9f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 4, {
+        {-0.287f,-0.247f,0.08f,0.82f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.247f,0.287f,0.08f,0.82f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.72f,0.72f,0.28f,0.32f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.72f,0.72f,0.58f,0.62f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_35",{0,0.45f,0.62f,0.37f,false},0.7f,0.0f,0.9f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 4, {
+        {-0.253f,-0.213f,0.08f,0.82f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.213f,0.253f,0.08f,0.82f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.62f,0.62f,0.28f,0.32f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.62f,0.62f,0.58f,0.62f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_37",{0,0.65f,1.12f,0.57f,false},1.2f,0.0f,1.3f,{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},{QLCG_BMAT_WOOD,0x442c19},0, 5, {
+        {-0.62f,-0.58f,0.08f,1.22f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-0.02f,0.02f,0.08f,1.22f,{QLCG_BMAT_WOOD,0x442c19}},
+        {0.58f,0.62f,0.08f,1.22f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-1.12f,1.12f,0.413f,0.453f,{QLCG_BMAT_WOOD,0x442c19}},
+        {-1.12f,1.12f,0.847f,0.887f,{QLCG_BMAT_WOOD,0x442c19}}
+    }},
+    {"window_47",{0,0.3725f,0.82f,0.2705f,false},0.9f,0.082f,0.723f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 4, {
+        {-0.32f,-0.28f,0.102f,0.643f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {0.28f,0.32f,0.102f,0.643f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.82f,0.82f,0.236f,0.276f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.82f,0.82f,0.469f,0.509f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_48",{0,0.572f,0.72f,0.47f,false},0.8f,0.082f,1.122f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 4, {
+        {-0.287f,-0.247f,0.102f,1.042f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {0.247f,0.287f,0.102f,1.042f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.72f,0.72f,0.369f,0.409f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.72f,0.72f,0.736f,0.776f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_50",{0,0.522f,0.47f,0.42f,false},0.55f,0.022f,1.022f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},0, 4, {
+        {-0.203f,-0.163f,0.102f,0.942f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {0.163f,0.203f,0.102f,0.942f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.336f,0.376f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.669f,0.709f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_51",{0,0.573f,0.47f,0.42f,false},0.55f,0.073f,1.073f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},WINDOW_CANOPY, 4, {
+        {-0.203f,-0.163f,0.153f,0.993f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {0.163f,0.203f,0.153f,0.993f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.386f,0.426f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.47f,0.47f,0.72f,0.76f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"window_46",{0,0.5165f,0.345f,0.4355f,false},0.475f,0.0f,0.972f,{QLCG_BMAT_STONE,0xcbb897},{QLCG_BMAT_STONE,0xcbb897},{QLCG_BMAT_STONE,0xfcf3df},{QLCG_BMAT_STONE,0xcbb897},0, 13, {
+        {-0.013f,0.013f,0.081f,0.952f,{QLCG_BMAT_WOOD,0x6b4733}},
+        {-0.745f,-0.365f,0.081f,0.952f,{QLCG_BMAT_WOOD,0x235788}},
+        {-0.71f,-0.4f,0.151f,0.186f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {-0.71f,-0.4f,0.325f,0.36f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {-0.71f,-0.4f,0.499f,0.534f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {-0.71f,-0.4f,0.673f,0.708f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {-0.71f,-0.4f,0.847f,0.882f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {0.365f,0.745f,0.081f,0.952f,{QLCG_BMAT_WOOD,0x235788}},
+        {0.4f,0.71f,0.151f,0.186f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {0.4f,0.71f,0.325f,0.36f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {0.4f,0.71f,0.499f,0.534f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {0.4f,0.71f,0.673f,0.708f,{QLCG_BMAT_WOOD,0x2c7698}},
+        {0.4f,0.71f,0.847f,0.882f,{QLCG_BMAT_WOOD,0x2c7698}}
+    }},
+    {"window_52",{0,0.363f,0.356f,0.295f,false},0.465f,0.0f,0.678f,{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},WINDOW_OPEN_SHUTTERS, 2, {
+        {-0.281f,-0.059f,0.068f,0.658f,{QLCG_BMAT_WOOD,0x28688f}},
+        {0.059f,0.281f,0.068f,0.658f,{QLCG_BMAT_WOOD,0x28688f}}
+    }},
+    {"window_53",{0,0.333f,0.256f,0.265f,false},0.365f,0.0f,0.618f,{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},{QLCG_BMAT_PLASTER,0xf9efe0},WINDOW_OPEN_SHUTTERS, 2, {
+        {-0.205f,-0.043f,0.068f,0.598f,{QLCG_BMAT_WOOD,0x28688f}},
+        {0.043f,0.205f,0.068f,0.598f,{QLCG_BMAT_WOOD,0x28688f}}
+    }},
+    {"window_83",{0,0.38f,0.329f,0.315f,false},0.39f,0.0f,0.76f,{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},0, 6, {
+        {-0.32f,-0.26f,0.035f,0.725f,{QLCG_BMAT_WOOD,0x634129}},
+        {-0.03f,0.03f,0.035f,0.725f,{QLCG_BMAT_WOOD,0x634129}},
+        {0.26f,0.32f,0.035f,0.725f,{QLCG_BMAT_WOOD,0x634129}},
+        {-0.332f,0.332f,0.042f,0.097f,{QLCG_BMAT_WOOD,0x634129}},
+        {-0.332f,0.332f,0.352f,0.407f,{QLCG_BMAT_WOOD,0x634129}},
+        {-0.332f,0.332f,0.662f,0.717f,{QLCG_BMAT_WOOD,0x634129}}
+    }},
+    {"window_84",{0,0.33f,0.38f,0.275f,false},0.44f,0.0f,0.66f,{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},{QLCG_BMAT_WOOD,0x6a4a2b},0, 4, {
+        {-0.33f,-0.27f,0.05f,0.61f,{QLCG_BMAT_WOOD,0x815333}},
+        {-0.03f,0.03f,0.05f,0.61f,{QLCG_BMAT_WOOD,0x815333}},
+        {0.27f,0.33f,0.05f,0.61f,{QLCG_BMAT_WOOD,0x815333}},
+        {-0.366f,0.366f,0.3f,0.36f,{QLCG_BMAT_WOOD,0x634129}}
+    }},
+    {"window_86",{0,0.265f,0.215f,0.19f,false},0.35f,0.055f,0.547f,{QLCG_BMAT_WOOD,0x8e392b},{QLCG_BMAT_WOOD,0x8e392b},{QLCG_BMAT_WOOD,0x352d29},{QLCG_BMAT_WOOD,0x352d29},0},
+    {"screen_window_1",{0,0.55f,0.42f,0.46f,false},0.495f,0.0f,1.1f,{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},0, 4, {
+        {-0.452f,-0.388f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.172f,-0.108f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.108f,0.172f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.388f,0.452f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}}
+    }},
+    {"folding_bamboo_window_1",{0,0.55f,0.42f,0.46f,false},0.495f,0.0f,1.1f,{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},WINDOW_SHELF, 15, {
+        {-0.452f,-0.388f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.172f,-0.108f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.108f,0.172f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.388f,0.452f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.863f,-0.467f,-0.01f,1.05f,{QLCG_BMAT_BAMBOO,0x4f8478}},
+        {-0.885f,-0.445f,-0.017f,0.078f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {-0.885f,-0.445f,0.873f,0.968f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {-0.807f,-0.764f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {-0.566f,-0.523f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {0.467f,0.863f,-0.01f,1.05f,{QLCG_BMAT_BAMBOO,0x4f8478}},
+        {0.445f,0.885f,-0.017f,0.078f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {0.445f,0.885f,0.873f,0.968f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {0.523f,0.566f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {0.764f,0.807f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc2a16b}},
+        {-0.935f,0.935f,-0.11f,-0.01f,{QLCG_BMAT_WOOD,0x6e4b36}}
+    }},
+    {"folding_bamboo_window_2",{0,0.55f,0.42f,0.46f,false},0.495f,0.0f,1.1f,{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},WINDOW_SHELF, 17, {
+        {-0.452f,-0.388f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.172f,-0.108f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.108f,0.172f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.388f,0.452f,0.045f,1.055f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.942f,-0.468f,-0.01f,1.05f,{QLCG_BMAT_BAMBOO,0x39786e}},
+        {-0.965f,-0.445f,-0.017f,0.078f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.965f,-0.445f,0.873f,0.968f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.872f,-0.829f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.581f,-0.538f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.896f,-0.514f,0.023f,0.991f,{QLCG_BMAT_WOOD,0x624035}},
+        {0.468f,0.942f,-0.01f,1.05f,{QLCG_BMAT_BAMBOO,0x39786e}},
+        {0.445f,0.965f,-0.017f,0.078f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.445f,0.965f,0.873f,0.968f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.538f,0.581f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.829f,0.872f,0.05f,0.96f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.514f,0.896f,0.023f,0.991f,{QLCG_BMAT_WOOD,0x624035}},
+        {-0.935f,0.935f,-0.11f,-0.01f,{QLCG_BMAT_WOOD,0x624035}}
+    }},
+    {"folding_bamboo_window_3",{0,0.57f,0.47f,0.48f,false},0.545f,0.0f,1.14f,{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},WINDOW_SHELF, 17, {
+        {-0.502f,-0.438f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.189f,-0.125f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.125f,0.189f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.438f,0.502f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.942f,-0.468f,0.03f,1.09f,{QLCG_BMAT_BAMBOO,0x39786e}},
+        {-0.965f,-0.445f,0.023f,0.118f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.965f,-0.445f,0.913f,1.008f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.872f,-0.829f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.581f,-0.538f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {-0.896f,-0.514f,0.063f,1.031f,{QLCG_BMAT_WOOD,0x624035}},
+        {0.468f,0.942f,0.03f,1.09f,{QLCG_BMAT_BAMBOO,0x39786e}},
+        {0.445f,0.965f,0.023f,0.118f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.445f,0.965f,0.913f,1.008f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.538f,0.581f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.829f,0.872f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xc4a475}},
+        {0.514f,0.896f,0.063f,1.031f,{QLCG_BMAT_WOOD,0x624035}},
+        {-0.935f,0.935f,-0.07f,0.03f,{QLCG_BMAT_WOOD,0x624035}}
+    }},
+    {"folding_bamboo_window_4",{0,0.57f,0.47f,0.48f,false},0.545f,0.0f,1.14f,{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},{QLCG_BMAT_BAMBOO,0x568c7b},WINDOW_SHELF, 17, {
+        {-0.502f,-0.438f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.189f,-0.125f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.125f,0.189f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {0.438f,0.502f,0.045f,1.095f,{QLCG_BMAT_BAMBOO,0x9d7946}},
+        {-0.942f,-0.468f,0.03f,1.09f,{QLCG_BMAT_BAMBOO,0x337468}},
+        {-0.965f,-0.445f,0.022f,0.117f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {-0.965f,-0.445f,0.912f,1.007f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {-0.872f,-0.829f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {-0.581f,-0.538f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {-0.896f,-0.514f,0.063f,1.031f,{QLCG_BMAT_WOOD,0x543832}},
+        {0.468f,0.942f,0.03f,1.09f,{QLCG_BMAT_BAMBOO,0x337468}},
+        {0.445f,0.965f,0.022f,0.117f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {0.445f,0.965f,0.912f,1.007f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {0.538f,0.581f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {0.829f,0.872f,0.09f,1.0f,{QLCG_BMAT_BAMBOO,0xdfb978}},
+        {0.514f,0.896f,0.063f,1.031f,{QLCG_BMAT_WOOD,0x543832}},
+        {-0.935f,0.935f,-0.07f,0.03f,{QLCG_BMAT_WOOD,0x543832}}
+    }},
+    {"tray_shutter_window_1",{0,0.55f,0.42f,0.46f,false},0.495f,0.0f,1.1f,{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},WINDOW_SHELF|WINDOW_OPEN_SHUTTERS, 7, {
+        {-0.452f,-0.388f,0.045f,1.055f,{QLCG_BMAT_BRASS,0xa57654}},
+        {-0.172f,-0.108f,0.045f,1.055f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.108f,0.172f,0.045f,1.055f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.388f,0.452f,0.045f,1.055f,{QLCG_BMAT_BRASS,0xa57654}},
+        {-0.655f,0.655f,-0.04f,0.07f,{QLCG_BMAT_WOOD,0x3d2d42}},
+        {-0.742f,-0.238f,0.085f,1.045f,{QLCG_BMAT_WOOD,0x843d63}},
+        {0.238f,0.742f,0.085f,1.045f,{QLCG_BMAT_WOOD,0x843d63}}
+    }},
+    {"clad_sill_window_1",{0,0.57f,0.47f,0.48f,false},0.545f,0.0f,1.14f,{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},{QLCG_BMAT_BRASS,0xc39155},WINDOW_SHELF, 7, {
+        {-0.502f,-0.438f,0.045f,1.095f,{QLCG_BMAT_BRASS,0xa57654}},
+        {-0.189f,-0.125f,0.045f,1.095f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.125f,0.189f,0.045f,1.095f,{QLCG_BMAT_BRASS,0xa57654}},
+        {0.438f,0.502f,0.045f,1.095f,{QLCG_BMAT_BRASS,0xa57654}},
+        {-0.785f,0.785f,-0.085f,0.055f,{QLCG_BMAT_WOOD,0x3d2d42}},
+        {-0.82f,0.82f,0.028f,0.082f,{QLCG_BMAT_BRASS,0xb39161}},
+        {-0.62f,0.62f,-0.455f,-0.115f,{QLCG_BMAT_CLOTH,0x843d63}}
+    }},
+    {"paper_lattice_window_1",{0,0.6675f,0.853f,0.5755f,false},0.97f,0.0f,1.263f,{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x4e3520},{QLCG_BMAT_WOOD,0x8d6846},{QLCG_BMAT_WOOD,0x4e3520},0, 4, {
+        {-0.027f,0.027f,0.046f,1.266f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.915f,0.915f,0.163f,0.209f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.915f,0.915f,0.603f,0.649f,{QLCG_BMAT_WOOD,0x4e3520}},
+        {-0.915f,0.915f,1.083f,1.129f,{QLCG_BMAT_WOOD,0x4e3520}}
+    }},
+    {"paper_lattice_window_2",{0,0.43f,0.68f,0.35f,false},0.77f,0.0f,0.86f,{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},0, 3, {
+        {-0.467f,-0.413f,0.065f,0.795f,{QLCG_BMAT_WOOD,0x40322c}},
+        {-0.027f,0.027f,0.065f,0.795f,{QLCG_BMAT_WOOD,0x40322c}},
+        {0.413f,0.467f,0.065f,0.795f,{QLCG_BMAT_WOOD,0x40322c}}
+    }},
+    {"paper_lattice_window_3",{0,0.445f,0.887f,0.41f,false},0.945f,0.015f,0.875f,{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},{QLCG_BMAT_WOOD,0x40322c},0, 2, {
+        {-0.023f,0.023f,0.0f,0.89f,{QLCG_BMAT_WOOD,0x40322c}},
+        {-0.945f,0.945f,0.42f,0.47f,{QLCG_BMAT_WOOD,0x40322c}}
+    }},

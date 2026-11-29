@@ -7,6 +7,8 @@ typedef struct {
     const MacroWorld *world;
     const QlcgDollViewScope *scope;
     float x,z,view_sq,standby_sq,mid_sq;
+    double seconds,deadline;
+    QlcgDollLifeStats *stats;
 } QlcgWildView;
 
 typedef struct {

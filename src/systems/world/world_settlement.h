@@ -2,7 +2,7 @@
 #define QLCG_WORLD_SETTLEMENT_H
 #include "planet_macro.h"
 
-#include "model/camp_layout.h"
+#include "model/buildings/camp_layout.h"
 #include "model/doll_model.h"
 
 #define QLCG_FLAG_INTERACT_REACH 6.0f

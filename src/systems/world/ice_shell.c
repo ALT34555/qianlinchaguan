@@ -219,9 +219,29 @@ static IceQuery query(const RegionData *reg, float x, float z, float half, float
     for (int dz=cz0;dz<=cz1;dz++) for (int dx=cx0;dx<=cx1;dx++) {
         float lx,lz;
         const RegionData *c=qlcg_region_chunk_at(reg,dx*CHUNK_SIZE,dz*CHUNK_SIZE,&lx,&lz);
-        if (c) visit_chunk(c,x-dx*CHUNK_SIZE,z-dz*CHUNK_SIZE,half,&q,reg->center_x,reg->center_z);
+        if (c) visit_chunk(c,x-dx*CHUNK_SIZE,z-dz*CHUNK_SIZE,half,&q,c->center_x,c->center_z);
     }
     return q;
+}
+
+bool qlcg_region_ice_coverage_near(const RegionData *reg, float x, float z) {
+    if (!reg) return false;
+    float step = reg->stream ? TERRAIN_GRID : reg->step;
+    if (step <= 0) return false;
+    float half_x = reg->stream ? CHUNK_SIZE * .5f : (reg->width - 1) * step * .5f;
+    float half_z = reg->stream ? CHUNK_SIZE * .5f : (reg->height - 1) * step * .5f;
+    float gx = floorf((x + half_x) / step) * step - half_x;
+    float gz = floorf((z + half_z) / step) * step - half_z;
+    for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+        float lx, lz;
+        const RegionData *c = qlcg_region_chunk_at(reg, gx + dx * step, gz + dz * step, &lx, &lz);
+        if (!c || !c->ice_coverage) continue;
+        int ix = (int)lroundf(lx / step + (c->width - 1) * .5f);
+        int iz = (int)lroundf(lz / step + (c->height - 1) * .5f);
+        if (ix >= 0 && iz >= 0 && ix < c->width && iz < c->height &&
+            c->ice_coverage[iz * c->width + ix] >= .5f) return true;
+    }
+    return false;
 }
 
 float qlcg_region_ice_ground(const RegionData *r,float x,float z,float half,float feet) {

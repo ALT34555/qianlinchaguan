@@ -6,6 +6,8 @@
 #include "../systems/world/hydrology_sources.h"
 #include "../systems/world/surface_macro.h"
 #include "../systems/world/world_infinite.h"
+#include "../systems/world/world_water_claims.h"
+#include "../systems/world/world_polity.h"
 #include "../core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
@@ -185,13 +187,51 @@ static void draw_span(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
     }
 }
 
+static void draw_owned_path(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport view,
+                            const RiverMapPoint *p,int count,int cell,int source,float opacity) {
+    if (count<2 || p[count-1].arc<=p[0].arc) return;
+    float scale=calc_zoom_scale(ar,w,view.w),ring=scale*w->circumference;
+    double b[4]={0};
+    bool planar=ar->planet_view!=PLANET_VIEW_GLOBE;
+    if (planar) qlcg_atlas_planar_bounds(ar,w,view.w,view.h,b);
+    QlcgSurfaceBounds bounds={b[0],b[1],b[2],b[3],!qlcg_world_flat(w),false};
+    int prev=-1,last=(int)ceil((p[count-1].arc-p[0].arc)/CHUNK_SIZE)-1;
+    for (int k=1;k<count;k++) {
+        const RiverMapPoint *a=p+k-1,*z=p+k;
+        double end=a->wx+map_delta(w,z->wx-a->wx);
+        double pad=fmax(a->half_width,z->half_width)+CHUNK_SIZE;
+        if (planar && !qlcg_surface_bounds_overlap(w,&bounds,fmin(a->wx,end)-pad,fmin(a->wz,z->wz)-pad,
+            fmax(a->wx,end)+pad,fmax(a->wz,z->wz)+pad)) continue;
+        int first=(int)floor((a->arc-p[0].arc)/CHUNK_SIZE);
+        int stop=qlcg_clampi((int)floor((z->arc-p[0].arc)/CHUNK_SIZE),0,last);
+        for (int i=first;i<=stop;i++) {
+            if (i<=prev) continue;
+            prev=i;
+            QlcgWaterTarget target;
+            QlcgWaterSectionPoint pieces[QLCG_WATER_RIVER_POINTS];
+            if (!qlcg_water_local_river(w,cell,source,p[0].arc+(i+.5)*CHUNK_SIZE,&target,pieces)) continue;
+            int id=qlcg_water_owner(w,&target);
+            if (id<0 || !qlcg_world_chunk_explored(w,(int)floor(target.x/CHUNK_SIZE),(int)floor(target.z/CHUNK_SIZE))) continue;
+            const TerritoryFaction *f=qlcg_polity_at_depth(w,w->factions+id,ar->polity_depth);
+            uint32_t color=ui_rgb_hex(f->main_color,(uint8_t)(opacity*185));
+            for (int j=1;j<QLCG_WATER_RIVER_POINTS;j++) {
+                const QlcgWaterSectionPoint *u=pieces+j-1,*v=pieces+j;
+                double wa=.5*hypot(map_delta(w,u->left_x-u->right_x),u->left_z-u->right_z);
+                double wb=.5*hypot(map_delta(w,v->left_x-v->right_x),v->left_z-v->right_z);
+                draw_span(ar,w,ui,(RiverMapPoint){u->x,u->z,wa,0},(RiverMapPoint){v->x,v->z,wb,0},
+                    1,color,ring,view.x,view.y,view.w,view.h);
+            }
+        }
+    }
+}
+
 static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
-                            struct AtlasRiverCache *cache,float x,float y,float width,float height) {
+                            struct AtlasRiverCache *cache,float x,float y,float width,float height,float owned) {
     int level=qlcg_atlas_river_level(ar,w,width,height),band=qlcg_clampi(level+3,4,8);
     float minimum=level>=12?5:3;
     AtlasTileView tiles;
     qlcg_atlas_tiles_view(ar->tiles,&tiles);
-    if(tiles.river_mix>=1)return;
+    if(tiles.river_mix>=1 && owned<=0)return;
     uint32_t color=ui_rgba(51,113,139,(uint8_t)(255*(1-tiles.river_mix)));
     float scale=calc_zoom_scale(ar,w,width),span=w->circumference/w->columns;
     float ring=scale*w->circumference;
@@ -232,7 +272,7 @@ static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiCont
         }
         RiverMapPoint points[161];
         int count=0,cell=qlcg_world_cell_at_wxz(w,rv->ax,rv->az),r=w->receiver[cell];
-        if(level>=9 && ar->planet_view!=PLANET_VIEW_GLOBE && r>=0 && r<w->cell_count) {
+        if((owned>0 || (level>=9 && ar->planet_view!=PLANET_VIEW_GLOBE)) && r>=0 && r<w->cell_count) {
             float ax,az,bx,bz;
             qlcg_world_cell_center(w,cell,&ax,&az); qlcg_world_cell_center(w,r,&bx,&bz);
             if(hypot(map_delta(w,ax-rv->ax),az-rv->az)<1 &&
@@ -240,6 +280,10 @@ static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiCont
                 count=river_path(cache,w,cell,points);
                 if(count<2) continue;
             }
+        }
+        if (owned>0) {
+            draw_owned_path(ar,w,ui,(AtlasViewport){x,y,width,height},points,count,cell,QLCG_RIVER_STATION_MACRO,owned);
+            continue;
         }
         if(count<2) {
             points[0]=(RiverMapPoint){rv->ax,rv->az,rv->width_m*.5};
@@ -251,10 +295,10 @@ static void draw_world_rivers(const AtlasRenderer *ar,const MacroWorld *w,UiCont
     ui_clip_pop(ui);
 }
 
-void qlcg_atlas_draw_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
-                            float x,float y,float width,float height) {
+static void draw_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                        float x,float y,float width,float height,float owned) {
     if(!ar->river_cache)ar->river_cache=calloc(1,sizeof(*ar->river_cache));
-    draw_world_rivers(ar,w,ui,ar->river_cache,x,y,width,height);
+    draw_world_rivers(ar,w,ui,ar->river_cache,x,y,width,height,owned);
     if(!qlcg_world_flat(w) || !w->planes)return;
     double scale=calc_zoom_scale(ar,w,width),half=w->circumference*.5;
     double period=w->circumference+(double)w->circumference/w->columns;
@@ -264,8 +308,13 @@ void qlcg_atlas_draw_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
         double cz=ar->cam_wz-((double)v->opt.plane_z-w->opt.plane_z)*period;
         if(fabs(cx)>half+width/(2*scale) || fabs(cz)>half+height/(2*scale))continue;
         AtlasRenderer view=*ar;view.cam_wx=cx;view.cam_wz=cz;view.tiles=NULL;
-        draw_world_rivers(&view,v,ui,ar->river_cache,x,y,width,height);
+        draw_world_rivers(&view,v,ui,ar->river_cache,x,y,width,height,owned);
     }
+}
+
+void qlcg_atlas_draw_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                            float x,float y,float width,float height) {
+    draw_rivers(ar,w,ui,x,y,width,height,0);
 }
 
 static uint32_t source_color(const MacroWorld *w,double wx,double wz,double level,double depth,
@@ -285,13 +334,13 @@ static uint32_t source_color(const MacroWorld *w,double wx,double wz,double leve
                     (uint8_t)(139+coverage*96),(uint8_t)(255*opacity));
 }
 
-void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
-                              float opacity,float x,float y,float width,float height) {
+static void draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                         float opacity,float x,float y,float width,float height,bool owned) {
     float ring=calc_zoom_scale(ar,w,width)*w->circumference;
     int level=qlcg_atlas_river_level(ar,w,width,height);
     if(level<4||opacity<=0||!w->river_width) return;
     double max_width=w->columns<=256?12:w->columns<=512?24:32;
-    if(level<10&&max_width*calc_zoom_scale(ar,w,width)<.325) return;
+    if(!owned && level<10&&max_width*calc_zoom_scale(ar,w,width)<.325) return;
     double col0=INFINITY,col1=-INFINITY,row0=INFINITY,row1=-INFINITY;
     double cam=(ar->cam_wx/w->circumference+.5)*w->columns;
     for(int iz=0;iz<=4;iz++) for(int ix=0;ix<=4;ix++) {
@@ -332,6 +381,16 @@ void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiConte
         for(int j=0;j<n->edge_count;j++) {
             const SourceRiverEdge *e=n->edges+j;
             if (e->count<2) continue;
+            if (owned) {
+                RiverMapPoint points[HYDROLOGY_PATH_POINTS];
+                int count=qlcg_clampi(e->count,0,HYDROLOGY_PATH_POINTS);
+                for (int i=0;i<count;i++) {
+                    const RiverVectorPoint *p=e->points+i;
+                    points[i]=(RiverMapPoint){p->wx,p->wz,p->width,p->arc};
+                }
+                draw_owned_path(ar,w,ui,(AtlasViewport){x,y,width,height},points,count,n->cell,e->source+1,opacity);
+                continue;
+            }
             const RiverVectorPoint *mid=e->points+e->count/2;
             uint32_t edge_color=source_color(w,mid->wx,mid->wz,mid->level,mid->depth,mid->width,ICE_KIND_RIVER,opacity,show_ice);
             float span_min=e->target_kind==1?minimum:fmaxf(minimum,2.0f);
@@ -355,7 +414,7 @@ void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiConte
                 }
             }
         }
-        for(int j=0;j<n->source_count;j++) {
+        for(int j=0;!owned && j<n->source_count;j++) {
             const RiverSource *s=n->sources+j;
             if(s->planned<0) continue;
             if(!s->connected&&(!s->pool||s->damp_only)) continue;
@@ -372,4 +431,29 @@ void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiConte
         }
     }
     ui_clip_pop(ui);
+}
+
+void qlcg_atlas_draw_sources(const AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,
+                             float opacity,float x,float y,float width,float height) {
+    draw_sources(ar,w,ui,opacity,x,y,width,height,false);
+}
+
+void qlcg_atlas_draw_owned_rivers(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,AtlasViewport view,float opacity) {
+    float scale=calc_zoom_scale(ar,w,view.w);
+    if (ar->planet_view==PLANET_VIEW_GLOBE) scale=qlcg_atlas_globe_radius(ar,view.w,view.h)*6.2831853f/w->circumference;
+    if (scale*CHUNK_SIZE<.7f || !w->faction_count) return;
+    draw_rivers(ar,w,ui,view.x,view.y,view.w,view.h,opacity);
+    draw_sources(ar,w,ui,opacity,view.x,view.y,view.w,view.h,true);
+    if (!w->planes) return;
+    double period=w->circumference+(double)w->circumference/w->columns;
+    for (size_t i=0;i<w->planes->count;i++) {
+        const MacroWorld *plane=w->planes->items[i];
+        if (plane==w || !plane->faction_count) continue;
+        AtlasRenderer camera=*ar;
+        camera.cam_wx-=((double)plane->opt.plane_x-w->opt.plane_x)*period;
+        camera.cam_wz-=((double)plane->opt.plane_z-w->opt.plane_z)*period;
+        if (fabs(camera.cam_wx)>period*.5+view.w/(2*scale) || fabs(camera.cam_wz)>period*.5+view.h/(2*scale)) continue;
+        camera.tiles=NULL;
+        draw_sources(&camera,plane,ui,opacity,view.x,view.y,view.w,view.h,true);
+    }
 }

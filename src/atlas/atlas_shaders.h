@@ -290,6 +290,7 @@ static const char *ATLAS_FS_SRC =
     "        return;\n"
     "    }\n"
     "    if (uLayerId == 4) {\n"
+    "        if(uFlat!=0 && !currentPlane) discard;\n"
     "        vec4 rn = texture(uRainTex, mapUV);\n"
     "        FragColor = vec4(rn.rgb * globeShade, rn.a * op * 0.70);\n"
     "        return;\n"

@@ -2,9 +2,10 @@
 #include "terrain_settlement.h"
 #include "terrain_dolls.h"
 #include "terrain_farms.h"
+#include "terrain_roads.h"
 #include "ambient_grass.h"
 #include "systems/world/model/plant_material.h"
-#include "systems/world/model/rock_material.h"
+#include "systems/world/model/rocks/rock_material.h"
 #include "core/math_util.h"
 #include <math.h>
 
@@ -34,8 +35,17 @@ static void bind_prop_program(TerrainRenderer *tr, GLuint program, const Terrain
         glUniform3f(qlcg_gl_uniform(program,"uSunDir"),sky->sun_dir[0],sky->sun_dir[1],sky->sun_dir[2]);
         glUniform3f(qlcg_gl_uniform(program,"uTint"),sky->tint[0],sky->tint[1],sky->tint[2]);
         glUniform3f(qlcg_gl_uniform(program,"uFogCol"),fog_color[0],fog_color[1],fog_color[2]);
-        glUniform1f(qlcg_gl_uniform(program,"uLightScale"),sky->light_scale);
     }
+    glUniform1f(qlcg_gl_uniform(program,"uLightScale"),frame->sky.light_scale);
+}
+
+GLuint qlcg_terrain_bind_settlement_program(TerrainRenderer *tr,const TerrainVisualFrame *frame,const float fog_color[3]) {
+    GLuint program=qlcg_visual_program(tr,tr->prop_prog,QL_VIS_PROP);
+    bind_prop_program(tr,program,frame,frame->vp,fog_color);
+    glUniform3fv(qlcg_gl_uniform(program,"uGlassHorizon"),1,frame->sky.horizon);
+    glUniform3fv(qlcg_gl_uniform(program,"uGlassZenith"),1,frame->sky.zenith);
+    if(frame->paint) glUniform3fv(qlcg_gl_uniform(program,"uSunDir"),1,frame->sky.sun_dir);
+    return program;
 }
 
 void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
@@ -44,12 +54,15 @@ void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const M
                              float ground_band, const TerrainToolHit *aim, TerrainOutlineMesh *outline) {
     const GameSettings *s=frame->settings;
     GLuint plant_prog=qlcg_visual_program(tr,tr->plant_prog,QL_VIS_PLANT);
-    GLuint prop_prog=qlcg_visual_program(tr,tr->prop_prog,QL_VIS_PROP);
     GLuint flag_prog=qlcg_visual_program(tr,tr->flag_prog,QL_VIS_FLAG);
     GLuint far_prog=qlcg_visual_program(tr,tr->far_prog,QL_VIS_FAR);
     glDisable(GL_CULL_FACE);
     qlcg_terrain_grass_draw(tr,reg,w,frame,relative_mvp,ground_band,fog_color);
-    bind_prop_program(tr,prop_prog,frame,frame->vp,fog_color);
+    GLuint prop_prog=qlcg_terrain_bind_settlement_program(tr,frame,fog_color);
+    glUniform1f(qlcg_gl_uniform(prop_prog,"uWind"),0);
+    glUniform1i(qlcg_gl_uniform(prop_prog,"uBuildingSurfaces"),0);
+    qlcg_terrain_roads_draw(tr,reg,frustum);
+    qlcg_terrain_wagons_draw(tr,reg,w,frustum);
     glUniform1f(qlcg_gl_uniform(prop_prog, "uWind"), qlcg_maxf(tr->wind_strength, frame->weather.wind));
 
     if (tr->tree_inst_count > 0) {
@@ -63,13 +76,29 @@ void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const M
             *outline=(TerrainOutlineMesh){.vao=tr->rock_vao,.count=tr->rock_mesh_indices,
                                          .indices=GL_UNSIGNED_SHORT,.instances=tr->rock_inst_count};
     }
-    qlcg_terrain_settlement_draw(tr,reg,w,prop_prog);
+    qlcg_terrain_settlement_draw(tr,reg,w,frustum,prop_prog,false);
     qlcg_terrain_torch_mesh_draw(tr,reg,w,frame,frustum,prop_prog);
     if (aim && aim->kind==AIM_HIT_WORKBENCH)
         qlcg_terrain_workbench_outline(tr,reg,w,aim,&outline->vao,&outline->count);
     qlcg_terrain_farms_draw(tr,reg,w);
     if (tr->flag_inst_count > 0) {
         bind_prop_program(tr,flag_prog,frame,frame->vp,fog_color);
+        glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassHorizon"),1,frame->sky.horizon);
+        glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassZenith"),1,frame->sky.zenith);
+        if(frame->paint) glUniform3fv(qlcg_gl_uniform(flag_prog,"uSunDir"),1,frame->sky.sun_dir);
+        QlcgMaterialControls pole=qlcg_surface_controls(0,QLCG_BMAT_WOOD,0);
+        QlcgMaterialControls cloth=qlcg_surface_controls(0,QLCG_BMAT_CLOTH,0);
+        float unit=1.f/QLCG_MATERIAL_CONTROL_MAX;
+        glUniform2f(qlcg_gl_uniform(flag_prog,"uFlagMats"),(float)QLCG_BMAT_WOOD,(float)QLCG_BMAT_CLOTH);
+        glUniform4f(qlcg_gl_uniform(flag_prog,"uFlagPoleResp"),
+            pole.value[QLCG_MCTL_TEXTURE_STRENGTH]*unit,pole.value[QLCG_MCTL_REFLECTIVITY]*unit,
+            pole.value[QLCG_MCTL_SMOOTHNESS]*unit,pole.value[QLCG_MCTL_EMISSION]*unit);
+        glUniform4f(qlcg_gl_uniform(flag_prog,"uFlagClothResp"),
+            cloth.value[QLCG_MCTL_TEXTURE_STRENGTH]*unit,cloth.value[QLCG_MCTL_REFLECTIVITY]*unit,
+            cloth.value[QLCG_MCTL_SMOOTHNESS]*unit,cloth.value[QLCG_MCTL_EMISSION]*unit);
+        glUniform4f(qlcg_gl_uniform(flag_prog,"uFlagMeta"),
+            (float)qlcg_material_texture(pole,QLCG_BMAT_WOOD),pole.texture_depth*unit,
+            (float)qlcg_material_texture(cloth,QLCG_BMAT_CLOTH),cloth.texture_depth*unit);
         glUniform1f(qlcg_gl_uniform(flag_prog, "uEnable"), s->natural_physics ? 1.0f : 0.0f);
         glBindVertexArray(tr->flag_vao);
         glDrawElementsInstanced(GL_TRIANGLES, tr->flag_mesh_indices, GL_UNSIGNED_SHORT, 0, tr->flag_inst_count);

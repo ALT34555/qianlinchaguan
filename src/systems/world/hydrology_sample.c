@@ -17,7 +17,7 @@ void qlcg_hydrology_sample(const MacroWorld *w,const int corners[4],float wx,flo
     /* 湖体内按实际湖床铺水 */
     if (river.kind!=WATER_KIND_SEA && lf && lf->lake &&
         lf->d < 0.0f && lf->level > natural + 0.02f) {
-        river.level=lf->level; river.kind=WATER_KIND_LAKE;
+        river.level=lf->level; river.kind=WATER_KIND_LAKE; river.lake_body=lf->body;
     }
     const SourceRiverNetwork *sources=NULL;
     if(source_mode>=0&&river.kind==WATER_KIND_DRY)
@@ -40,6 +40,7 @@ void qlcg_hydrology_sample(const MacroWorld *w,const int corners[4],float wx,flo
     nw->bank_distance=river.bank_distance; nw->lateral=river.lateral;
     nw->decorative=river.decorative; nw->damp=river.damp; nw->sediment=river.sediment;
     nw->fresh=(uint8_t)river.fresh;
+    nw->lake_body=river.lake_body;
     nw->source_effects=river.source_effects;
     nw->channel_depth=river.channel_depth; nw->waterfall_rock=river.waterfall_rock;
 }

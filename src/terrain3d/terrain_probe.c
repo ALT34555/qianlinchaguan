@@ -8,7 +8,7 @@
 #include "../systems/world/world_infinite.h"
 #include "../systems/world/world_settlement.h"
 #include "../systems/world/world_lot.h"
-#include "../systems/world/model/flag_plot.h"
+#include "../systems/world/model/buildings/flag_plot.h"
 #include "../systems/world/world_caves.h"
 #include "../systems/world/world_prop_edit.h"
 #include "../core/i18n.h"
@@ -167,18 +167,6 @@ static float rock_mesh_distance(const PropInstance *p,const float ray[3],float x
     return qlcg_ray_mesh_hit(g->positions,g->indices,g->index_count,o,d,limit);
 }
 
-static float ray_box_distance(const float o[3],const float d[3],const float lo[3],const float hi[3]) {
-    float enter=0,leave=INFINITY;
-    for(int k=0;k<3;k++) {
-        if(fabsf(d[k])<1e-6f) {
-            if(o[k]<lo[k] || o[k]>hi[k]) return INFINITY;
-        } else {
-            float a=(lo[k]-o[k])/d[k],b=(hi[k]-o[k])/d[k];
-            enter=fmaxf(enter,fminf(a,b));leave=fminf(leave,fmaxf(a,b));
-        }
-    }
-    return enter<=leave?enter:INFINITY;
-}
 static float flag_cylinder(const float o[3],const float d[3],float radius,float height) {
     float a=d[0]*d[0]+d[2]*d[2],b=o[0]*d[0]+o[2]*d[2],c=o[0]*o[0]+o[2]*o[2]-radius*radius;
     float enter=0,leave=INFINITY;
@@ -255,23 +243,50 @@ static void prop_origin(const TerrainRenderer *tr,const RegionData *chunk,
     origin[2]=(float)((double)chunk->center_z-tr->anchor_z)+prop->z;
 }
 
-static bool flag_probe(const TerrainRenderer *tr,const RegionData *reg,const float ray[3],float limit,TerrainToolHit *hit) {
+static bool flag_plot_probe(const MacroWorld *w,const RegionData *chunk,const float origin[3],
+                            const float ray[3],float limit,TerrainToolHit *hit) {
+    const QlcgLot *lot=qlcg_lot_at(w,chunk->center_cx,chunk->center_cz);
+    QlcgSettlementPart part;
+    if(!lot || lot->type!=LOT_FLAG || !lot->count ||
+       !qlcg_lot_scene_part(lot->parts,0,&part) || !(part.scale>0)) return false;
+    float base,sx,sz;
+    if(!qlcg_settlement_part_base(chunk,&part,&base,&sx,&sz)) return false;
+    float x=origin[0]-part.x,z=origin[2]-part.z;
+    float c=cosf(part.yaw),s=sinf(part.yaw),scale=part.scale;
+    const float local_origin[]={ (c*x+s*z)/scale,(origin[1]-base-part.y-x*sx-z*sz)/scale,(c*z-s*x)/scale };
+    const float local_ray[]={ (c*ray[0]+s*ray[2])/scale,(ray[1]-ray[0]*sx-ray[2]*sz)/scale,(c*ray[2]-s*ray[0])/scale };
+    float t=qlcg_flag_plot_cloth_distance(part.model,local_origin,local_ray);
+    if(t>=limit) return false;
+    *hit=(TerrainToolHit){.kind=AIM_HIT_FLAG,.distance=t,.wx=chunk->center_x,.wz=chunk->center_z,
+                          .wy=origin[1]+t*ray[1]};
+    return true;
+}
+
+static bool flag_probe(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
+                       const float ray[3],float limit,TerrainToolHit *hit) {
     bool found=false;
     int extent=reg->stream?1:0;
     for(int dz=-extent;dz<=extent;dz++) for(int dx=-extent;dx<=extent;dx++) {
         float x,z;
         const RegionData *chunk=qlcg_region_chunk_at(reg,tr->x+dx*CHUNK_SIZE,tr->z+dz*CHUNK_SIZE,&x,&z);
         if(!chunk) continue;
+        x-=dx*CHUNK_SIZE;z-=dz*CHUNK_SIZE;
         for(int i=0;i<chunk->flag_count;i++) {
             const PropInstance *f=chunk->flags+i;
-            float o[]={x-dx*CHUNK_SIZE-f->x,tr->y-f->y,z-dz*CHUNK_SIZE-f->z};
+            float o[]={x-f->x,tr->y-f->y,z-f->z};
             float t=fminf(flag_cylinder(o,ray,.15f,6.5f),flag_cylinder(o,ray,.85f,.28f));
-            t=fminf(t,ray_box_distance(o,ray,(float[]){-1.86f,1.8f,.08f},(float[]){1.86f,5.95f,.47f}));
-            t=fminf(t,ray_box_distance(o,ray,(float[]){-2.04f,5.89f,-.01f},(float[]){2.04f,6.11f,.21f}));
+            t=fminf(t,qlcg_ray_box_distance(o,ray,(float[]){-1.86f,1.8f,.08f},(float[]){1.86f,5.95f,.47f}));
+            t=fminf(t,qlcg_ray_box_distance(o,ray,(float[]){-2.04f,5.89f,-.01f},(float[]){2.04f,6.11f,.21f}));
             if(t>=limit) continue;
             *hit=(TerrainToolHit){.kind=AIM_HIT_FLAG,.distance=t,.wx=chunk->center_x+f->x,.wz=chunk->center_z+f->z};
             prop_origin(tr,chunk,f,hit->model_origin);
             found=true;limit=t;
+        }
+        float plot_limit=fminf(limit,QLCG_FLAG_INTERACT_REACH);
+        float chunk_reach=CHUNK_SIZE*.5f+plot_limit;
+        if(fabsf(x)<=chunk_reach && fabsf(z)<=chunk_reach &&
+           flag_plot_probe(w,chunk,(float[]){x,tr->y,z},ray,plot_limit,hit)) {
+            found=true;limit=hit->distance;
         }
     }
     return found;
@@ -365,7 +380,7 @@ static bool terrain_pick_target(const TerrainRenderer *tr,const RegionData *reg,
                 const DecorationShape *c=&rock->collider;
                 float lo[]={c->x-c->rx-.002f,c->bottom-.002f,c->z-c->rz-.002f};
                 float hi[]={c->x+c->rx+.002f,c->top+.002f,c->z+c->rz+.002f};
-                if(ray_box_distance((float[]){x,tr->y,z},ray,lo,hi)>=limit)continue;
+                if(qlcg_ray_box_distance((float[]){x,tr->y,z},ray,lo,hi)>=limit)continue;
                 if(rock->archetype>=ROCK_ORE_BOULDER_BASE)size=2*fmaxf(c->rx,c->rz);
             }
             float wx=(float)(chunk->center_x+rock->x),wz=(float)(chunk->center_z+rock->z);
@@ -384,7 +399,7 @@ static bool terrain_pick_target(const TerrainRenderer *tr,const RegionData *reg,
         }
     }
     TerrainToolHit flag;
-    if(flag_probe(tr,reg,ray,limit,&flag)) {*hit=flag;limit=flag.distance;}
+    if(flag_probe(tr,reg,w,ray,limit,&flag)) {*hit=flag;limit=flag.distance;}
     AimProbeResult doll;
     if (qlcg_terrain_dolls_pick(tr,reg,w,ray,limit,strike,&doll)) {
         *hit=(TerrainToolHit){.kind=AIM_HIT_DOLL,.wx=doll.wx,.wz=doll.wz,.doll=doll.doll,.doll_part=doll.doll_part};
@@ -408,6 +423,7 @@ static bool aim_probe_matches(const TerrainRenderer *tr, const RegionData *reg, 
            tr->probe_cache.mesh == tr->mesh_version && tr->probe_cache.props == tr->props_revision &&
            tr->probe_cache.dolls == qlcg_terrain_dolls_revision(tr) && tr->probe_cache.delta == w->delta_version &&
            tr->probe_cache.surface == w->surface_revision && tr->probe_cache.water_revision==qlcg_cave_water_revision(w) && tr->probe_cache.territory == w->territory_revision &&
+           tr->probe_cache.farms==qlcg_civ_farms_revision(w) && tr->probe_cache.artificial==w->opt.artificial_enabled &&
            tr->probe_cache.region_revision == reg->mesh_revision && tr->probe_cache.season==tr->plant_season &&
            ((tr->aim.kind!=AIM_HIT_WATER && tr->aim_target.kind!=AIM_HIT_WATER) ||
             tr->probe_cache.water_minute==floor(tr->weather_unix_ms/60000.0));
@@ -469,6 +485,7 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
     tr->probe_cache.dolls=qlcg_terrain_dolls_revision(tr);
     tr->probe_cache.delta=w->delta_version;tr->probe_cache.surface=w->surface_revision;
     tr->probe_cache.territory=w->territory_revision;tr->probe_cache.region_revision=reg->mesh_revision;
+    tr->probe_cache.farms=qlcg_civ_farms_revision(w);tr->probe_cache.artificial=w->opt.artificial_enabled;
     tr->probe_cache.measurement=s->measurement_system;tr->probe_cache.locale=locale;
     tr->probe_cache.highlight=precise;
     tr->probe_cache.season=tr->plant_season;
@@ -498,7 +515,7 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
     else if(!precise && tr->controlled_doll.id &&
             (flag_room_at(reg,w,tr->x,tr->z) || flag_room_at(reg,w,tr->x+dx*QLCG_FLAG_INTERACT_REACH,tr->z+dz*QLCG_FLAG_INTERACT_REACH)))
         focused=qlcg_terrain_tool_target(tr,reg,w,QLCG_FLAG_INTERACT_REACH,&flag) && flag.kind==AIM_HIT_FLAG;
-    if(focused || flag_probe(tr,reg,doll_direction,tr->has_hover?hdist:280,&flag)) {
+    if(focused || flag_probe(tr,reg,w,doll_direction,tr->has_hover?hdist:280,&flag)) {
         TerrainToolHit front;
         if(focused || flag.distance>QLCG_FLAG_INTERACT_REACH ||
            (qlcg_terrain_tool_target(tr,reg,w,fminf(QLCG_FLAG_INTERACT_REACH+.001f,flag.distance+.06f),&front) && front.kind==AIM_HIT_FLAG)) {
@@ -507,10 +524,12 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
             tr->aim=(AimProbeResult){.kind=AIM_HIT_FLAG,.dist_m=flag.distance,.wx=flag.wx,.wz=flag.wz,
                 .lx=tr->x+dx*flag.distance,.ly=tr->y+dy*flag.distance,.lz=tr->z+dz*flag.distance};
             snprintf(tr->aim.title,sizeof(tr->aim.title),"%s",owner?qlcg_faction_display_name(owner):"主旗");
-            snprintf(tr->aim.detail1,sizeof(tr->aim.detail1),qlcg_i18n_content_text("人造区块 · 阵营主旗 (距离 %.1f m)"),flag.distance);
+            snprintf(tr->aim.detail1,sizeof(tr->aim.detail1),qlcg_t("probe.flag.detail"),qlcg_flag_site_name(w,cx,cz),flag.distance);
             QlcgCivEconomySnapshot economy;
-            if(qlcg_civ_economy_at(w,cx,cz,NULL,NULL,&economy))
-                snprintf(tr->aim.detail2,sizeof(tr->aim.detail2),qlcg_t("civ.flagStock"),economy.population,economy.capacity,economy.food,economy.materials);
+            if(qlcg_civ_economy_at(w,cx,cz,NULL,NULL,&economy)) {
+                char population[24];snprintf(population,sizeof(population),"%llu",(unsigned long long)economy.total_population);
+                snprintf(tr->aim.detail2,sizeof(tr->aim.detail2),qlcg_t("civ.flagStock"),population,economy.food,economy.materials);
+            }
             return;
         }
     }
@@ -577,8 +596,9 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
     int cz = (int)floorf(tr->aim.wz / (float)QLCG_CHUNK_SIZE_M);
     ChunkInspectInfo ci={0};
     if((in_cave_hit || wl<=gh+.1f) && reg->stream && reg->stream->delta_revision==w->delta_version &&
-       reg->stream->surface_revision==w->surface_revision && reg->stream->territory_revision==w->territory_revision) {
-        ci.type_def=qlcg_get_chunk_type(hit_chunk->site_chunk_type);
+       reg->stream->surface_revision==w->surface_revision) {
+        ci.natural_type_def=qlcg_get_chunk_type(hit_chunk->site_natural_chunk_type);
+        ci.artificial_type_id=qlcg_civ_artificial_chunk_type(w,cx,cz,-1);
         double lx=((double)cx+.5)*CHUNK_SIZE,lz=((double)cz+.5)*CHUNK_SIZE;
         const MacroWorld *owner=qlcg_world_flat(w)?qlcg_infinite_resolve(w,lx,lz,&lx,&lz):w;
         if (!owner) owner=w;
@@ -606,7 +626,7 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
         const char *fz = (sw.freeze == WATER_FREEZE_FULL) ? qlcg_i18n_content_text("厚冰壳") :
                          ((sw.freeze == WATER_FREEZE_PARTIAL) ? qlcg_i18n_content_text("薄冰层") : qlcg_i18n_content_text("未结冰"));
         tr->aim.kind = AIM_HIT_WATER;
-        snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_t("probe.water.title"), kind, qlcg_chunk_type_name(ci.type_def));
+        snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_t("probe.water.title"), kind, qlcg_chunk_type_name(ci.natural_type_def));
         snprintf(tr->aim.detail1, sizeof(tr->aim.detail1),
                  qlcg_i18n_content_text("形态：%s | 冻结：%s（%.2f m）| 水深 %.1f m | 水温 %.1f℃"),
                  wf, fz, sw.ice_thickness, wl - gh, sw.temperature);
@@ -625,7 +645,8 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
         char elev_str[48];
         float elev_y = in_cave_hit ? hy : gh;
         qlcg_format_elevation(s->measurement_system, elev_y, elev_str, sizeof(elev_str));
-        snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_t("probe.surface.title"), ci.type_def->code, qlcg_chunk_type_name(ci.type_def));
+        const ChunkTypeDef *display=qlcg_inspect_display_type(&ci);
+        snprintf(tr->aim.title, sizeof(tr->aim.title), qlcg_t("probe.surface.title"), display->code, qlcg_inspect_display_name(w,&ci));
         snprintf(tr->aim.detail1, sizeof(tr->aim.detail1), qlcg_i18n_content_text("海拔 %s | 气温 %.1f℃ | 湿润 %.0f%%"),
                  elev_str, ci.temperature, ci.moisture * 100.0f);
         snprintf(tr->aim.detail2, sizeof(tr->aim.detail2), qlcg_i18n_content_text("区块 (%d, %d) | 距离 %.1f m"), cx, cz, hdist);

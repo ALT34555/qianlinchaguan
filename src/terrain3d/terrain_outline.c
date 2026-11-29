@@ -135,6 +135,7 @@ static void draw_mask(GLuint program,const TerrainRenderer *tr,const TerrainVisu
         glUniform1f(qlcg_gl_uniform(program,"uEnable"),plant && frame->settings->natural_physics);
     } else {
         float wind=mesh->indices?fmaxf(tr->wind_strength,frame->weather.wind):0.0f;
+        glUniform1i(qlcg_gl_uniform(program,"uBuildingSurfaces"),mesh->indices?0:1);
         glUniform1f(qlcg_gl_uniform(program,"uWind"),wind);
     }
     glBindVertexArray(mesh->vao);

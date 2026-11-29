@@ -5,6 +5,86 @@
 #include "cloud_shaders.h"
 #include "lot_grid_shader.h"
 
+#define QLCG_SHADOW_RANGE \
+    "uniform vec4 uShadowRange;\n" \
+    "float qlcgShadowWeight(vec2 p) {\n" \
+    "    float r = uShadowRange.z;\n" \
+    "    if (r <= 0.0) return 0.0;\n" \
+    "    vec2 d = p - uShadowRange.xy;\n" \
+    "    float inner = max(0.0, r - 8.0);\n" \
+    "    return 1.0 - smoothstep(inner * inner, r * r, dot(d, d));\n" \
+    "}\n"
+
+/* 合并相邻的帐篷滤波权重 */
+#define QLCG_SURFACE_SHADOWS \
+    QLCG_SHADOW_RANGE \
+    "uniform mat4 uShadowVP, uShadowNearVP;\n" \
+    "uniform highp sampler2DShadow uShadowTex, uShadowNearTex;\n" \
+    "uniform int uShadowOn;\n" \
+    "uniform vec2 uShadowTexel;\n" \
+    "float qlcgNearShadowRow(vec3 x, float y, float depth, vec3 w) {\n" \
+    "    return dot(w, vec3(texture(uShadowNearTex, vec3(x.x, y, depth)),\n" \
+    "                       texture(uShadowNearTex, vec3(x.y, y, depth)),\n" \
+    "                       texture(uShadowNearTex, vec3(x.z, y, depth))));\n" \
+    "}\n" \
+    "float qlcgNearShadow(vec3 p) {\n" \
+    "    vec2 cell = p.xy / uShadowTexel - .5;\n" \
+    "    vec2 f = fract(cell), base = (floor(cell) + .5) * uShadowTexel;\n" \
+    "    vec2 a = 3.0 - 2.0 * f, b = 1.0 + 2.0 * f;\n" \
+    "    vec3 wx = vec3(a.x, 5.0, b.x) / 9.0;\n" \
+    "    vec3 wy = vec3(a.y, 5.0, b.y) / 9.0;\n" \
+    "    vec2 lo = base + (-2.0 + (2.0 - f) / a) * uShadowTexel;\n" \
+    "    vec2 mid = base + ((2.0 + f) / 5.0) * uShadowTexel;\n" \
+    "    vec2 hi = base + (2.0 + f / b) * uShadowTexel;\n" \
+    "    vec3 x = vec3(lo.x, mid.x, hi.x);\n" \
+    "    float d = p.z - .00025;\n" \
+    "    return dot(wy, vec3(qlcgNearShadowRow(x, lo.y, d, wx),\n" \
+    "                        qlcgNearShadowRow(x, mid.y, d, wx),\n" \
+    "                        qlcgNearShadowRow(x, hi.y, d, wx)));\n" \
+    "}\n" \
+    "float qlcgShadowWithWeight(vec3 wp, float weight) {\n" \
+    "    if (uShadowOn == 0 || weight <= 0.0) return 1.0;\n" \
+    "    vec3 pn = (uShadowNearVP * vec4(wp, 1.0)).xyz * .5 + .5;\n" \
+    "    vec2 nearEdge = abs(pn.xy * 2.0 - 1.0);\n" \
+    "    float nearDist = max(nearEdge.x, nearEdge.y);\n" \
+    "    bool inNear = nearDist < 1.0 && pn.z > 0.0 && pn.z < 1.0;\n" \
+    "    float farVis = 1.0;\n" \
+    "    if (!inNear || nearDist > .82) {\n" \
+    "        vec3 pc = (uShadowVP * vec4(wp, 1.0)).xyz * .5 + .5;\n" \
+    "        vec2 farEdge = abs(pc.xy * 2.0 - 1.0);\n" \
+    "        float farDist = max(farEdge.x, farEdge.y);\n" \
+    "        if (farDist < 1.0 && pc.z > 0.0 && pc.z < 1.0) {\n" \
+    "            float sum = 0.0;\n" \
+    "            for (int i = -1; i <= 1; i++)\n" \
+    "                for (int j = -1; j <= 1; j++)\n" \
+    "                    sum += texture(uShadowTex, vec3(pc.xy + vec2(float(i), float(j)) * uShadowTexel, pc.z - .0012*uShadowRange.w));\n" \
+    "            farVis = mix(sum / 9.0, 1.0, smoothstep(.84, 1.0, farDist));\n" \
+    "        }\n" \
+    "    }\n" \
+    "    float vis = inNear ? mix(qlcgNearShadow(pn), farVis, smoothstep(.82, 1.0, nearDist)) : farVis;\n" \
+    "    return mix(1.0, vis, weight);\n" \
+    "}\n" \
+    "float qlcgShadow(vec3 wp) {\n" \
+    "    return qlcgShadowWithWeight(wp, qlcgShadowWeight(wp.xz));\n" \
+    "}\n"
+
+#define QLCG_BUILDING_FRAG_INPUTS \
+    "flat in int vBuildingMaterial,vSurfaceMaterial,vSurfaceKind,vSurfaceTexture;\n" \
+    "in vec3 vSurfacePos;flat in vec4 vMaterialResponse;flat in float vTextureDepth;in float vSurfaceOpacity;\n" \
+    "uniform bool uSurfaceBlend;\n"
+
+#define QLCG_POLISHED_GLASS \
+    "flat in float vPolishedGlass;\n" \
+    "uniform vec3 uGlassHorizon,uGlassZenith;\n" \
+    "vec3 qlcgPolishedGlass(vec3 base,vec3 normal,vec3 view,vec3 sun){\n" \
+    "    vec3 reflected=reflect(-view,normal);\n" \
+    "    float f=1.0-clamp(dot(view,normal),0.0,1.0),f2=f*f;\n" \
+    "    float fresnel=.075+.79*f2*f2*f;\n" \
+    "    vec3 sky=mix(uGlassHorizon,uGlassZenith,smoothstep(-.12,.88,reflected.y));\n" \
+    "    float glint=pow(max(dot(reflected,sun),0.0),112.0)*smoothstep(-.02,.10,sun.y);\n" \
+    "    return mix(base,sky,fresnel)+vec3(1.0,.94,.84)*glint*.38;\n" \
+    "}\n"
+
 #define QLCG_AIM_VS \
     "uniform vec4 uAimTarget;\n" \
     "flat out float vAim;\n" \

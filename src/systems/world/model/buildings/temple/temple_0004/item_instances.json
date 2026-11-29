@@ -1,0 +1,51 @@
+{
+  "temple_0004_room_1_pendant": [
+    ["item_lighting_lamp_43",-1.84079917,1.12,0.93,0],
+    ["item_lighting_lamp_43",1.87920083,1.12,0.93,0],
+    ["item_doors_door_69",-2.55,0.03,3.12665,0],
+    ["item_stairs_stone_steps_18",0,0,2.27775,0]
+  ],
+  "temple_0004_room_1_velarium": [
+    ["item_doors_door_69",-2.55,0.03,3.12665,0],
+    ["item_fire_sources_brazier_23",-1.84,1.36,0.79,0],
+    ["item_table_stone_table_17",0.4,1.39,-0.32,0],
+    ["item_stairs_stone_steps_18",0,0,2.16775,0]
+  ],
+  "temple_0004_room_1_hanging_cup": [
+    ["item_doors_door_69",-3.47665,0.03,2.55,-1.57079633],
+    ["item_fire_sources_brazier_23",-1.57,0.71,1,0,0.875,0.875,0.875],
+    ["item_fire_sources_brazier_23",1.57,0.71,1,0,0.875,0.875,0.875],
+    ["item_stairs_stone_steps_18",0,0,2.43275,0]
+  ],
+  "temple_0004_room_1_rift": [
+    ["item_lighting_lamp_43",-1.8868141,1.18,0.16,0,1.2075499,1.20754717,1.20754717],
+    ["item_doors_door_69",-3.47665,0.03,2.55,-1.57079633],
+    ["item_stairs_stone_steps_18",0,0,2.34775,0]
+  ],
+  "temple_0004_yard_1_resonators": [
+    ["item_seating_stone_bench_24",0.42,0,1.15,3.14159265]
+  ],
+  "temple_0004_yard_1_coal_basket": [
+    ["item_fire_sources_brazier_23",0,0.54,-0.1,0,1.66666667,1.66666667,1.66666667]
+  ],
+  "temple_0004_yard_1_dye_frames": [
+    ["item_table_stone_table_18",1.26,0.52,0.97,0]
+  ],
+  "temple_0004_yard_1_lamp_walk": [
+    ["item_lighting_lamp_43",-1.04898778,1.416,-1.29,0,1.09433948,1.09433962,1.09433962],
+    ["item_lighting_lamp_43",1.14101222,1.164,0.24,0,1.09433948,1.09433962,1.09433962],
+    ["item_lighting_lamp_43",-0.87898778,0.884,1.75,0,1.09433948,1.09433962,1.09433962]
+  ],
+  "temple_0004_yard_1_seal_store": [
+    ["item_lighting_lamp_43",-1.71152373,2.08,-0.78,0,0.96226573,0.96226415,0.96226415],
+    ["item_table_stone_table_19",0.6,0.58,1.19,0]
+  ],
+  "temple_0004_yard_1_madder_beds": [
+    ["item_gardening_planter_75",-1.34,0,-0.19,0],
+    ["item_gardening_planter_75",1.34,0,0.19,0]
+  ],
+  "temple_0004_yard_1_polished_slab": [
+    ["item_table_low_table_4",1.73,0,-0.94,0],
+    ["item_decorating_wiping_cloth_2",1.75,0.4205,-0.95,0]
+  ]
+}

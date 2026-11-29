@@ -139,6 +139,7 @@ bool game_doll_panel_interact(void) {
     g_app.doll_panel.world=g_app.world;
     g_app.doll_panel.region=g_app.region;
     g_app.doll_panel.resident=hit.doll;
+    qlcg_doll_record_contact(g_app.world,hit.doll,g_app.clock.unix_ms,DOLL_CONTACT_DIALOGUE);
     page=DOLL_MENU;
     anchor_x=g_app.terrain.external_camera?g_app.terrain.camera_reticle[0]:.5f;
     anchor_y=g_app.terrain.external_camera?g_app.terrain.camera_reticle[1]:.5f;
@@ -479,6 +480,20 @@ static void status_details(UiContext *ui,UiRect r,const TerrainDollRef *ref,cons
     else snprintf(text,sizeof(text),tr(resident->moving?"doll.going":"doll.target"),target);
     ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,text,muted);y+=line;
     y+=line*game_doll_status_rows(ui,(UiRect){r.x,y,r.w,r.h},resident,false,line);
+    if (g_app.world->opt.play_mode==PLAY_MODE_LEISURE) {
+        uint8_t values[DOLL_TEMPORAL_COUNT];
+        if (qlcg_doll_temporal_unpack(qlcg_doll_resident_personality(resident).temporal,values)) {
+            snprintf(text,sizeof(text),"TEMPORAL  T%d E%d M%d P%d",values[0],values[1],values[2],values[3]);
+            size_t used=strlen(text);
+            snprintf(text+used,sizeof(text)-used,"  O%d R%d A%d L%d",values[4],values[5],values[6],values[7]);
+            if (ui_text_width_px(ui,UI_FACE_BODY,font,false,text)>text_w) {
+                text[used]=0;
+                ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,text,ink);y+=line;
+                snprintf(text,sizeof(text),"O%d R%d A%d L%d",values[4],values[5],values[6],values[7]);
+            }
+            ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,text,ink);y+=line;
+        }
+    }
     snprintf(text,sizeof(text),tr("doll.age"),resident->age_days/QLCG_DOLL_YEAR_DAYS,floor(resident->age_days));
     ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,text,ink);y+=line;
     if (resident->clan.serial) {
@@ -507,8 +522,8 @@ static void status_details(UiContext *ui,UiRect r,const TerrainDollRef *ref,cons
     } else snprintf(text,sizeof(text),"%s",tr("doll.noPartner"));
     ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,text,muted);y+=line;
     if (!faction && !resident->placed) {ui_scroll_end(ui,DOLL_INFO_SCROLL,y-info_start);return;}
-    double px=resident->placed?resident->wx:(faction->cx+.5)*(double)CHUNK_SIZE+resident->x;
-    double pz=resident->placed?resident->wz:(faction->cz+.5)*(double)CHUNK_SIZE+resident->z;
+    double px=resident->placed?resident->wx:(double)faction->wx+resident->x;
+    double pz=resident->placed?resident->wz:(double)faction->wz+resident->z;
     if(qlcg_world_flat(g_app.world)) {
         double stride=g_app.world->circumference+(double)g_app.world->circumference/g_app.world->columns;
         px+=((double)(resident->placed?resident->plane_x:ref->plane_x)-g_app.world->opt.plane_x)*stride;

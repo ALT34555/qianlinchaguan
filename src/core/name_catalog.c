@@ -8,12 +8,12 @@
 
 const char *qlcg_builtin_flag_place_name(int locale, uint32_t draw) {
     switch (locale) {
-        case QLCG_LOCALE_ZH_CN:
-            return ZH_CN_PLACES[draw % (sizeof(ZH_CN_PLACES) / sizeof(*ZH_CN_PLACES))];
+        case QLCG_LOCALE_HANS:
+            return HANS_PLACES[draw % (sizeof(HANS_PLACES) / sizeof(*HANS_PLACES))];
         case QLCG_LOCALE_EN:
             return EN_PLACES[draw % (sizeof(EN_PLACES) / sizeof(*EN_PLACES))];
-        case QLCG_LOCALE_ZH_HANT:
-            return ZH_HANT_PLACES[draw % (sizeof(ZH_HANT_PLACES) / sizeof(*ZH_HANT_PLACES))];
+        case QLCG_LOCALE_HANT:
+            return HANT_PLACES[draw % (sizeof(HANT_PLACES) / sizeof(*HANT_PLACES))];
         default:
             return NULL;
     }
@@ -54,8 +54,8 @@ static const FlagNameTable EN = {
     {"Farfield", "Firstwatch", "Newhaven", "Uncharted Lands"}
 };
 
-const char *qlcg_builtin_flag_text(const char *culture, const char *key) {
-    const FlagNameTable *table = strcmp(culture, "zh-CN") == 0 ? &ZH : &EN;
+const char *qlcg_builtin_flag_text(int locale, const char *key) {
+    const FlagNameTable *table = locale == QLCG_LOCALE_HANS ? &ZH : &EN;
     int a, b;
     char extra;
     if (strcmp(key, "leader.format") == 0) return table == &ZH ? "{place}之主" : "Lord of {place}";

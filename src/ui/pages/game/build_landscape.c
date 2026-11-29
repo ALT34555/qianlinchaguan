@@ -1,6 +1,107 @@
 #include "build_internal.h"
 #include "systems/world/model/plant_material.h"
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int cx,cz,part,socket,order;
+    float distance;
+    bool hit;
+} PlantingPick;
+
+/* 射线和俯视地面共用根部与架顶两个取点。 */
+static float planting_distance(float x,float z,float y,int cx,int cz,float px,float pz,
+                               const float *eye,const float *direction) {
+    if(!eye) return hypotf(px-x,pz-z);
+    if(fabsf(direction[1])<.0001f) return INFINITY;
+    float t=(y-eye[1])/direction[1];
+    if(t<0) return INFINITY;
+    float dx=(float)(((double)eye[0]-(cx+.5)*32)+direction[0]*t)-x;
+    float dz=(float)(((double)eye[2]-(cz+.5)*32)+direction[2]*t)-z;
+    return hypotf(dx,dz);
+}
+
+static void pick_planting(PlantingPick *best,int cx,int cz,const RegionData *chunk,const QlcgLot *lot,int index,
+                          float px,float pz,int species,const float *eye,const float *direction) {
+    const QlcgSettlementPart *part=&lot->parts[index];
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(part->model);
+    if(!item || !(part->scale>0)) return;
+    const QlcgBuildingModel *m=&item->model;
+    float c=cosf(part->yaw),s=sinf(part->yaw),base=0,dx=0,dz=0;
+    if(eye && m->socket_count) {
+        const QlcgSettlementPart *root=part;
+        while(root->parent>=0) root=lot->parts+root->parent;
+        if(!chunk || !qlcg_settlement_part_base(chunk,root,&base,&dx,&dz)) return;
+        base+=part->y+(part->x-root->x)*dx+(part->z-root->z)*dz;
+    }
+    for(int i=0;i<m->socket_count;i++) {
+        const QlcgBuildingSocket *site=m->sockets+i;
+        if(strncmp(site->name,"socket_plant_",13) || site->plant_model) continue;
+        const double *p=site->position,*q=site->quaternion;
+        float x=part->x+(float)(c*p[0]-s*p[2])*part->scale;
+        float z=part->z+(float)(s*p[0]+c*p[2])*part->scale;
+        float y=base+(float)p[1]*part->scale+(x-part->x)*dx+(z-part->z)*dz;
+        float angle=part->yaw-(float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[0]*q[0]));
+        const float *root=site->plant_root;
+        float rx=x+(cosf(angle)*root[0]-sinf(angle)*root[2])*part->scale;
+        float rz=z+(sinf(angle)*root[0]+cosf(angle)*root[2])*part->scale;
+        float head=planting_distance(x,z,y,cx,cz,px,pz,eye,direction);
+        float root_y=y+root[1]*part->scale+(rx-x)*dx+(rz-z)*dz;
+        float foot=planting_distance(rx,rz,root_y,cx,cz,px,pz,eye,direction);
+        float distance=fminf(head,foot);
+        if(distance>qlcg_clampf(.43f*part->scale,.20f,.75f)) continue;
+        int planted=qlcg_lot_planting_species(part,i);
+        if(species<0 && planted<0) continue;
+        best->hit=true;
+        if(species>=0 && !qlcg_lot_planting_accepts(part,i,species)) continue;
+        // 再选同一株时，可切换同一挂位的不同支撑高度或根向。
+        int order=i;
+        if(species>=0) for(unsigned k=0;k<part->planting_count;k++) {
+            int selected=part->planting[k].socket;
+            if(part->planting[k].species==species+1 &&
+               qlcg_lot_planting_same_place(site,&m->sockets[selected])) {
+                order=(i-selected-1+m->socket_count)%m->socket_count;
+                break;
+            }
+        }
+        distance+=.001f*foot;
+        if(distance<best->distance-.0001f || (fabsf(distance-best->distance)<=.0001f && order<best->order)) {
+            *best=(PlantingPick){cx,cz,index,i,order,distance,true};
+        }
+    }
+}
+
+bool build_edit_planting(int cx,int cz,float x,float z,const float *eye,const float *direction) {
+    if(build.mode!=BUILD_TERRAIN || build.moving_plant) return false;
+    bool place=build.action==B_PLACE && build.prop>=CHD_PROP_PLANT_BASE && build.prop<CHD_PROP_ROCK_BASE;
+    if(!place && build.action!=B_REMOVE && build.action!=B_COPY) return false;
+    int species=place?build.prop-CHD_PROP_PLANT_BASE:-1;
+    PlantingPick target={.part=-1,.distance=INFINITY};
+    for(int dz=-1;dz<=1;dz++) for(int dx=-1;dx<=1;dx++) {
+        if(!build_contains(cx+dx,cz+dz)) continue;
+        const QlcgLot *lot=qlcg_lot_at(build.world,cx+dx,cz+dz);
+        if(!lot || lot->type!=LOT_CUSTOM) continue;
+        const RegionData *chunk=eye?qlcg_region_chunk_at(build.region,(cx+dx-build.region->center_cx)*32.f,
+                                                       (cz+dz-build.region->center_cz)*32.f,NULL,NULL):NULL;
+        for(int i=0;i<lot->count;i++) if(build_part_belongs(lot,cx+dx,cz+dz,i))
+            pick_planting(&target,cx+dx,cz+dz,chunk,lot,i,x-dx*32,z-dz*32,species,eye,direction);
+    }
+    if(target.part<0) return target.hit;
+    const QlcgLot *lot=qlcg_lot_at(build.world,target.cx,target.cz);
+    if(build.action==B_COPY) {
+        build.prop=CHD_PROP_PLANT_BASE+qlcg_lot_planting_species(lot->parts+target.part,target.socket);
+        build.action=B_PLACE;build.filter=1;
+        return true;
+    }
+    QlcgLot next;
+    if(qlcg_lot_copy(&next,lot)) {
+        if(qlcg_lot_planting_set(next.parts+target.part,target.socket,species))
+            build_plan_lot(target.cx,target.cz,&next);
+        free(next.parts);
+    }
+    return true;
+}
 
 RegionData *build_chunk(int cx,int cz) {
     float x=(cx-build.region->center_cx)*32.f,z=(cz-build.region->center_cz)*32.f;
@@ -59,7 +160,7 @@ bool build_plant_click(int cx,int cz,float x,float z) {
     PropInstance selection=*picked;
     const PropInstance *p=&selection;
     int sx=(int)floor(p->edit_x/32.0),sz=(int)floor(p->edit_z/32.0);
-    if(!build_contains(sx,sz)) return false;
+    if(!build_parcel_hit(sx,sz,(float)(p->edit_x-(sx+.5)*32),(float)(p->edit_z-(sz+.5)*32))) return false;
     if(build.action==B_COPY) {
         build.mode=BUILD_TERRAIN;build.action=B_PLACE;build.filter=1;
         build.prop=CHD_PROP_PLANT_BASE+p->species;build.angle=p->rot_y*57.29578f;
@@ -89,14 +190,15 @@ bool build_plant_click(int cx,int cz,float x,float z) {
     build.moving_plant=false;build.message[0]=0;build_remember(a);return true;
 }
 bool build_landscape(int cx,int cz,float x,float z) {
+    if(!build_parcel_hit(cx,cz,x,z)) return false;
     BuildAction a={0};
     if(build.prop) {
         if(!build_capture(&a,cx,cz,false,true) || !place_plant(cx,cz,x,z,NULL)) {build_discard(&a,false);return false;}
         build_remember(a);return true;
     }
-    const QlcgLot *lot=build_lot();
-    int west=build.cx-lot->offset_x,north=build.cz-lot->offset_z;
-    int east=west+lot->extra_x,south=north+lot->extra_z;
+    QlcgParcel r=build_active_bounds();
+    int west=(int)floor(r.x/32.),north=(int)floor(r.z/32.);
+    int east=(int)floor((r.x+r.width-1)/32.),south=(int)floor((r.z+r.depth-1)/32.);
     bool rect=build.brush_tool==LOT_RECT,flat=build.brush_tool==LOT_FLAT;
     int start_cx=rect?build.start_cx:cx,start_cz=rect?build.start_cz:cz;
     float ax=rect?build.start_x:x,az=rect?build.start_z:z;
@@ -122,6 +224,7 @@ bool build_landscape(int cx,int cz,float x,float z) {
             .x=ax+32*(start_cx-t->cx),.z=az+32*(start_cz-t->cz),.end_x=x+32*(cx-t->cx),.end_z=z+32*(cz-t->cz),
             .strength=build.strength,.square=build.square,.fixed_target=flat || rect,.target=target,
             .joined_edges=(t->cx>west)+2*(t->cx<east)+4*(t->cz>north)+8*(t->cz<south)};
+        build_clip_brush(&brush,t->cx,t->cz);
         bool modified;
         if(!qlcg_chd_lot_apply(build.world,build_chunk(t->cx,t->cz),&brush,&modified)) {
             build_discard(&a,true);return false;

@@ -149,7 +149,7 @@ void qlcg_calendar_snapshot(const CalendarClock *clk, int utc_offset_min, Calend
 
     /* 1. 公历 */
     qlcg_jdn_to_gregorian(out->jdn, &out->gregorian.year, &out->gregorian.month, &out->gregorian.day);
-    out->gregorian.weekday = (out->jdn + 1) % 7;
+    out->gregorian.weekday = qlcg_weekday_of(out->jdn);
     out->gregorian.hour    = sec_of_day / 3600;
     out->gregorian.minute  = (sec_of_day % 3600) / 60;
     out->gregorian.second  = sec_of_day % 60;
@@ -358,7 +358,7 @@ void qlcg_calendar_format_debug(const CalendarSnapshot *snap, CalendarMode mode,
         snprintf(line3, c3, tr("calendar.debug.line3"), snap->shichen.label, snap->season_name);
     } else {
         snprintf(line1, c1, tr("calendar.debug.gregLine1"),
-                 snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
+                 snap->gregorian.year<=0?snap->gregorian.year-1:snap->gregorian.year, snap->gregorian.month, snap->gregorian.day,
                  snap->gregorian.hour, snap->gregorian.minute, snap->gregorian.second);
         if (mode == CALENDAR_GREGORIAN) {
             if (c2) line2[0] = '\0';
