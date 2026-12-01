@@ -5,6 +5,9 @@
 
 void qlcg_cave_sample_ground(const struct MacroWorld *w, float x, float z, float *h, float *water);
 bool qlcg_cave_is_geology_survey(const struct MacroWorld *w);
+enum { CAVE_LATTICE_M = 160 };
+const struct MacroWorld *qlcg_cave_geology_view(const struct MacroWorld *w);
+bool qlcg_cave_source_site(const struct MacroWorld *w,int ix,int iz,int owner,bool create,QlcgCave *out);
 bool qlcg_cave_river_site(const struct MacroWorld *w,float cx,float cz,float span,uint32_t seed,QlcgCave *out);
 bool qlcg_cave_river_group(const struct MacroWorld *w,QlcgCave *river,float cx,float cz,float span,
                            uint32_t key,QlcgCave *out);

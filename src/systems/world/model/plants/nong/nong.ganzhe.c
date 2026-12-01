@@ -1,4 +1,7 @@
 #include "nong_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(nong, ganzhe, BAMBOO, EVERGREEN, 4, 7, FORM_SITE_FRUIT | FORM_SITE_SNOW, 0);
 
 /* 甘蔗：南方高秆糖料作物 */
 void qlcg_plant_nong_ganzhe(LpBuilder *b, const PdDef *def, int season, int form) {

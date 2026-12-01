@@ -129,7 +129,7 @@ bool qlcg_farm_planter_part_work(const QlcgSettlementPart *part,const QlcgBuildi
     const CropContact *contact=crop_contact(id,PD_STATE_NORMAL,season,false);
     if(!contact) return false;
     const float *p=contact->position,*root=sk->plant_root;
-    const double *q=sk->quaternion;
+    const float *q=sk->quaternion;
     float yaw=-(float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[0]*q[0]));
     float c=cosf(yaw),s=sinf(yaw),t=p[1]/height;
     float x=root[0]+scale*(p[0]-t*root[0]),z=root[2]+scale*(p[2]-t*root[2]);

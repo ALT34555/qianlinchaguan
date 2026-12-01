@@ -322,37 +322,6 @@ int qlcg_claims_count(const MacroWorld *w,int faction) {
     return w->chunk_claims&&faction>=0&&faction<MAX_FACTIONS?w->chunk_claims->totals[faction]:0;
 }
 
-bool qlcg_claims_migrate(MacroWorld *w) {
-    if(!qlcg_claims_reserve(w,(size_t)w->faction_count*5)) return false;
-    qlcg_claims_clear(w);
-    for(int i=0;i<w->faction_count;i++) {
-        TerritoryFaction *f=w->factions+i;
-        if(!f->active) continue;
-        if(!qlcg_claims_canonical(w,&f->cx,f->cz)) {
-            float x,z;
-            qlcg_world_cell_center(w,f->flag_cell,&x,&z);
-            f->cx=(int)floorf(x/CHUNK_SIZE);f->cz=(int)floorf(z/CHUNK_SIZE);
-        }
-        f->wx=(f->cx+.5f)*CHUNK_SIZE;f->wz=(f->cz+.5f)*CHUNK_SIZE;
-        if(!qlcg_claims_add(w,f->cx,f->cz,i,QLCG_FLAG_CHUNK)) return false;
-    }
-    for(int i=0;i<w->faction_count;i++) if(w->factions[i].active) seed_neighbors(w,w->factions+i);
-    for(int i=0;i<w->faction_count;i++) {
-        const TerritoryFaction *f=w->factions+i;
-        if(!f->active) continue;
-        int previous=qlcg_civ_expansion_budget_used(w,f),restored=0;
-        if(previous>QLCG_CIV_POP_MAX*4+40) previous=QLCG_CIV_POP_MAX*4+40;
-        for(;restored<previous;restored++) {
-            int x,z;
-            if(!qlcg_claims_candidate(w,i,&x,&z)) break;
-            if(!qlcg_claims_add(w,x,z,i,QLCG_TERRITORY_CHUNK)) return false;
-        }
-        qlcg_civ_restore_expansion_budget(w,f,restored);
-    }
-    w->territory_revision++;
-    return true;
-}
-
 static void unindex(struct WorldClaims *claims,int cx,int cz) {
     size_t at=index_slot(claims,cx,cz),mask=claims->index_capacity-1;
     claims->index[at]=0;

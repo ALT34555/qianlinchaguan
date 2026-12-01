@@ -146,7 +146,7 @@ void qlcg_cave_waterfalls(WaterfallMesh *m,const RegionData *c,const QlcgCave *v
 static void river_mesh(WetMesh *m,const RegionData *c,const QlcgCave *v) {
     if(qlcg_cave_river_edited(c,v))return;
     float feed=qlcg_cave_river_feed(c,v);
-    for(int i=0;i<v->seg_count;i++){
+    for(int i=0;i<qlcg_cave_water_segments(v);i++){
         const QlcgCaveSegment *s=v->segs+i;
         if(s->water_kind && s->water_kind!=CAVE_WATER_FALL)river_surface(m,c,v,i,feed);
     }
@@ -161,7 +161,7 @@ void qlcg_cave_water_draw_chunk(TerrainChunkGPU *gpu,const RegionData *c) {
         for(int i=0;i<n;i++)plane(&mesh,c,levels[i]);
         for(int i=0;c->caves->has_river && i<c->caves->count;i++){
             const QlcgCave *v=c->caves->caves+i;
-            if(v->landform==CAVE_FORM_RIVER)river_mesh(&mesh,c,v);
+            if(v->landform==CAVE_FORM_RIVER || v->spring_outlet)river_mesh(&mesh,c,v);
         }
         if(levels!=local)free(levels);
         if(mesh.failed){free(mesh.v);return;}

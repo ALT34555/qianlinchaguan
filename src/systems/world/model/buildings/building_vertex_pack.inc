@@ -229,7 +229,7 @@ static bool read_filtered(FILE *file,unsigned offset,unsigned stored,uint8_t *fi
                           unsigned decoded,uint8_t *compressed) {
     if(stored==decoded) return read_at(file,offset,filtered,decoded);
     return compressed && read_at(file,offset,compressed,stored) &&
-        inflate_mesh(compressed,stored,filtered,decoded);
+        qlcg_inflate_raw(compressed,stored,filtered,decoded);
 }
 
 static const uint8_t *get_vertex_page(FILE *file,VertexPack *pack,unsigned index) {

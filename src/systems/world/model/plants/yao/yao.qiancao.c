@@ -1,4 +1,7 @@
 #include "yao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(yao, qiancao, FORB, HERBACEOUS, 4, 4, FORM_SITE_FRUIT, 0);
 
 #include <math.h>
 
@@ -17,15 +20,14 @@ void qlcg_plant_yao_qiancao(LpBuilder *b, const PdDef *def, int season, int form
             double t = (double)n / whorls;
             double reach = r * t * t;
             double at[3] = {base[0] + x * reach, h * t * (1.19 - .28 * t), base[2] + z * reach};
-            qlcg_pa_stem_between(b, last, at, p.height * (.019 - .008 * t), .76, p.stem);
+            qlcg_part_stem(b, STEM_HERB, 5, last, at, p.height * (.019 - .008 * t), .76, a, p.stem);
             for (int j = 0; j < 4 && !p.dry; j++) {
                 double dir = a + n * .67 + j * PI / 2;
                 double len = p.spread * (.51 - .18 * t) * p.leaf_scale;
                 double leaf_at[3] = {at[0] + cos(dir) * len * .21, at[1] + len * .11,
                                      at[2] + sin(dir) * len * .21};
                 qlcg_pa_yao_twig(b, at, leaf_at, len * .016, p.stem);
-                qlcg_pa_folded_petal(b, leaf_at, dir, len, len * .42, .23 + .16 * (j % 2) - .13 * t,
-                                  j % 2 ? p.leaf : p.shade, LP_MAT_SOLID);
+                qlcg_part_leaf(b, LEAF_LANCE, 0, leaf_at, dir, len, len * .42, (len)*sin(.23 + .16 * (j % 2) - .13 * t), 0, j % 2 ? p.leaf : p.shade, LP_MAT_SOLID);
             }
             for (int axis = 0; axis < 3; axis++) last[axis] = at[axis];
         }

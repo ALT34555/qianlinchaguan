@@ -140,8 +140,8 @@ void qlcg_world_seed_flag_settlement(MacroWorld *w,const TerritoryFaction *f,boo
     }
 }
 
-/* 旧档地质沿用创世原旗位 */
-static void seed_legacy_flags(MacroWorld *w) {
+/* 固定数量世界的随机落旗 */
+static void seed_fixed_count_flags(MacroWorld *w) {
     int N=w->cell_count;
     uint32_t rng = w->opt.seed ^ 0xA5A55A5Au;
     int target_civs = qlcg_clampi(w->opt.initial_civ_limit, 0, 48);
@@ -319,7 +319,7 @@ static bool build_civilizations(MacroWorld *w, bool seed_settlements) {
 
     if (habitat) qlcg_civ_place_groups(w,index);
     else if (density) qlcg_civ_place_candidates(w,candidates,candidate_count);
-    else seed_legacy_flags(w);
+    else seed_fixed_count_flags(w);
     free(candidates);
 
     bool ok=!habitat || qlcg_polity_generate(w,w->opt.polity_depth_max);

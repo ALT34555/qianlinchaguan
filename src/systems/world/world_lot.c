@@ -855,7 +855,7 @@ bool qlcg_lot_preset(QlcgLot *lot,int pack,uint32_t seed,int turn) {
 typedef struct { float x,z,rx,rz,c,s; } Footprint;
 static Footprint footprint(const QlcgSettlementPart *p) {
     const QlcgBuildingModel *m=qlcg_lot_model(p->model);
-    const double *lo=m->bounds_min,*hi=m->bounds_max;
+    const float *lo=m->bounds_min,*hi=m->bounds_max;
     float x=(float)(hi[0]+lo[0])*.5f*p->scale,z=(float)(hi[2]+lo[2])*.5f*p->scale;
     float c=cosf(p->yaw),s=sinf(p->yaw);
     if((m->kind==QLCG_BUILDING_ROOM || (m->kind==QLCG_BUILDING_YARD && (qlcg_lot_manor_id(p->model) ||
@@ -984,6 +984,23 @@ bool qlcg_lot_fits_rect(const QlcgLot *lot,const QlcgSettlementPart *p,QlcgParce
     if(mounted_pillar(p)) {a.x=p->x;a.z=p->z;rx=rz=0;}
     return a.x-rx>=r.x-.01f && a.x+rx<=r.x+r.width+.01f &&
            a.z-rz>=r.z-.01f && a.z+rz<=r.z+r.depth+.01f;
+}
+QlcgParcel qlcg_lot_footprint(const QlcgLot *lot) {
+    if(lot->type!=LOT_PRESET && lot->type!=LOT_FLAG)
+        return (QlcgParcel){-16-32*lot->offset_x,-16-32*lot->offset_z,32*(lot->extra_x+1),32*(lot->extra_z+1),lot->type};
+    QlcgParcel r={-16,-16,32,32,lot->type,lot->seed,(uint8_t)lot->pack,(uint8_t)lot->turn};
+    if(!lot->count) return r;
+    for(int axis=0;axis<2;axis++) {
+        int *size=axis?&r.depth:&r.width,*origin=axis?&r.z:&r.x;
+        for(int span=16;span<32;span+=8) {
+            *size=span;*origin=-span/2;
+            bool fits=true;
+            for(int i=0;i<lot->count && fits;i++) fits=qlcg_lot_fits_rect(lot,lot->parts+i,r);
+            if(fits) break;
+            *size=32;*origin=-16;
+        }
+    }
+    return r;
 }
 bool qlcg_lot_fits(const QlcgLot *lot,const QlcgSettlementPart *p) {
     if(lot->parcel_count) {
@@ -1450,7 +1467,7 @@ bool qlcg_lot_facility(const MacroWorld *w,const TerritoryFaction *f,bool tea,Ql
             }
             QlcgSettlementPart p=relative_part(w,f,e,i);
             if(mount) {
-                const double *v=mount->position,*q=mount->quaternion;float c=cosf(p.yaw),s=sinf(p.yaw);
+                const float *v=mount->position,*q=mount->quaternion;float c=cosf(p.yaw),s=sinf(p.yaw);
                 p.x+=(float)(c*v[0]-s*v[2])*p.scale;p.z+=(float)(s*v[0]+c*v[2])*p.scale;
                 if(tea) p.yaw-=(float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[0]*q[0]));
             }
@@ -1547,26 +1564,7 @@ void qlcg_lot_free(MacroWorld *w) {
 static float fixed(QlCodec *io,float v,float units) {
     return (int16_t)qlcg_io_uint(io,(uint16_t)(int16_t)lroundf(v*units),2)/units;
 }
-static bool migrate_merchant_preset(QlcgLot *lot) {
-    QlcgLot replacement={0};
-    if(!qlcg_lot_preset(&replacement,lot->pack,lot->seed,lot->turn)) return false;
-    unsigned total=0,left=0;
-    for(int i=0;i<lot->count;i++) {
-        total+=lot->parts[i].work_total;
-        left+=lot->parts[i].work_left;
-    }
-    for(int i=0;total && i<replacement.count;i++) {
-        QlcgSettlementPart *p=replacement.parts+i;
-        qlcg_lot_start_part(p);
-        p->work_left=(uint16_t)(((uint64_t)p->work_total*left+total-1)/total);
-    }
-    free(lot->parts);
-    lot->parts=replacement.parts;
-    lot->count=replacement.count;
-    return valid(lot);
-}
-
-static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part,unsigned version) {
+static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part) {
     const QlcgBuildingItem *item=io->reading?NULL:qlcg_building_item_from_handle(part->model);
     unsigned model=(unsigned)qlcg_io_uint(io,item?UINT16_MAX:(unsigned)part->model,2);
     if(!io->ok) return false;
@@ -1575,7 +1573,6 @@ static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part,unsigned versi
         part->model=(int)model;
         return true;
     }
-    if(version<3) return false;
 
     char id[QLCG_BUILDING_ITEM_ID_BYTES]={0};
     size_t size=item?strlen(item->model.id):0;
@@ -1586,7 +1583,7 @@ static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part,unsigned versi
     qlcg_io_bytes(io,id,size);
     if(!io->ok || memchr(id,0,size)) return false;
     if(io->reading) part->model=qlcg_building_item_handle(id);
-    if(version>=6) {
+    {
         unsigned w=0,h=0,d=0;
         unsigned fitted=(unsigned)qlcg_io_uint(io,!io->reading &&
             qlcg_building_item_fit_info(part->model,NULL,&w,&h,&d),1);
@@ -1600,39 +1597,26 @@ static bool part_model_codec(QlCodec *io,QlcgSettlementPart *part,unsigned versi
             return part->model>=QLCG_BUILDING_ITEM_BASE;
         }
     }
-    unsigned width,depth;
-    if(qlcg_building_item_frame_size(part->model,&width,&depth)) {
-        if(version<5) return false;
-        /* 屋架宽深按厘米独立保存。 */
-        width=(unsigned)qlcg_io_uint(io,width,2);
-        depth=(unsigned)qlcg_io_uint(io,depth,2);
-        if(!io->ok) return false;
-        if(io->reading) part->model=qlcg_building_item_frame_handle(width,depth);
-    }
     return part->model>=QLCG_BUILDING_ITEM_BASE;
 }
 
-static bool saved_material_codec(QlCodec *io,QlcgSavedMaterial *material,unsigned version) {
+static bool saved_material_codec(QlCodec *io,QlcgSavedMaterial *material) {
     material->material=(uint8_t)qlcg_io_uint(io,material->material,1);
     material->controls=(uint32_t)qlcg_io_uint(io,material->controls,4);
-    if(version>=9) material->texture_depth=(uint8_t)qlcg_io_uint(io,material->texture_depth,1);
-    else if(material->texture_depth) return false;
-    return io->ok && qlcg_saved_material_valid(*material) && (version>=8 || !(material->controls&QLCG_MATERIAL_TEXTURE_SET));
+    material->texture_depth=(uint8_t)qlcg_io_uint(io,material->texture_depth,1);
+    return io->ok && qlcg_saved_material_valid(*material);
 }
 
-static bool appearance_codec(QlCodec *io,QlcgBuildingAppearance *appearance,unsigned version) {
+static bool appearance_codec(QlCodec *io,QlcgBuildingAppearance *appearance) {
     uint32_t mask=(uint32_t)qlcg_io_uint(io,appearance->mask,4);
     if (!io->ok || !mask || (mask >> QLCG_BMAT_COUNT)) return false;
     for (int i=0;i<QLCG_BMAT_COUNT;i++) if (mask & (1u<<i)) {
         QlcgSurfaceFinish value=qlcg_io_uint(io,(uint32_t)appearance->slots[i],4);
         uint8_t depth=appearance->texture_depths[i];
         if(value&QLCG_FINISH_CUSTOM) {
-            if(version<7) return false;
             uint64_t controls=qlcg_io_uint(io,appearance->slots[i]>>32,4);
-            if(version<8 && (controls&QLCG_MATERIAL_TEXTURE_SET)) return false;
             value|=controls<<32;
-            if(version>=9) depth=(uint8_t)qlcg_io_uint(io,depth,1);
-            else if(depth) return false;
+            depth=(uint8_t)qlcg_io_uint(io,depth,1);
         }
         if (!io->ok || !value || !qlcg_surface_assign_with_depth(appearance,i,value,depth)) return false;
     }
@@ -1673,14 +1657,14 @@ static bool plantings_codec(QlCodec *io,QlcgSettlementPart *part) {
     return true;
 }
 
-static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
+static bool lot_codec(QlCodec *io,QlcgLotEntry *e) {
     QlcgLot *l=&e->lot;
     e->cx=qlcg_io_i32(io,e->cx);e->cz=qlcg_io_i32(io,e->cz);
     e->faction=qlcg_io_i32(io,e->faction);
     e->expires=qlcg_io_f64(io,e->expires);
     if (!isfinite(e->expires) || e->expires<0 || e->faction < -1 ||
         ((e->faction==-1)!=(e->expires>0))) return false;
-    if(version>=11) {
+    {
         l->parcel_count=(unsigned)qlcg_io_uint(io,l->parcel_count,1);
         if(l->parcel_count>QLCG_PARCELS_PER_CELL) return false;
         for(unsigned i=0;i<l->parcel_count;i++) {
@@ -1689,6 +1673,11 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
             p->z=(int)qlcg_io_uint(io,p->z+QLCG_PARCEL_MAX+16,2)-QLCG_PARCEL_MAX-16;
             p->width=(int)qlcg_io_uint(io,p->width,2);p->depth=(int)qlcg_io_uint(io,p->depth,2);
             p->type=(int)qlcg_io_uint(io,p->type,2);
+            if(p->type==LOT_PRESET) {
+                p->pack=(uint8_t)qlcg_io_uint(io,p->pack,1);
+                p->turn=(uint8_t)qlcg_io_uint(io,p->turn,1);
+                p->seed=(uint32_t)qlcg_io_uint(io,p->seed,4);
+            }
         }
     }
     /* 最高位标记含网格槽与地基标志的记录 */
@@ -1699,11 +1688,8 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
         unsigned offset=(unsigned)qlcg_io_uint(io,l->offset_x|(l->offset_z<<4),1);
         l->extra_x=size&15;l->extra_z=size>>4;l->offset_x=offset&15;l->offset_z=offset>>4;
     }
-    bool has_slot=(code&0x8000u)!=0;
+    if(!(code&0x8000u)) return false;
     l->type=(int)(code&0x3fffu);l->pack=(int)qlcg_io_uint(io,l->pack,1);
-    bool legacy=io->reading && version<2;
-    bool merchant_preset=legacy && l->type==LOT_PRESET && l->pack==LOT_REASSIGNED_TENT_STYLE;
-    if(legacy) l->pack=qlcg_lot_legacy_style(l->pack);
     l->turn=(int)qlcg_io_uint(io,l->turn,1);l->seed=(uint32_t)qlcg_io_uint(io,l->seed,4);
     l->flag_moved=qlcg_io_bool(io,l->flag_moved);l->flag_x=fixed(io,l->flag_x,100);l->flag_z=fixed(io,l->flag_z,100);
     qlcg_io_string(io,l->crop,sizeof(l->crop));
@@ -1738,25 +1724,23 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
     }
     l->count=(int)qlcg_io_uint(io,l->count,2);
     if(io->reading && l->count) {
-        if(!io->ok || (io->limit-io->bytes)/(has_slot?16:14)<(unsigned)l->count) return false;
+        if(!io->ok || (io->limit-io->bytes)/16<(unsigned)l->count) return false;
         l->parts=calloc(l->count,sizeof(*l->parts));
         if(!l->parts) return false;
     }
     for(int i=0;io->ok && i<l->count;i++) {
         QlcgSettlementPart p=l->parts[i];
         if (!io->reading && p.planned) return false;
-        if(!part_model_codec(io,&p,version)) return false;
+        if(!part_model_codec(io,&p)) return false;
         p.parent=(int)qlcg_io_uint(io,p.parent+1,2)-1;
-        if(legacy) p.model=qlcg_lot_legacy_model(p.model);
         p.x=fixed(io,p.x,100);p.y=fixed(io,p.y,100);p.z=fixed(io,p.z,100);
         p.yaw=fixed(io,remainderf(p.yaw,6.28318530718f),5729.577951f);
         p.scale=fixed(io,p.scale,1000);
-        if(has_slot) {
+        {
             unsigned slot=(unsigned)qlcg_io_uint(io,p.slot<0?255u:(unsigned)p.slot,1);
             p.slot=slot==255?-1:(int)slot;
             unsigned flags=(unsigned)qlcg_io_uint(io,p.flags|(p.work_total?8u:0u)|(p.appearance.mask?16u:0u)|
                 (p.planting_count?32u:0u)|(p.primary_entrance?128u:0u),1);
-            if (flags & ~(version>=10?255u:version>=4?(63u|QLCG_PART_SURFACE):15u)) return false;
             p.flags=flags&(7u|QLCG_PART_SURFACE);
             p.primary_entrance=(flags&128u)!=0;
             if (p.flags&QLCG_PART_ANCHOR) {
@@ -1767,54 +1751,25 @@ static bool lot_codec(QlCodec *io,QlcgLotEntry *e,unsigned version) {
                 p.work_left=(uint16_t)qlcg_io_uint(io,p.work_left,2);
                 if (!p.work_total || p.work_left>p.work_total) return false;
             }
-            if ((flags&16u) && !appearance_codec(io,&p.appearance,version)) return false;
+            if ((flags&16u) && !appearance_codec(io,&p.appearance)) return false;
             if ((flags&32u) && (l->type!=LOT_CUSTOM || !plantings_codec(io,&p))) return false;
-        } else p.slot=-1;
+        }
         if(io->reading) l->parts[i]=p;
     }
-    return io->ok && valid(l) && (!merchant_preset || migrate_merchant_preset(l));
+    return io->ok && valid(l);
 }
-static unsigned custom_lot_version(uint32_t controls,uint8_t depth) {
-    if(depth) return 9;
-    return controls&QLCG_MATERIAL_TEXTURE_SET?8:7;
-}
-
 bool qlcg_lot_write(FILE *file,const MacroWorld *w) {
-    unsigned version=w->zone_count?11:3;
-    for(const QlcgLotEntry *e=w->lots;e && version<11;e=e->next) if(e->lot.parcel_count) version=11;
-    for(unsigned i=0;i<w->saved_material_count && version<9;i++) {
-        const QlcgSavedMaterial *material=w->saved_materials+i;
-        unsigned required=custom_lot_version(material->controls,material->texture_depth);
-        if(required>version) version=required;
-    }
-    for(const QlcgLotEntry *e=w->lots;e && version<10;e=e->next) {
-        for(int i=0;i<e->lot.count && version<10;i++) {
-            const QlcgSettlementPart *part=e->lot.parts+i;
-            if(part->primary_entrance) {version=10;break;}
-            if(part->appearance.mask) for(int j=0;j<QLCG_BMAT_COUNT;j++) {
-                QlcgSurfaceFinish finish=part->appearance.slots[j];
-                if(!(finish&QLCG_FINISH_CUSTOM)) continue;
-                unsigned required=custom_lot_version((uint32_t)(finish>>32),part->appearance.texture_depths[j]);
-                if(required>version) version=required;
-                if(version==9) break;
-            }
-            if(version<6 && qlcg_building_item_fit_info(part->model,NULL,NULL,NULL,NULL)) version=6;
-            else if(version<5 && qlcg_building_item_frame_size(part->model,NULL,NULL)) version=5;
-            else if(version<4 && (part->appearance.mask || part->planting_count ||
-                                  (part->flags&QLCG_PART_SURFACE))) version=4;
-        }
-    }
-    long start=qlcg_section_begin_ver(file,"LOT1",version);
+    long start=qlcg_section_begin_ver(file,QLCG_LOT_SECTION_MAGIC,QLCG_LOT_SECTION_VERSION);
     if(start<0) return false;
     QlCodec io=qlcg_codec(file,false,QLCG_FILE_LIMIT);
-    if(version>=7) {
+    {
         qlcg_io_uint(&io,w->saved_material_count,2);
         for(unsigned i=0;i<w->saved_material_count;i++) {
             QlcgSavedMaterial material=w->saved_materials[i];
-            if(!saved_material_codec(&io,&material,version)) return false;
+            if(!saved_material_codec(&io,&material)) return false;
         }
     }
-    if(version>=11) {
+    {
         qlcg_io_uint(&io,w->zone_count,4);
         for(int i=0;i<w->zone_count;i++) {
             QlcgZone z=w->zones[i];
@@ -1825,31 +1780,32 @@ bool qlcg_lot_write(FILE *file,const MacroWorld *w) {
     }
     for(const QlcgLotEntry *e=w->lots;e;e=e->next) {
         QlcgLotEntry copy=*e;
-        if(!lot_codec(&io,&copy,version)) return false;
+        if(!lot_codec(&io,&copy)) return false;
     }
     return qlcg_section_finish(file,start);
 }
 bool qlcg_lot_read(FILE *file,long limit,MacroWorld *w) {
     long end;
     uint32_t version;
-    if(!qlcg_section_open_ver(file,"LOT1",limit,QLCG_LOT_SECTION_VERSION,&version,&end)) return false;
-    return qlcg_lot_read_payload(file,end,version,w);
+    if(!qlcg_section_open_ver(file,QLCG_LOT_SECTION_MAGIC,limit,QLCG_LOT_SECTION_VERSION,&version,&end) ||
+       version!=QLCG_LOT_SECTION_VERSION) return false;
+    return qlcg_lot_read_payload(file,end,w);
 }
 
-bool qlcg_lot_read_payload(FILE *file,long end,uint32_t version,MacroWorld *w) {
+bool qlcg_lot_read_payload(FILE *file,long end,MacroWorld *w) {
     long start=ftell(file);
-    if (start<0 || end<start || end>QLCG_FILE_LIMIT || version<1 || version>QLCG_LOT_SECTION_VERSION) return false;
+    if (start<0 || end<start || end>QLCG_FILE_LIMIT) return false;
     QlCodec io=qlcg_codec(file,true,end-start);
-    unsigned materials=version>=7?(unsigned)qlcg_io_uint(&io,0,2):0;
-    if(!io.ok || materials>(io.limit-io.bytes)/(version>=9?6:5)) return false;
+    unsigned materials=(unsigned)qlcg_io_uint(&io,0,2);
+    if(!io.ok || materials>(io.limit-io.bytes)/6) return false;
     QlcgSavedMaterial *palette=w && materials?malloc(materials*sizeof(*palette)):NULL;
     if(w && materials && !palette) return false;
     for(unsigned i=0;i<materials;i++) {
         QlcgSavedMaterial material={0};
-        if(!saved_material_codec(&io,&material,version)) {free(palette);return false;}
+        if(!saved_material_codec(&io,&material)) {free(palette);return false;}
         if(palette) palette[i]=material;
     }
-    unsigned zones=version>=11?(unsigned)qlcg_io_uint(&io,0,4):0;
+    unsigned zones=(unsigned)qlcg_io_uint(&io,0,4);
     if(!io.ok || zones>QLCG_MAX_CHUNK_CLAIMS || zones>(io.limit-io.bytes)/11) {free(palette);return false;}
     QlcgZone *zone_data=zones?malloc(zones*sizeof(*zone_data)):NULL;
     if(zones && !zone_data) {free(palette);return false;}
@@ -1866,7 +1822,7 @@ bool qlcg_lot_read_payload(FILE *file,long end,uint32_t version,MacroWorld *w) {
         QlcgLotEntry *e=calloc(1,sizeof(*e));
         if(!e) {ok=false;break;}
         *tail=e;tail=&e->next;e->prev=prev;
-        ok=++count<=QLCG_MAX_CHUNK_CLAIMS && lot_codec(&io,e,version) && e->faction<MAX_FACTIONS &&
+        ok=++count<=QLCG_MAX_CHUNK_CLAIMS && lot_codec(&io,e) && e->faction<MAX_FACTIONS &&
            (!prev || prev->cz<e->cz || (prev->cz==e->cz && prev->cx<e->cx));
         if(ok && w) {
             const QlcgChunkClaim *claim=qlcg_claims_at(w,e->cx,e->cz);

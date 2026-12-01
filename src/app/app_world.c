@@ -8,7 +8,7 @@
 #include "ui/ui_input.h"
 #include "systems/world/ice_runtime.h"
 #include "systems/world/precip.h"
-#include "systems/world/hydrology_archive.h"
+#include "systems/world/hydrology/hydrology_archive.h"
 #include "systems/world/climate_season.h"
 #include "systems/world/world_infinite.h"
 #include "systems/world/faction_naming.h"
@@ -345,7 +345,7 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
         qlcg_river_archive_free(rivers);free(rivers);
         app_push_toast_k(UI_TOAST_ERROR,NULL,tr("world.load.failed"));return false;
     }
-    MacroWorld *loaded=qlcg_world_generate_for_load(&g_app.creator_opt,rivers->river_archive,slot->disk_version);
+    MacroWorld *loaded=qlcg_world_generate_for_load(&g_app.creator_opt,rivers->river_archive);
     free(rivers);
     if (!loaded || !qlcg_saves_restore_deltas(loaded, slot, offset, size)) {
         if (loaded) qlcg_world_free(loaded);
@@ -353,30 +353,8 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
         return false;
     }
     loaded->spirit_walk=slot->spirit_walk;
-    int upgraded=qlcg_world_upgrade_terrain(loaded);
-    if(upgraded<0) {
-        qlcg_world_free(loaded);
-        app_push_toast_k(UI_TOAST_ERROR,NULL,tr(upgraded==-2?"world.load.editedTerrain":"world.load.incompatibleTerrain"));
-        return false;
-    }
-    char converted_id[64]={0}, converted_name[256];
-    if(upgraded) {
-        CalendarClock converted_clock;
-        qlcg_calendar_init(&converted_clock,slot->calendar_mode,slot->year,slot->month,slot->day,slot->mystery_time_speed);
-        converted_clock.unix_ms=slot->unix_ms;
-        char prefix[221],message[256];int converted_slot;
-        ui_u8_copy(prefix,sizeof(prefix),slot->world_name);
-        snprintf(converted_name,sizeof(converted_name),"%s · C11-14",prefix);
-        if(!qlcg_saves_write_slot_named(loaded,&converted_clock,&slot->atlas_display,slot->player_x,slot->player_y,slot->player_z,
-            slot->player_yaw,slot->player_pitch,slot->flying,slot->mystery_menu_auto_pause,"",converted_name,SAVE_SLOT_MANUAL_1,
-            "C11-14",converted_id,sizeof(converted_id),&converted_slot,message,sizeof(message))) {
-            qlcg_world_free(loaded);app_push_toast_k(UI_TOAST_ERROR,NULL,message);return false;
-        }
-    }
-    /* 冰编辑已读入；缺表时补建空编辑 */
-    if (!loaded->ice_state) loaded->ice_state = qlcg_ice_world_create();
     app_replace_world(loaded);
-    qlcg_world_rebuild_atlas_fields(g_app.world);
+    qlcg_faction_fill_missing_names(g_app.world);
 
     g_app.atlas.display = slot->atlas_display;
     qlcg_normalize_atlas_display(&g_app.atlas.display);
@@ -393,7 +371,6 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     g_app.world_menu_auto_pause = slot->mystery_menu_auto_pause;
     snprintf(g_app.save_name, sizeof(g_app.save_name), "%s",
              slot->world_name[0] ? slot->world_name : slot->opt.world_name);
-    if(converted_id[0]) ui_u8_copy(g_app.save_name,sizeof(g_app.save_name),converted_name);
     g_app.clock.unix_ms = slot->unix_ms;
     qlcg_calendar_advance(&g_app.clock, 0.0f);
     qlcg_calendar_snapshot(&g_app.clock, 0, &g_app.snap);
@@ -429,11 +406,10 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     g_app.esc_paused = false;
     g_app.save_idle_s = 0.0f;
     g_app.auto_save_flash = 0.0f;
-    ui_u8_copy(g_app.current_save_id,sizeof(g_app.current_save_id),converted_id[0]?converted_id:slot->id);
+    ui_u8_copy(g_app.current_save_id,sizeof(g_app.current_save_id),slot->id);
     char msg[128];
     snprintf(msg, sizeof(msg), tr("world.load.done"), slot->world_name);
     app_push_toast(msg);
-    if(converted_id[0]) app_push_toast(tr("world.load.convertedTerrain"));
     return true;
 }
 

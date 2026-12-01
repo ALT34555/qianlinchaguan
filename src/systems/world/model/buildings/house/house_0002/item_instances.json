@@ -1,29 +1,29 @@
 {
   "house_0002_room_1_tusks": [
-    ["item_roofs_roof_139",0,0.12500004,-0.1803304,0]
+    ["item_roofs_nestedconeroof_1",0,0.12500004,-0.1803304,0,1.02597385,1.01265823,1.02498184]
   ],
   "house_0002_room_1_warspears": [
-    ["item_roofs_roof_139",0,0.12500004,-0.1803304,0]
+    ["item_roofs_nestedconeroof_1",0,0.12500004,-0.1803304,0,1.02597385,1.01265823,1.02498184]
   ],
   "house_0002_room_1_patchfur": [
-    ["item_roofs_roof_139",0,0.12500004,-0.1803304,0]
+    ["item_roofs_nestedconeroof_1",0,0.12500004,-0.1803304,0,1.02597385,1.01265823,1.02498184]
   ],
   "house_0002_room_1_barricade": [
-    ["item_roofs_roof_139",0,0.12500004,-0.1803304,0]
+    ["item_roofs_nestedconeroof_1",0,0.12500004,-0.1803304,0,1.02597385,1.01265823,1.02498184]
   ],
   "house_0002_room_1_shrine": [
-    ["item_roofs_roof_139",0,0.12500004,-0.1803304,0]
+    ["item_roofs_nestedconeroof_1",0,0.12500004,-0.1803304,0,1.02597385,1.01265823,1.02498184]
   ],
   "house_0002_yard_1_campfire": [
-    ["item_fire_sources_campfire_2",-0.00175306,-0.25190025,-0.27611256,0]
+    ["item_fire_sources_spitfire_1",-0.00175306,-0.25190025,-0.27611256,0]
   ],
   "house_0002_door_1_woodplank": [
-    ["item_doors_door_7",0,-0.2,0.03729787,0]
+    ["item_doors_paneldoor_1",0,-0.2,0.03729787,0,1.04347826,1.02398924,1.182242]
   ],
   "house_0002_door_1_boneplank": [
-    ["item_doors_door_8",0,-0.2,0.1,0]
+    ["item_doors_paneldoor_1",0,-0.2,0.1,0,1.04347826,1.26791106,1.6443669]
   ],
   "house_0002_door_1_leafplank": [
-    ["item_doors_door_9",0,-0.2,0.13916937,0]
+    ["item_doors_paneldoor_1",0,-0.2,0.13916937,0,1.04347826,1.0425353,1.98129726]
   ]
 }

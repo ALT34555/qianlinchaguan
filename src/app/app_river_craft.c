@@ -1,6 +1,6 @@
 /* 舆图河道草稿编辑器 */
 #include "app_state.h"
-#include "systems/world/hydrology_archive.h"
+#include "systems/world/hydrology/hydrology_archive.h"
 #include "atlas/atlas_tiles.h"
 #include "ui/pages/game/hud_layout.h"
 #include "ui/pages/game/view_atlas_layers.h"

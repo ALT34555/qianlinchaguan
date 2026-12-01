@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, redaitun, SUBMERGED, AQUATIC, 12, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 热带茨藻：羽状沉水叶，畏寒 */
 void qlcg_plant_shui_redaitun(LpBuilder *b, const PdDef *def, int season, int form) {

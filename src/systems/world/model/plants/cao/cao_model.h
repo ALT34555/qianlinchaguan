@@ -10,11 +10,6 @@ enum {
     HERB_STRAP, HERB_ROSETTE, HERB_CUSHION, HERB_SUAEDA, HERB_SALICORNIA
 };
 
-/* 叶片形态 */
-enum {
-    HERB_LEAF_LINEAR = 0, HERB_LEAF_STRAP, HERB_LEAF_ROUND, HERB_LEAF_FERN, HERB_LEAF_SCALE
-};
-
 /* 花序与果序 */
 enum {
     HERB_HEAD_NONE = 0, HERB_HEAD_SPIKE, HERB_HEAD_PANICLE, HERB_HEAD_RACEME,
@@ -37,7 +32,7 @@ typedef struct {
     double height_scale, spread_scale;
     int cushion_lobes;
     double leaf_len, leaf_width, arch, plump;
-    int leaf_form, bloom_form, fruit_form;
+    int bloom_form, fruit_form;
     double bloom_size, fruit_size;
 } HerbProfile;
 

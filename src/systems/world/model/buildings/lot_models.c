@@ -64,15 +64,52 @@ int qlcg_lot_energy_level(int sockets) {
     while (level<9 && sockets>maximum[level]) level++;
     return level;
 }
+static int part_energy_sockets(const QlcgSettlementPart *part) {
+    const QlcgBuildingModel *model=qlcg_lot_model(part->model);
+    int total=0;
+    for(int i=0;model && i<model->socket_count;i++) {
+        const char *name=model->sockets[i].name;
+        if((!strncmp(name,"socket_light",12) && (!name[12] || name[12]=='_')) ||
+           (!strncmp(name,"socket_fire",11) && (!name[11] || name[11]=='_'))) total++;
+    }
+    return total;
+}
 static int energy_sockets(const QlcgLot *lot) {
     int total=0;
-    for (int i=0;i<lot->count;i++) {
-        const QlcgBuildingModel *m=qlcg_lot_model(lot->parts[i].model);
-        for (int j=0;m && j<m->socket_count;j++) {
-            const char *name=m->sockets[j].name;
-            if ((!strncmp(name,"socket_light",12) && (!name[12] || name[12]=='_')) ||
-                (!strncmp(name,"socket_fire",11) && (!name[11] || name[11]=='_'))) total++;
+    for(int i=0;i<lot->count;i++) total+=part_energy_sockets(lot->parts+i);
+    return total;
+}
+int qlcg_lot_parcel_energy(const MacroWorld *owner,int cx,int cz,QlcgParcel rect,int *sockets) {
+    if(sockets) *sockets=0;
+    if(!owner || !rect.width || !rect.depth) return 0;
+    if(rect.type==LOT_PRESET) return 1+qlcg_lot_style_level(rect.pack);
+    if(rect.type!=LOT_CUSTOM) return 0;
+    int west=(int)floor((rect.x+16)/32.),north=(int)floor((rect.z+16)/32.);
+    int east=(int)floor((rect.x+rect.width+15)/32.),south=(int)floor((rect.z+rect.depth+15)/32.);
+    int total=0;
+    for(int dz=north;dz<=south;dz++) for(int dx=west;dx<=east;dx++) {
+        const QlcgLot *lot=qlcg_lot_local(owner,cx+dx,cz+dz);
+        if(!lot || lot->type!=LOT_CUSTOM) continue;
+        QlcgParcel local=rect;
+        local.x-=dx*32;local.z-=dz*32;
+        for(int i=0;i<lot->count;i++) {
+            int root=i;
+            while(lot->parts[root].parent>=0) root=lot->parts[root].parent;
+            if(qlcg_parcel_contains(local,lot->parts[root].x,lot->parts[root].z))
+                total+=part_energy_sockets(lot->parts+i);
         }
+    }
+    if(sockets) *sockets=total;
+    return 1+qlcg_lot_energy_level(total);
+}
+int qlcg_lot_daily_energy(const MacroWorld *owner,int cx,int cz,const QlcgLot *lot) {
+    if(!lot || !lot->parcel_count) return qlcg_lot_energy(owner,cx,cz,lot,NULL);
+    int total=0;
+    const QlcgParcel cell={-16,-16,32,32};
+    for(unsigned i=0;i<lot->parcel_count;i++) {
+        QlcgParcel rect=lot->parcels[i];
+        if(qlcg_parcel_contains(cell,rect.x+rect.width*.5,rect.z+rect.depth*.5))
+            total+=qlcg_lot_parcel_energy(owner,cx,cz,rect,NULL);
     }
     return total;
 }
@@ -92,13 +129,13 @@ int qlcg_lot_energy(const MacroWorld *owner,int cx,int cz,const QlcgLot *lot,int
     return 1+qlcg_lot_energy_level(total);
 }
 static float socket_yaw(const QlcgBuildingSocket *socket) {
-    const double *q=socket->quaternion;
+    const float *q=socket->quaternion;
     return (float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[2]*q[2]));
 }
 
 static void align_socket(const QlcgSettlementPart *host,const QlcgBuildingSocket *socket,QlcgSettlementPart *part) {
     float c=cosf(host->yaw),s=sinf(host->yaw);
-    const double *p=socket->position;
+    const float *p=socket->position;
     part->x=host->x+(float)(c*p[0]-s*p[2])*host->scale;
     part->z=host->z+(float)(s*p[0]+c*p[2])*host->scale;
     part->y=host->y+(float)p[1]*host->scale;
@@ -157,7 +194,7 @@ float qlcg_lot_frame_edge_distance(const QlcgSettlementPart *frame,int side,floa
     const QlcgBuildingItem *item=qlcg_building_item_from_handle(frame->model);
     if(!item || item->category!=QLCG_ITEM_FRAME || frame->parent>=0 ||
        !(frame->scale>0) || (unsigned)side>=4) return INFINITY;
-    const double *low=item->model.bounds_min,*high=item->model.bounds_max;
+    const float *low=item->model.bounds_min,*high=item->model.bounds_max;
     float c=cosf(frame->yaw),s=sinf(frame->yaw);
     float dx=(x-frame->x)/frame->scale,dz=(z-frame->z)/frame->scale;
     float lx=c*dx+s*dz,lz=c*dz-s*dx;
@@ -294,7 +331,7 @@ static bool frame_wall(const QlcgSettlementPart *host,QlcgSettlementPart *wall) 
     int handle=qlcg_building_item_fitted(wall->model,cm[(side&1)?2:0],cm[1],0);
     if(handle<0) return false;
     const QlcgBuildingModel *board=qlcg_lot_model(handle),*frame=qlcg_lot_model(host->model);
-    const double *low=frame->bounds_min,*high=frame->bounds_max;
+    const float *low=frame->bounds_min,*high=frame->bounds_max;
     float x=(float)(low[0]+high[0])*.5f*host->scale,z=(float)(low[2]+high[2])*.5f*host->scale;
     const float edge=(float)board->bounds_max[2];
     switch(side) {
@@ -441,7 +478,7 @@ static bool horizontal_decoration(const QlcgSettlementPart *host,QlcgSettlementP
     const float c=cosf(host->yaw),s=sinf(host->yaw);
     const float dx=(fixture->x-host->x)/host->scale,dz=(fixture->z-host->z)/host->scale;
     float x=c*dx+s*dz,z=c*dz-s*dx;
-    const double *a=item->model.bounds_min,*b=item->model.bounds_max;
+    const float *a=item->model.bounds_min,*b=item->model.bounds_max;
     const float r=fixture->scale/host->scale,turn=fixture->yaw-host->yaw;
     const float ca=cosf(turn),sa=sinf(turn);
     const float cx=(float)(a[0]+b[0])*.5f*r,cz=(float)(a[2]+b[2])*.5f*r;
@@ -468,7 +505,7 @@ bool qlcg_lot_wall_surface(const QlcgSettlementPart *wall,QlcgSettlementPart *fi
        !item || (item->category!=QLCG_ITEM_DOOR && item->category!=QLCG_ITEM_WINDOW && !decor) ||
        (decor && !(fixture->scale>0))) return false;
     const QlcgBuildingModel *host=&board->model,*model=&item->model;
-    const double *low=host->bounds_min,*high=host->bounds_max;
+    const float *low=host->bounds_min,*high=host->bounds_max;
     const int axis=high[2]-low[2]>high[0]-low[0]?2:0,normal=2-axis;
     const bool window=item->category==QLCG_ITEM_WINDOW;
     int fitted=-1;

@@ -3,7 +3,6 @@
 #define QLCG_SURFACE_INTERNAL_H
 
 #include "planet_macro.h"
-
 PropInstance *qlcg_region_add_rock(RegionData *reg, int rock, float x, float z,
                                    float ground, uint32_t seed, int season);
 
@@ -40,7 +39,6 @@ bool  push_sparse_delta(MacroWorld *w, EngToolType tool, float wx, float wz,
 bool  qlcg_eng_has_delta_capacity(const MacroWorld *w, int count);
 void  qlcg_eng_append_delta(MacroWorld *w, SparseDeltaRecord delta, uint8_t origin);
 bool  qlcg_eng_remove_local_deltas(MacroWorld *w, int first, int end);
-uint8_t qlcg_eng_legacy_delta_origin(const SparseDeltaRecord *delta);
 bool qlcg_eng_install_saved_deltas(MacroWorld *w, const SparseDeltaRecord *records,
                                    const uint8_t *origins, int count);
 void qlcg_eng_restore_macro_deltas(MacroWorld *w);

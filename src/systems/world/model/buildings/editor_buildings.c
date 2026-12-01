@@ -22,6 +22,7 @@ typedef struct {
     const signed char *doors;
     bool distinct_yards;
     int manor;
+    uint8_t special_unit;
 } ExtraPack;
 typedef struct {int mesh,source,slot,parent;float x,y,z,yaw;} ManorPart;
 typedef struct {const ManorPart *parts;int count,rooms;} ManorPlan;
@@ -33,6 +34,7 @@ typedef struct {
     int count;
     float cloth_min[3],cloth_max[3];
 } FlagPlotInfo;
+#include "building_shared_templates.inc"
 #include "editor_buildings.inc"
 #include "altar_buildings.inc"
 #include "extended_buildings.inc"
@@ -140,14 +142,6 @@ int qlcg_lot_tent_upgrade(int style) {
     for(int i=0;id && i<COUNT(upgrades);i++)
         if(!strcmp(id,upgrades[i][0])) return qlcg_lot_style_find(upgrades[i][1]);
     return -1;
-}
-int qlcg_lot_legacy_style(int style) {
-    return style==LOT_REASSIGNED_TENT_STYLE?qlcg_lot_style_find("tent_1005"):style;
-}
-int qlcg_lot_legacy_model(int model) {
-    int ordinal=model-(LOT_EXT_BASE+(LOT_REASSIGNED_TENT_STYLE-qlcg_camp_pack_count())*100);
-    if((unsigned)ordinal>=100) return model;
-    return qlcg_lot_style_unit(qlcg_lot_style_find("tent_0005"),ordinal);
 }
 const char *qlcg_lot_style_id(int style) {
     const ExtraPack *p=extra_pack(style);
@@ -275,7 +269,6 @@ bool qlcg_extra_load(int id) {
             qlcg_building_items_init();
             return item->model.geometry && item->model.geometry->index_count>0;
         }
-        if (qlcg_building_item_card_handle(id)!=id) return qlcg_building_item_load_frame(id);
         return item && load_geometry("content/data/world/building_items.blm",(LpGeometry *)item->model.geometry,
             &item->model,item->offset,item->vertices,item->indices,false);
     }
@@ -360,7 +353,8 @@ bool qlcg_extra_preset(QlcgLot *lot,int style,uint32_t seed,int turn) {
     for(int i=0;i<layout->count;i++) {
         const ExtraSlot *slot=layout->slots+i;
         bool unique=altar || (pack->distinct_yards && slot->kind==QLCG_BUILDING_YARD);
-        int index=slot->fixed<0?pick_unit(pack,first_id,slot->kind,slot->fixed==-2,slot->room_level,&rng,unique?&next:NULL):slot->fixed;
+        int fixed=slot->fixed==-3?(pack->special_unit?(int)pack->special_unit-1:-2):slot->fixed;
+        int index=fixed<0?pick_unit(pack,first_id,slot->kind,fixed==-2,slot->room_level,&rng,unique?&next:NULL):fixed;
         if(index<0) {free(next.parts);return false;}
         float facing=0,nearest=INFINITY,best_z=-INFINITY;
         if(slot->kind==QLCG_BUILDING_ROOM) for(int j=0;j<layout->count;j++) {

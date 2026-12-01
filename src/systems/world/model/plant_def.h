@@ -52,6 +52,7 @@ typedef struct {
     unsigned build_seed;
     int    category;
     int    state;
+    int    season;
     int    snow;
     int    bloom;
     int    fruit;
@@ -84,9 +85,9 @@ int  qlcg_pd_build_def(const char *id, int season, PdDef *out);
 /* force_normal 忽略 @状态后缀 */
 int  qlcg_pd_build_def_ex(const char *id, int season, int force_normal, PdDef *out);
 void qlcg_pd_free_def(PdDef *def);
+const char *qlcg_pd_palette_color(const PdDef *def, const char *key);
 
 const char *qlcg_pd_state_name(int state);
 int         qlcg_pd_state_of(const char *name);
-const char *qlcg_pd_season_name(int season);
 
 #endif

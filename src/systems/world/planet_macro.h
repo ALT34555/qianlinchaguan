@@ -12,7 +12,6 @@
 #include "world_surface_dirty.h"
 #include "culture_data.h"
 #include "../dolls/doll_roles.h"
-
 typedef enum { WORLD_MAP_PLANET, WORLD_MAP_INFINITE } WorldMapMode;
 
 typedef enum {
@@ -72,7 +71,6 @@ typedef struct {
     char               seed_str[64];
     WorldPresetId      preset;
     MacroTerrainRecipe terrain_recipe;
-    MacroClimateRule   climate_rule;   /* 仅旧档迁移，生成不读 */
     int                macro_size_idx;
     int                macro_scale_idx;
     int                columns;
@@ -362,7 +360,7 @@ typedef struct MacroWorld {
     struct RiverSurfaceCache *river_surface;
     struct RiverArchive *river_archive;
     struct RoadNetwork *roads;
-    bool river_archive_preloaded, legacy_mountains;
+    bool river_archive_preloaded;
     struct SourceRiverCache *source_rivers;
     struct OxbowCatalog *oxbow_catalog;
     bool decor_ready;
@@ -698,7 +696,6 @@ static inline const ChunkTypeDef *qlcg_inspect_display_type(const ChunkInspectIn
 }
 
 /* 本地存档元数据（对齐 LocalSave */
-enum { QLCG_LEGACY_INLINE_DELTAS = 64 };
 
 typedef struct {    bool                valid;
     char                id[64];
@@ -723,7 +720,6 @@ typedef struct {    bool                valid;
     float               mystery_time_speed;
     bool                mystery_menu_auto_pause;
     int                 delta_count;
-    SparseDeltaRecord   deltas[QLCG_LEGACY_INLINE_DELTAS];
     uint32_t            save_version;   /* 当前槽体版本 */
     uint32_t            disk_version;   /* 磁盘上的头布局版本 */
 } SaveSlotInfo;
@@ -742,7 +738,7 @@ enum {
 };
 
 #define QLCG_SAVE_PACK_MAGIC   "QLCG"
-#define QLCG_SAVE_PACK_VERSION 2u
+#define QLCG_SAVE_PACK_VERSION 3u
 
 /* 容器头：槽偏移表，槽块仍是单档字节 */
 typedef struct {
@@ -795,10 +791,9 @@ typedef struct {
     SaveSlotMeta slots[QLCG_SAVE_SLOT_COUNT];
 } SaveFileInfo;
 
-#define QLCG_SAVE_VERSION 40u
-static inline bool qlcg_save_version_supported(uint32_t v) { return v>=24u && v<=QLCG_SAVE_VERSION; }
+#define QLCG_SAVE_VERSION 44u
+static inline bool qlcg_save_version_supported(uint32_t v) { return v == QLCG_SAVE_VERSION; }
 
-bool qlcg_saves_migrate_file(const char *path);
 bool qlcg_saves_verify_file(const char *path);
 bool qlcg_saves_import_file(const char *source, char *out_path, size_t capacity);
 
@@ -821,7 +816,6 @@ const char         *qlcg_civ_era_name(int era);
 bool                qlcg_civ_era_playable(int era);
 const char         *qlcg_world_preset_name(WorldPresetId p);
 const char         *qlcg_terrain_recipe_name(MacroTerrainRecipe r);
-const char         *qlcg_climate_rule_name(MacroClimateRule c);
 const char         *qlcg_monsoon_name(int mode);
 const char         *qlcg_macro_size_label(int idx);
 int                 qlcg_macro_scale_chunks(int idx);

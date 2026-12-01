@@ -109,6 +109,8 @@ typedef struct {
     bool              gameplay_hints;
     int               shadow_distance;
     int               plant_detail_distance;
+    bool              ambient_wind;
+    bool              ambient_grass;
 } GameSettings;
 
 #define QLCG_BINDS_MAGIC 0xB1AD0001u

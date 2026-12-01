@@ -122,8 +122,8 @@ static uint32_t work_signature(const QlcgFarmPlot *farms,int count,const QlcgCon
     return h;
 }
 
-static void sock_world(const QlcgSettlementPart *part, const double pos[3],
-                       const double quat[4], float *ox, float *oz, float *oyaw) {
+static void sock_world(const QlcgSettlementPart *part, const float pos[3],
+                       const float quat[4], float *ox, float *oz, float *oyaw) {
     float c = cosf(part->yaw), s = sinf(part->yaw);
     *ox = part->x + (float)(c * pos[0] - s * pos[2]) * part->scale;
     *oz = part->z + (float)(s * pos[0] + c * pos[2]) * part->scale;
@@ -467,10 +467,8 @@ static void extract_parts(const MacroWorld *w,QlcgCampNavCache *nav, int cx, int
             } else if(!part.planned && (sk->plant_model || part.planting_count)) {
                 QlcgFarmWorkPoint local,point;
                 if(qlcg_farm_planter_part_work(&part,m,j,nav->planter_season,&local)) {
-                    double foot[]={local.foot[0],local.foot[1],local.foot[2]};
-                    double target[]={local.target[0],local.target[1],local.target[2]};
-                    sock_world(&part,foot,NULL,&point.foot[0],&point.foot[2],NULL);
-                    sock_world(&part,target,NULL,&point.target[0],&point.target[2],NULL);
+                    sock_world(&part,local.foot,NULL,&point.foot[0],&point.foot[2],NULL);
+                    sock_world(&part,local.target,NULL,&point.target[0],&point.target[2],NULL);
                     point.foot[1]=part.y+local.foot[1]*part.scale;
                     point.target[1]=part.y+local.target[1]*part.scale;
                     add_field_point(nav,cx,cz,ox,oz,UINT16_MAX,&point,-part.yaw,base);

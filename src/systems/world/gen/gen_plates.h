@@ -4,8 +4,7 @@
 
 #include "../planet_macro.h"
 
-/* major=round(cols/64)，最小 4 */
-/* minor=round(major/4)，最小 1 */
+/* 板块主次尺寸计算 */
 void qlcg_planet_size(int columns, int *major, int *minor);
 
 /* 漂移剖面，activity 0..9 */

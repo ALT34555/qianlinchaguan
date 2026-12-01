@@ -1,10 +1,13 @@
 /* shu.masan */
 
 #include "shu_model.h"
+#include "../plant_formula_data.h"
 #include "../../plant_forms.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+QLCG_SPECIES_FORMULA(shu, masan, CONIFER, NEEDLE, 6, 6, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_SEED, 0);
 
 static const ShuShape shapes[] = {
     {1.0, 1.0, 1.0, 0},
@@ -12,31 +15,16 @@ static const ShuShape shapes[] = {
     {0.88, 1.28, 0.89, 1},
 };
 
-/* 色板取色回退 */
-static LpRgb pick_color(const PdDict *pal, const char *k1, const char *k2, const char *fallback) {
-    const char *v = k1 ? pd_str(pal, k1, NULL) : NULL;
-    if (!v && k2) v = pd_str(pal, k2, NULL);
-    if (!v) v = fallback;
-    return qlcg_lp_hex(v, 255, 0, 255);
-}
-
-/* 浮点参数提取回退 */
-static double num_or(const PdDict *d, const char *key, double dflt) {
-    double v = pd_num(d, key, NAN);
-    return isnan(v) ? dflt : v;
-}
-
 static ShuSeason season_growth(const PdDef *def, int season) {
     return qlcg_pa_shu_season(def, season, 0.87, 2, 1);
 }
 
 /* 简模迎客倾斜伞松 */
 static void build_simple(LpBuilder *b, const PdDef *def, int season) {
-    const PdDict *p = &def->params;
-    double h = fmax(0.1, num_or(p, "height", 14.0));
-    double r = fmax(0.05, num_or(p, "canopy", h * 0.28)) * season_growth(def, season).size;
-    LpRgb leaf = qlcg_lp_wind_color(pick_color(&def->palette, "foliage", "conifer", "#3a5f39"), LP_WIND_LEAF);
-    LpRgb bark = qlcg_lp_wind_color(pick_color(&def->palette, "bark", "barkWarm", "#7d5c3d"), LP_WIND_BARK);
+    double h = fmax(0.1, qlcg_pa_pnum(def, "height", 14.0));
+    double r = fmax(0.05, qlcg_pa_pnum(def, "canopy", h * 0.28)) * season_growth(def, season).size;
+    LpRgb leaf = qlcg_lp_wind_color(qlcg_pa_palette_fallback(&def->palette, "foliage", "conifer", "#3a5f39"), LP_WIND_LEAF);
+    LpRgb bark = qlcg_lp_wind_color(qlcg_pa_palette_fallback(&def->palette, "bark", "barkWarm", "#7d5c3d"), LP_WIND_BARK);
 
     /* 微斜主干 */
     double s1[3] = { 0, 0, 0 };
@@ -44,12 +32,12 @@ static void build_simple(LpBuilder *b, const PdDef *def, int season) {
     double l1 = sqrt(d1[0] * d1[0] + d1[1] * d1[1]);
     double nd1[3] = { d1[0] / l1, d1[1] / l1, 0 };
     LpOpts ol1 = qlcg_lp_opts(); ol1.sides = 5; ol1.tip_ratio = 0.45; ol1.cap = 1.0;
-    qlcg_lp_limb(b, s1, nd1, h * l1, h * 0.042, bark, &ol1);
+    qlcg_pa_woody_stem(b, s1, nd1, h * l1, h * 0.042, bark, &ol1);
 
     /* 舒展飞云伞盖 */
     double c2[3] = { h * 0.08, h * 0.52, 0 };
     LpOpts od = qlcg_lp_opts(); od.floor_on = 1.0; od.squash = 0.35;
-    qlcg_lp_dome(b, c2, r, h * 0.24, r, 6, leaf, &od);
+    qlcg_pa_woody_crown(b, CROWN_TREE, qlcg_pa_shape_variant(def) + 5, c2, r, h * 0.24, r, 6, leaf, &od);
 
     /* 雪片挂点 */
     if (qlcg_pa_has_snow_target(def, "canopy") || qlcg_pa_has_snow_target(def, "top")) {
@@ -85,7 +73,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
     double p0[3] = { 0, 0, 0 };
     LpOpts ot0 = qlcg_lp_opts();
     ot0.jitter = jitter * 0.4; ot0.rand = rand; ot0.radius_ratio = 0.72;
-    qlcg_lp_cone(b, p0, trunk_r * 1.3, trunk_r * 1.3, trunk * 0.44, sides, bark, &ot0);
+    qlcg_pa_woody_upright(b, p0, 0, trunk * 0.44, trunk_r * 1.3, trunk_r * 1.3, ot0.radius_ratio, sides, bark, &ot0);
 
     double p1_s[3] = { 0, trunk * 0.36, 0 };
     double p1_e[3] = { lean * trunk * 0.40, trunk * 1.04, 0 };
@@ -93,7 +81,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
     double p1_len = sqrt(p1_d[0] * p1_d[0] + p1_d[1] * p1_d[1]);
     double p1_nd[3] = { p1_d[0] / p1_len, p1_d[1] / p1_len, 0 };
     LpOpts ot1 = qlcg_lp_opts(); ot1.sides = sides; ot1.tip_ratio = 0.72; ot1.cap = 1.0;
-    qlcg_lp_limb(b, p1_s, p1_nd, p1_len, trunk_r * 0.88, bark, &ot1);
+    qlcg_pa_woody_stem(b, p1_s, p1_nd, p1_len, trunk_r * 0.88, bark, &ot1);
 
     /* 树冠延伸倾斜主干 */
     double tc[3] = { lean * top_y * 0.5, top_y, 0 };
@@ -103,7 +91,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
     double p2_len = sqrt(p2_d[0] * p2_d[0] + p2_d[1] * p2_d[1]);
     double p2_nd[3] = { p2_d[0] / p2_len, p2_d[1] / p2_len, 0 };
     LpOpts ot2 = qlcg_lp_opts(); ot2.sides = sides; ot2.tip_ratio = 0.30; ot2.cap = 1.0;
-    qlcg_lp_limb(b, p2_s, p2_nd, p2_len, trunk_r * 0.62, bark, &ot2);
+    qlcg_pa_woody_stem(b, p2_s, p2_nd, p2_len, trunk_r * 0.62, bark, &ot2);
 
     /* 长伸迎客斜展分枝 */
     int boughs = 4 + shape->branches;
@@ -122,7 +110,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
         };
         double blen = base_radius * (0.85 + qlcg_lp_rng_next(rand) * 0.35);
         LpOpts ol = qlcg_lp_opts(); ol.sides = 4; ol.tip_ratio = 0.42; ol.cap = 1.0;
-        qlcg_lp_limb(b, start, dir, blen, trunk_r * 0.38, bark_light, &ol);
+        qlcg_pa_woody_stem(b, start, dir, blen, trunk_r * 0.38, bark_light, &ol);
         tips[k][0] = start[0] + dir[0] / dlen * blen;
         tips[k][1] = start[1] + dir[1] / dlen * blen;
         tips[k][2] = start[2] + dir[2] / dlen * blen;
@@ -140,7 +128,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
         double dc[3] = { tip[0], tip[1] - cr * 0.06, tip[2] };
         LpOpts od = qlcg_lp_opts();
         od.jitter = 0.18; od.rand = rand; od.floor_on = 1.0; od.squash = 0.38;
-        qlcg_lp_dome(b, dc, cr, cr * 0.48, cr, 5, (k % 2 == 0) ? fol : dark, &od);
+        qlcg_pa_woody_crown(b, CROWN_TREE, qlcg_pa_shape_variant(def) + 5, dc, cr, cr * 0.48, cr, 5, (k % 2 == 0) ? fol : dark, &od);
 
         /* 雪片挂点 */
         if (qlcg_pa_has_snow_target(def, "canopy")) {
@@ -153,7 +141,7 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
     double top_r = base_radius * 0.68 * growth.size;
     LpOpts otop = qlcg_lp_opts();
     otop.jitter = 0.16; otop.rand = rand; otop.floor_on = 1.0; otop.squash = 0.35;
-    qlcg_lp_dome(b, tc, top_r, span * 0.22, top_r, 6, fol, &otop);
+    qlcg_pa_woody_crown(b, CROWN_TREE, qlcg_pa_shape_variant(def) + 5, tc, top_r, span * 0.22, top_r, 6, fol, &otop);
 
     /* 雪片挂点 */
     if (qlcg_pa_has_snow_target(def, "top")) {
@@ -183,12 +171,12 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
             if (def->state == PD_STATE_FRUITING) {
                 LpOpts ol = qlcg_lp_opts();
                 ol.sides = 3; ol.tip_ratio = 0.65; ol.cap = 1.0;
-                qlcg_lp_limb(b, tip, dir, flen, 0.024, cone_col, &ol);
+                qlcg_pa_woody_stem(b, tip, dir, flen, 0.024, cone_col, &ol);
                 double sz[3] = { 0.12, 0.2, 0.12 };
                 LpOpts of = qlcg_lp_opts();
                 of.mat = LP_MAT_FRUIT; of.rand = rand;
                 of.rot_y = a + (double)k * 0.6;
-                qlcg_lp_box(b, fp, sz, cone_col, &of);
+                qlcg_pa_woody_fruit(b, FRUIT_CONE, fp, sz, 3, cone_col, &of);
             }
         }
     }
@@ -217,78 +205,12 @@ static void build_adult(LpBuilder *b, const PdDef *def, int season) {
             };
             LpOpts ol = qlcg_lp_opts();
             ol.sides = 3; ol.tip_ratio = 0.65; ol.cap = 1.0;
-            qlcg_lp_limb(b, sp, dir, plen, 0.020, twig_c, &ol);
+            qlcg_pa_woody_stem(b, sp, dir, plen, 0.020, twig_c, &ol);
             double sz[3] = { 0.08, 0.10, 0.08 };
             LpOpts op = qlcg_lp_opts();
             op.mat = LP_MAT_BLOOM; op.rand = rand;
-            qlcg_lp_ico(b, gp, sz, 3, pcol, &op);
+            qlcg_pa_woody_fruit(b, FRUIT_CONE, gp, sz, 3, pcol, &op);
         }
-    }
-}
-
-/* 幼苗期马尾松细苗 */
-static void build_seedling(LpBuilder *b, const PdDef *def) {
-    const ShuShape *shape = &shapes[qlcg_pa_shape_variant(def)];
-    LpRng rng;
-    qlcg_lp_rng_seed(&rng, def->build_seed);
-    LpRng *rand = &rng;
-    double species_h = qlcg_pa_pnum(def, "height", 0.5);
-    double height = fmin(species_h, fmax(0.08, species_h * 0.42));
-    double trunk = qlcg_pa_pnum(def, "trunk", height * 0.52);
-    if (trunk > height * 0.62) trunk = height * 0.62;
-    LpRgb stem = qlcg_pa_tone(def, "barkLight", 1.0);
-    LpRgb fol = qlcg_pa_tone(def, "foliage", 1.0);
-    LpRgb fol_dark = qlcg_pa_tone(def, "foliageDark", 1.0);
-    double leaf_r = qlcg_pa_pnum(def, "canopy", height * 0.3);
-    if (leaf_r > height * 0.4) leaf_r = height * 0.4;
-    height *= shape->height;
-    trunk *= shape->trunk;
-    leaf_r *= shape->crown;
-
-    /* 微曲幼苗短茎 */
-    double stem_r = fmax(0.012, height * 0.05);
-    double p0[3] = { 0, 0, 0 };
-    LpOpts o0 = qlcg_lp_opts();
-    o0.rand = rand; o0.jitter = 0.1; o0.radius_ratio = 0.35;
-    qlcg_lp_cone(b, p0, stem_r * 1.25, stem_r * 1.25, trunk + leaf_r * 0.22, 4, stem, &o0);
-
-    /* 展生初叶束 */
-    for (int i = 0; i < 2; i++) {
-        double a = (double)i * PI + qlcg_lp_rng_next(rand) * 0.5;
-        double pos[3] = { cos(a) * stem_r * 0.45, trunk * 0.52, sin(a) * stem_r * 0.45 };
-        double plen = leaf_r * (0.95 + qlcg_lp_rng_next(rand) * 0.3);
-        LpOpts o = qlcg_lp_opts();
-        o.pitch = -0.06 + qlcg_lp_rng_next(rand) * 0.2; o.cup = 0.35; o.rand = rand;
-        qlcg_lp_petal(b, pos, a, plen, leaf_r * 0.75, i ? fol : fol_dark, &o);
-    }
-    for (int i = 0; i < 4; i++) {
-        double a = (double)i * GOLDEN + (double)def->build_seed * 0.0017 + qlcg_lp_rng_next(rand) * 0.4;
-        double len = leaf_r * (0.7 + qlcg_lp_rng_next(rand) * 0.4);
-        double pos[3] = { cos(a) * stem_r * 0.40, trunk * (0.62 + (double)i * 0.06), sin(a) * stem_r * 0.40 };
-        LpOpts o = qlcg_lp_opts();
-        o.pitch = 0.12 + qlcg_lp_rng_next(rand) * 0.3; o.cup = 0.4; o.rand = rand;
-        qlcg_lp_petal(b, pos, a, len, len * 0.52, (i % 2) ? fol : fol_dark, &o);
-    }
-    double dc[3] = { 0, trunk + leaf_r * 0.24, 0 };
-    LpOpts od = qlcg_lp_opts();
-    od.jitter = 0.18; od.rand = rand; od.floor_on = 1.0; od.squash = 0.45;
-    qlcg_lp_dome(b, dc, leaf_r * 0.5, leaf_r * 0.62, leaf_r * 0.5, 5, fol_dark, &od);
-
-    /* 幼苗顶芽微聚 */
-    int bud_blobs = qlcg_pa_js_round(qlcg_pa_pnum(def, "blobs", 2.0));
-    if (bud_blobs > 2) bud_blobs = 2;
-    int buds = 2 + (bud_blobs > 0 ? bud_blobs : 0);
-    for (int i = 0; i < buds; i++) {
-        double a = (double)i * GOLDEN + qlcg_lp_rng_next(rand);
-        double len = leaf_r * (0.55 + qlcg_lp_rng_next(rand) * 0.35);
-        double pos[3] = { 0, trunk + leaf_r * (0.34 + qlcg_lp_rng_next(rand) * 0.18), 0 };
-        LpOpts o = qlcg_lp_opts();
-        o.pitch = 0.45 + qlcg_lp_rng_next(rand) * 0.3; o.cup = 0.42; o.rand = rand;
-        qlcg_lp_petal(b, pos, a, len, len * 0.55, (i % 2) ? fol : fol_dark, &o);
-    }
-    if (qlcg_pa_has_snow_target(def, "canopy")) {
-        double sc[3] = { 0, trunk + leaf_r * 0.5, 0 };
-        qlcg_lp_socket(b, sc, LP_SOCKET_SNOW_CANOPY);
     }
 }
 
@@ -314,7 +236,7 @@ static void build_withered(LpBuilder *b, const PdDef *def) {
     double p0[3] = { 0, 0, 0 };
     LpOpts o0 = qlcg_lp_opts();
     o0.jitter = jitter * 0.4; o0.rand = rand; o0.radius_ratio = 0.72;
-    qlcg_lp_cone(b, p0, trunk_r * 1.35, trunk_r * 1.35, trunk * 0.38, sides, wood, &o0);
+    qlcg_pa_woody_upright(b, p0, 0, trunk * 0.38, trunk_r * 1.35, trunk_r * 1.35, o0.radius_ratio, sides, wood, &o0);
 
     double p1_s[3] = { 0, trunk * 0.28, 0 };
     double p1_e[3] = { 0.08 * trunk, trunk * 0.96, 0 };
@@ -322,7 +244,7 @@ static void build_withered(LpBuilder *b, const PdDef *def) {
     double p1_len = sqrt(p1_d[0] * p1_d[0] + p1_d[1] * p1_d[1]);
     double p1_nd[3] = { p1_d[0] / p1_len, p1_d[1] / p1_len, 0 };
     LpOpts o1 = qlcg_lp_opts(); o1.sides = sides; o1.tip_ratio = 0.40; o1.cap = 1.0;
-    qlcg_lp_limb(b, p1_s, p1_nd, p1_len, trunk_r * 0.92, stem, &o1);
+    qlcg_pa_woody_stem(b, p1_s, p1_nd, p1_len, trunk_r * 0.92, stem, &o1);
 
     /* 枯萎横斜大枝 */
     double tips[4][3];
@@ -337,7 +259,7 @@ static void build_withered(LpBuilder *b, const PdDef *def) {
         double len = height * (0.2 + qlcg_lp_rng_next(rand) * 0.18);
         double rad = trunk_r * 0.36;
         LpOpts ol = qlcg_lp_opts(); ol.sides = 4; ol.tip_ratio = 0.42; ol.cap = 1.0;
-        qlcg_lp_limb(b, start, dir, len, rad, stem, &ol);
+        qlcg_pa_woody_stem(b, start, dir, len, rad, stem, &ol);
         tips[i][0] = start[0] + dir[0] / dlen * len;
         tips[i][1] = start[1] + dir[1] / dlen * len;
         tips[i][2] = start[2] + dir[2] / dlen * len;
@@ -352,7 +274,7 @@ static void build_withered(LpBuilder *b, const PdDef *def) {
                 tips[i][2] - dir[2] / dlen * rad * 0.6
             };
             LpOpts ol2 = qlcg_lp_opts(); ol2.sides = 3; ol2.tip_ratio = 0.40; ol2.cap = 1.0;
-            qlcg_lp_limb(b, s2, dir2, len2, trunk_r * 0.22, wood, &ol2);
+            qlcg_pa_woody_stem(b, s2, dir2, len2, trunk_r * 0.22, wood, &ol2);
         }
     }
 
@@ -365,18 +287,18 @@ static void build_withered(LpBuilder *b, const PdDef *def) {
         LpRgb col = qlcg_pa_deepen(dry_leaf, qlcg_lp_rng_next(rand) * 0.3);
         LpOpts o = qlcg_lp_opts();
         o.pitch = -0.25; o.cup = 0.5; o.rand = rand;
-        qlcg_lp_petal(b, tips[li], bearing, len, len * 0.5, col, &o);
+        qlcg_pa_woody_leaf(b, LEAF_NEEDLE, tips[li], bearing, len, len * 0.5, col, &o);
     }
 }
 
 /* 马尾松物种构建主入口 */
 void qlcg_plant_shu_masan(LpBuilder *b, const PdDef *def, int season, int form) {
-    if (form == VEG_FORM_SIMPLE) {
+    if (form == VEG_FORM_SIMPLE && def->state == PD_STATE_NORMAL) {
         build_simple(b, def, season);
         return;
     }
     switch (def->state) {
-        case PD_STATE_SEEDLING: build_seedling(b, def); break;
+        case PD_STATE_SEEDLING: qlcg_pa_shu_seedling_needles(b, def, &shapes[qlcg_pa_shape_variant(def)], .35); break;
         case PD_STATE_WITHERED: build_withered(b, def); break;
         default: build_adult(b, def, season); break;
     }

@@ -8,14 +8,6 @@
 #define SAVE_RENAME_INPUT_ID 0x5A7E11u
 #define SAVE_SLOTS_SCROLL_ID 0x5A7E12u
 
-/* 旧档尾段缺失的槽不可改名 */
-static bool save_file_legacy(const SaveFileInfo *f) {
-    if (!f) return false;
-    for (int i = 0; i < QLCG_SAVE_SLOT_COUNT; i++)
-        if (f->slots[i].present && f->slots[i].disk_version < 6u) return true;
-    return false;
-}
-
 /* 进入改名态并接管键盘焦点 */
 static void save_rename_begin(UiContext *ui, const SaveFileInfo *f) {
     if (!f) return;
@@ -466,9 +458,7 @@ void render_screen_memories(UiContext *ui) {
 
         if (file_action == 0) app_export_save_file(f);
         else if (file_action == 1) {
-            if (save_file_legacy(f))
-                app_push_toast_k(UI_TOAST_WARNING, NULL, tr("saves.err.legacy"));
-            else save_rename_begin(ui, f);
+            save_rename_begin(ui, f);
         } else if (file_action == 2) {
             app_save_copy_leisure(f, f->newest_slot);
             return;

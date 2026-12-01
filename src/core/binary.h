@@ -17,6 +17,7 @@ void qlcg_io_bytes(QlCodec *io, void *data, size_t size);
 void qlcg_io_string(QlCodec *io, char *text, size_t capacity);
 bool qlcg_utf8_valid(const char *text, size_t size);
 uint32_t qlcg_crc32(uint32_t crc, const void *data, size_t size);
+bool qlcg_inflate_raw(const uint8_t *input, size_t input_size, uint8_t *output, size_t output_size);
 long qlcg_section_begin(FILE *file, const char tag[4]);
 long qlcg_section_begin_ver(FILE *file, const char tag[4], uint32_t version);
 bool qlcg_section_finish(FILE *file, long start);

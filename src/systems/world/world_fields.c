@@ -1,13 +1,13 @@
-#include "hydrology_oxbow.h"
+#include "hydrology/hydrology_oxbow.h"
 /* planet_fields */
 #include "planet_macro.h"
 #include "world_internal.h"
 #include "world_surface_dirty.h"
-#include "hydrology_lakes.h"
-#include "hydrology_river.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_river.h"
 #include "faction_naming.h"
 #include "gen/gen_palette.h"
-#include "gen/hydrology_dimensions.h"
+#include "hydrology/hydrology_dimensions.h"
 #include "../../core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
@@ -229,34 +229,21 @@ static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
             float sh = qlcg_clampf(0.76f + (-dx * 16.0f - dz * 12.0f), 0.46f, 1.24f);
             w->shade[i] = is_wat ? 1.0f : 0.88f + 0.12f * sh;
 
-            /* 1. 高程色带：陆地对数高程+雪，水深 */
-            {
+            /* 1. 高程色带与卫星图：水域复用同色 */
+            if (is_wat) {
                 uint8_t col[3];
-                if (is_wat) {
-                    float full = (w->water[i] == 2) ? 60.0f : 1200.0f;
-                    float lvl = (wl > h) ? wl : h;
-                    qlcg_water_color(qlcg_depth_value(lvl, h, full), col);
-                } else {
-                    qlcg_land_color(qlcg_elevation_ramp(h), qlcg_snow_value(t), col);
-                }
-                /* 明暗统一在纹理上传时应用 */
+                float full = (w->water[i] == 2) ? 60.0f : 1200.0f;
+                float lvl = (wl > h) ? wl : h;
+                qlcg_water_color(qlcg_depth_value(lvl, h, full), col);
                 memcpy(w->base_rgb + i * 3, col, sizeof(col));
-            }
-
-            /* 2. 卫星图连续色（对齐卫星图） */
-            {
-                uint8_t sat[3];
-                if (is_wat) {
-                    float full = (w->water[i] == 2) ? 60.0f : 1200.0f;
-                    float lvl = (wl > h) ? wl : h;
-                    qlcg_water_color(qlcg_depth_value(lvl, h, full), sat);
-                } else {
-                    qlcg_satellite_color(t, w->rainfall[i], w->evaporation[i],
-                                         relief, slope, relative, sat);
-                }
-                w->sat_rgb[i * 3 + 0] = sat[0];
-                w->sat_rgb[i * 3 + 1] = sat[1];
-                w->sat_rgb[i * 3 + 2] = sat[2];
+                memcpy(w->sat_rgb + i * 3, col, sizeof(col));
+            } else {
+                uint8_t col[3], sat[3];
+                qlcg_land_color(qlcg_elevation_ramp(h), qlcg_snow_value(t), col);
+                memcpy(w->base_rgb + i * 3, col, sizeof(col));
+                qlcg_satellite_color(t, w->rainfall[i], w->evaporation[i],
+                                     relief, slope, relative, sat);
+                memcpy(w->sat_rgb + i * 3, sat, sizeof(sat));
             }
         }
     }

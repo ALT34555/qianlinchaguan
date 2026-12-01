@@ -1,41 +1,41 @@
 {
   "temple_1002_room_1_rain_crown": [
-    ["item_doors_door_69",2.1,0.03,2.67665,0],
-    ["item_lighting_stone_lantern_21",-1.32,0.31,0.97250001,0],
-    ["item_lighting_stone_lantern_21",1.32,0.31,0.97250001,0]
+    ["item_doors_swingboarddoor_1",2.1,0.03,2.67665,0],
+    ["item_lighting_pedestalbowl_1",-1.32,0.31,0.97250001,0],
+    ["item_lighting_pedestalbowl_1",1.32,0.31,0.97250001,0]
   ],
   "temple_1002_room_1_seed_fold": [
-    ["item_doors_door_69",-3.47665,0.03,0.9,-1.57079633],
-    ["item_lighting_stone_lantern_23",-1.67,0.32,0.48250001,0],
-    ["item_lighting_stone_lantern_23",1.67,0.32,0.48250001,0]
+    ["item_doors_swingboarddoor_1",-3.47665,0.03,0.9,-1.57079633],
+    ["item_lighting_pedestalbowl_1",-1.67,0.32,0.48250001,0,1,0.76584022,1],
+    ["item_lighting_pedestalbowl_1",1.67,0.32,0.48250001,0,1,0.76584022,1]
   ],
   "temple_1002_room_1_terrace_flow": [
-    ["item_doors_door_69",3.12665,0.03,-1.55,1.57079633],
-    ["item_lighting_stone_lantern_21",2.06,0.17,1.96250001,0,1,0.9862259,1]
+    ["item_doors_swingboarddoor_1",3.12665,0.03,-1.55,1.57079633],
+    ["item_lighting_pedestalbowl_1",2.06,0.17,1.96250001,0,1,0.9862259,1]
   ],
   "temple_1002_room_1_monsoon_crest": [
-    ["item_doors_door_69",-1.55,0.03,3.12665,0],
-    ["item_fire_sources_brazier_31",0.24,0.26,-0.39,0]
+    ["item_doors_swingboarddoor_1",-1.55,0.03,3.12665,0],
+    ["item_fire_sources_flarebrazier_1",0.24,0.26,-0.39,0]
   ],
   "temple_1002_yard_1_wet_beds": [
-    ["item_gardening_herb_bed_36",-1.26,0,-0.66,0],
-    ["item_gardening_herb_bed_36",1.43,0,-1.12,0,0.84739301,0.68309859,0.85416919]
+    ["item_gardening_ovalrootbed_1",-1.26,0,-0.66,0],
+    ["item_gardening_ovalrootbed_1",1.43,0,-1.12,0,0.84739301,0.68309859,0.85416919]
   ],
   "temple_1002_yard_1_ember_seats": [
-    ["item_fire_sources_brazier_32",0,0.13,-0.66,0],
-    ["item_seating_stone_bench_29",0.00026996,-1e-8,-2.12100405,0.03],
-    ["item_seating_stone_bench_30",-1.80108706,-1e-8,-0.42124879,1.71],
-    ["item_seating_stone_bench_30",1.81113095,-1e-8,-0.3884703,-1.4,1.11267606,1,1]
+    ["item_fire_sources_flarebrazier_1",0,0.13,-0.66,0,0.94252851,1,0.94252874],
+    ["item_seating_slabbench_1",0.00026996,-1e-8,-2.12100405,0.03,1.86666667,1.04444444,1.18571429],
+    ["item_seating_slabbench_1",-1.80108706,-1e-8,-0.42124879,1.71,1.35238095,1.04444444,1.18571429],
+    ["item_seating_slabbench_1",1.81113095,-1e-8,-0.3884703,-1.4,1.50476191,1.04444444,1.18571429]
   ],
   "temple_1002_yard_1_rattle_bower": [
-    ["item_lighting_stone_lantern_21",2.06,0,-1.71749999,0,1,0.97245179,1]
+    ["item_lighting_pedestalbowl_1",2.06,0,-1.71749999,0,1,0.97245179,1]
   ],
   "temple_1002_yard_1_wick_trail": [
-    ["item_lighting_stone_lantern_21",-1.43,0.11,2.19250001,0,1,1.04132231,1],
-    ["item_lighting_stone_lantern_28",1.77,0.11,1.71250001,0],
-    ["item_lighting_stone_lantern_29",-0.83,0.11,1.07250001,0],
-    ["item_lighting_stone_lantern_29",1.85,0.11,0.02250001,0,1,1.19908116,1],
-    ["item_lighting_stone_lantern_29",-1.45,0.11,-0.33749999,0,1,1.13782542,1],
-    ["item_lighting_stone_lantern_29",0.86,0.11,-1.32749999,0,1,1.4058193,1]
+    ["item_lighting_pedestalbowl_1",-1.43,0.11,2.19250001,0,1,1.04132231,1],
+    ["item_lighting_pedestalbowl_1",1.77,0.11,1.71250001,0,1,1.48209366,1],
+    ["item_lighting_pedestalbowl_1",-0.83,0.11,1.07250001,0,1,1.79889807,1],
+    ["item_lighting_pedestalbowl_1",1.85,0.11,0.02250001,0,1,2.15702479,1],
+    ["item_lighting_pedestalbowl_1",-1.45,0.11,-0.33749999,0,1,2.04683195,1],
+    ["item_lighting_pedestalbowl_1",0.86,0.11,-1.32749999,0,1,2.52892563,1]
   ]
 }

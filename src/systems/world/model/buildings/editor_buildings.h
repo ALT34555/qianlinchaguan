@@ -3,7 +3,7 @@
 #include "../../world_lot.h"
 #include "items/items.h"
 
-enum { LOT_EXT_BASE=1000, LOT_SITE_BASE=11000, LOT_MANOR_BASE=16384, LOT_REASSIGNED_TENT_STYLE=38 };
+enum { LOT_EXT_BASE=1000, LOT_SITE_BASE=11000, LOT_MANOR_BASE=16384 };
 static inline bool qlcg_lot_manor_id(int model) {
     return model >= LOT_MANOR_BASE && model < QLCG_BUILDING_ITEM_BASE;
 }
@@ -17,8 +17,6 @@ bool qlcg_lot_style_is_altar(int style);
 int qlcg_lot_style_find(const char *id);
 int qlcg_lot_style_level(int style);
 int qlcg_lot_tent_upgrade(int style);
-int qlcg_lot_legacy_style(int style);
-int qlcg_lot_legacy_model(int model);
 const char *qlcg_lot_style_id(int style);
 const char *qlcg_lot_style_name(int style);
 int qlcg_lot_style_unit(int style,int ordinal);

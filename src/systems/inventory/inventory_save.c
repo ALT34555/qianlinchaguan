@@ -3,7 +3,6 @@
 
 enum { PACK_START = INV_SLOT_COUNT + INV_POCKET_CELLS, AUTO_EAT_INDEX = 0x2000, WORN_INDEX = 0x4000, ROTATED_INDEX = 0x8000 };
 _Static_assert((int)INV_CELL_COUNT < AUTO_EAT_INDEX, "inventory index range");
-_Static_assert((int)INV_CELL_COUNT == (int)INV_LEGACY_BYTES, "legacy inventory cells");
 
 typedef struct { uint8_t *item, *extra; } SavedCell;
 
@@ -19,49 +18,20 @@ static SavedCell cell_at(Inventory *inv, int i) {
     return (SavedCell){&inv->pack[y][x], &inv->pack_extra[y][x]};
 }
 
-bool inventory_legacy_valid(const Inventory *inv) {
-    for (int i = 0; i < INV_SLOT_COUNT; ++i) if (inv->equipped[i] >= INV_BUILTIN_END) return false;
-    for (int y = 0; y < INV_POCKET_H; ++y) for (int x = 0; x < INV_POCKET_W; ++x)
-        if (inv->pocket[y][x] >= INV_BUILTIN_END) return false;
-    for (int y = 0; y < INV_MAX_H; ++y) for (int x = 0; x < INV_MAX_W; ++x)
-        if (inv->pack[y][x] >= INV_BUILTIN_END) return false;
-    return inventory_validate(inv);
-}
-
-unsigned inventory_save_version(const Inventory *inv) {
+bool inventory_has_custom_data(const Inventory *inv) {
     static const Inventory empty = {0};
-    if (memcmp(inv->auto_eat,empty.auto_eat,sizeof(inv->auto_eat))) return INV_SAVE_AUTO_EAT;
-    if (memcmp(inv->wear,empty.wear,sizeof(inv->wear))) return INV_SAVE_WEAR;
-    if (memcmp(inv->rotated,empty.rotated,sizeof(inv->rotated))) return INV_SAVE_ROTATION;
+    if (memcmp(inv->auto_eat,empty.auto_eat,sizeof(inv->auto_eat))) return true;
+    if (memcmp(inv->wear,empty.wear,sizeof(inv->wear))) return true;
+    if (memcmp(inv->rotated,empty.rotated,sizeof(inv->rotated))) return true;
     if (inv->capacity_g || memcmp(inv->pocket_extra,empty.pocket_extra,sizeof(inv->pocket_extra)) ||
-        memcmp(inv->pack_extra,empty.pack_extra,sizeof(inv->pack_extra))) return INV_SAVE_STACKS;
-    if (inventory_item_end() == INV_BUILTIN_END) return INV_SAVE_LEGACY;
-    for (int i=0; i<INV_SLOT_COUNT; ++i) if (inv->equipped[i]>=INV_BUILTIN_END) return INV_SAVE_STACKS;
+        memcmp(inv->pack_extra,empty.pack_extra,sizeof(inv->pack_extra))) return true;
+    if (inventory_item_end() == INV_BUILTIN_END) return false;
+    for (int i=0; i<INV_SLOT_COUNT; ++i) if (inv->equipped[i]>=INV_BUILTIN_END) return true;
     for (int y=0; y<INV_POCKET_H; ++y) for (int x=0; x<INV_POCKET_W; ++x)
-        if (inv->pocket[y][x]>=INV_BUILTIN_END) return INV_SAVE_STACKS;
+        if (inv->pocket[y][x]>=INV_BUILTIN_END) return true;
     for (int y=0; y<INV_MAX_H; ++y) for (int x=0; x<INV_MAX_W; ++x)
-        if (inv->pack[y][x]>=INV_BUILTIN_END) return INV_SAVE_STACKS;
-    return INV_SAVE_LEGACY;
-}
-
-bool inventory_uses_extended_fields(const Inventory *inv) {
-    return inventory_save_version(inv) > INV_SAVE_LEGACY;
-}
-
-void inventory_legacy_fields(QlCodec *io, Inventory *inv) {
-    Inventory decoded = {0};
-    Inventory *bag = io->reading ? &decoded : inv;
-    if (!io->reading && (inventory_uses_extended_fields(bag) || !inventory_legacy_valid(bag))) {
-        io->ok=false;
-        return;
-    }
-    qlcg_io_bytes(io, bag->equipped, sizeof(bag->equipped));
-    qlcg_io_bytes(io, bag->pocket, sizeof(bag->pocket));
-    qlcg_io_bytes(io, bag->pack, sizeof(bag->pack));
-    if (io->reading && io->ok) {
-        if (inventory_legacy_valid(bag)) *inv = decoded;
-        else io->ok = false;
-    }
+        if (inv->pack[y][x]>=INV_BUILTIN_END) return true;
+    return false;
 }
 
 static void item_fields(QlCodec *io, SavedCell cell) {
@@ -85,10 +55,10 @@ static void item_fields(QlCodec *io, SavedCell cell) {
     }
 }
 
-void inventory_save_fields_version(QlCodec *io, Inventory *inv, unsigned version) {
+void inventory_save_fields(QlCodec *io, Inventory *inv) {
     Inventory staged = {0};
     Inventory *bag = io->reading ? &staged : inv;
-    if (!io->ok || version < INV_SAVE_STACKS || version > INV_SAVE_AUTO_EAT ||
+    if (!io->ok ||
         (!io->reading && !inventory_validate(bag))) { io->ok = false; return; }
     uint32_t capacity = (uint32_t)qlcg_io_uint(io, bag->capacity_g, 4);
     unsigned count = 0;
@@ -111,11 +81,10 @@ void inventory_save_fields_version(QlCodec *io, Inventory *inv, unsigned version
         if (index < at || index >= INV_CELL_COUNT) { io->ok = false; return; }
         if (encoded & ROTATED_INDEX) {
             int bit = index-INV_SLOT_COUNT;
-            if (version < INV_SAVE_ROTATION || bit < 0) { io->ok = false; return; }
+            if (bit < 0) { io->ok = false; return; }
             if (io->reading) bag->rotated[bit/8] |= (uint8_t)(1u << (bit%8));
         }
         if (encoded & AUTO_EAT_INDEX) {
-            if (version < INV_SAVE_AUTO_EAT) { io->ok = false; return; }
             if (io->reading) bag->auto_eat[index/8] |= (uint8_t)(1u << (index%8));
         }
         SavedCell cell = cell_at(bag,index);
@@ -124,7 +93,6 @@ void inventory_save_fields_version(QlCodec *io, Inventory *inv, unsigned version
             io->ok = false; return;
         }
         if ((encoded & WORN_INDEX) && io->ok) {
-            if (version < INV_SAVE_WEAR) { io->ok = false; return; }
             unsigned wear = (unsigned)qlcg_io_uint(io,bag->wear[index],2);
             if (!wear || wear > UINT8_MAX*INV_WEAR_POINT || (cell.extra && *cell.extra)) {
                 io->ok = false;
@@ -143,8 +111,4 @@ void inventory_save_fields_version(QlCodec *io, Inventory *inv, unsigned version
         if (inventory_validate(&staged)) *inv = staged;
         else io->ok = false;
     }
-}
-
-void inventory_save_fields(QlCodec *io, Inventory *inv) {
-    inventory_save_fields_version(io,inv,INV_SAVE_AUTO_EAT);
 }

@@ -314,7 +314,7 @@ static void culture_fields(QlCodec *io,QlcgCulture *c,const WorldCreatorOptions 
     c->origin_cx=qlcg_io_i32(io,c->origin_cx);
     c->origin_cz=qlcg_io_i32(io,c->origin_cz);
     qlcg_io_string(io,c->name,sizeof(c->name));
-    qlcg_fields_locale(io,c->language,sizeof(c->language));
+    qlcg_io_string(io,c->language,sizeof(c->language));
     c->expansion_willingness=(uint8_t)qlcg_io_uint(io,c->expansion_willingness,1);
     qlcg_io_string(io,c->observances.ritual,sizeof(c->observances.ritual));
     qlcg_io_string(io,c->observances.festival,sizeof(c->observances.festival));
@@ -334,8 +334,8 @@ void qlcg_cultures_write(QlCodec *io,const QlcgCultureSet *cultures,const WorldC
     }
 }
 
-void qlcg_cultures_read(QlCodec *io,QlcgCultureSet *cultures,const WorldCreatorOptions *opt,bool wide) {
-    cultures->count=(uint16_t)qlcg_io_uint(io,0,wide?2:1);
+void qlcg_cultures_read(QlCodec *io,QlcgCultureSet *cultures,const WorldCreatorOptions *opt) {
+    cultures->count=(uint16_t)qlcg_io_uint(io,0,2);
     if (cultures->count>QLCG_CULTURE_LIMIT) io->ok=false;
     for (unsigned i=0;i<cultures->count && io->ok;i++) {
         QlcgCulture *c=cultures->entries+i;

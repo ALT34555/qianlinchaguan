@@ -8,8 +8,8 @@
 
 typedef struct {
     const char *name;
-    double position[3];
-    double quaternion[4];
+    float position[3];
+    float quaternion[4];
     const char *plant_model;
     float plant_height;
     float seat_floor;
@@ -20,8 +20,8 @@ typedef struct {
 typedef struct {
     int start;
     int count;
-    int side;
-    int paint;
+    uint8_t side;
+    uint8_t paint;
     bool polished_glass;
 } QlcgBuildingDraw;
 
@@ -41,9 +41,9 @@ typedef struct {
     const char *id;
     const char *name;
     const LpGeometry *geometry;
-    double plot_size[3];
-    double bounds_min[3];
-    double bounds_max[3];
+    float plot_size[3];
+    float bounds_min[3];
+    float bounds_max[3];
     const QlcgBuildingSocket *sockets;
     int socket_count;
     const QlcgBuildingDraw *draws;
@@ -58,6 +58,10 @@ typedef struct {
     unsigned material_span_count;
     unsigned packed_collider_offset; /* 碰撞序列从一开始编号 */
 } QlcgBuildingModel;
+
+extern const QlcgBuildingColliderPool qlcg_building_collision_pool;
+extern const QlcgBuildingSocket qlcg_building_sockets[];
+extern const QlcgBuildingDraw qlcg_building_draws[];
 
 enum { QLCG_BUILDING_ROOM, QLCG_BUILDING_YARD, QLCG_BUILDING_DOOR, QLCG_BUILDING_ITEM };
 

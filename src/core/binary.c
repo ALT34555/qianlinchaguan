@@ -290,3 +290,5 @@ bool qlcg_lz4_decompress(const void *src, size_t src_size, void *dst, size_t dst
     }
     return ip==iend && op==oend;
 }
+
+#include "deflate.inc"

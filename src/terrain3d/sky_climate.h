@@ -24,7 +24,7 @@ typedef struct {
 
 typedef struct {
     WeatherProfile profile;
-    float color[4], precipitation;
+    float color[4], precipitation, grass_wind;
     double updated_ms;
     bool ready;
 } WeatherVisual;

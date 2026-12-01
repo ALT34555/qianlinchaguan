@@ -102,6 +102,7 @@ GameSettings qlcg_default_settings(void) {
     s.weather_atmosphere  = true;
     s.decorative_clouds   = true;
     s.natural_physics     = true;
+    s.ambient_grass        = true;
     s.status_feedback     = true;
     s.enhanced_lighting   = false;
     s.shadow_distance     = QLCG_DEFAULT_SHADOW_DISTANCE;
@@ -248,6 +249,8 @@ void qlcg_load_settings_disk(GameSettings *s) {
     tmp.gameplay_hints = true;
     tmp.shadow_distance = QLCG_DEFAULT_SHADOW_DISTANCE;
     tmp.plant_detail_distance = QLCG_PROP_FULL_CHUNKS;
+    tmp.ambient_wind = false;
+    tmp.ambient_grass = true;
     tmp.character_status = CHAR_STATUS_DETAILED;
     QlBind defaults[ACT_COUNT];
     qlcg_binds_default(defaults);

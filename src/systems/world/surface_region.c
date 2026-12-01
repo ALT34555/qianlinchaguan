@@ -13,7 +13,7 @@
 #include "cave_ore.h"
 #include "cave_speleothems.h"
 #include "surface_stream.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_sources.h"
 #include "surface_detail.h"
 #include "world_caves.h"
 #include "climate_season.h"
@@ -21,6 +21,7 @@
 #include "faction_naming.h"
 #include "gen/gen_palette.h"
 #include "gen/gen_cover.h"
+#include "gen/gen_noise.h"
 #include "../../core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +130,11 @@ static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int r
     float half=(reg->width-1)*reg->step*.5f;
     int season=season_idx>=0 && season_idx<4?season_idx:-1;
 
+    float lz = (float)row * reg->step - half;
+    float lat = -(reg->center_z + lz) / qlcg_world_depth(w) * 3.1415926f;
+    float clat = cosf(lat), slat = sinf(lat);
+    CoverSeason cs = { season, lat };
+
     for (int z = row; z < row+1; z++) {
         for (int x = 0; x < gw; x++) {
             int idx = z * gw + x;
@@ -151,14 +157,10 @@ static void recolor_row(RegionData *reg,const MacroWorld *w,int season_idx,int r
             } else {
                 /* 球面坐标 → 材质色；林地更湿、荒漠更干 */
                 float lx = (float)x * reg->step - half;
-                float lz = (float)z * reg->step - half;
                 float lon = (reg->center_x + lx) / w->circumference * 6.2831853f;
-                float lat = -(reg->center_z + lz) / qlcg_world_depth(w) * 3.1415926f;
-                float clat = cosf(lat);
                 float arid = effective_aridity(reg, idx);
                 float uplift = reg->uplifts ? reg->uplifts[idx] : 0.2f;
-                CoverSeason cs = { season, lat };
-                qlcg_cover_color(w, clat * cosf(lon), sinf(lat), clat * sinf(lon),
+                qlcg_cover_color(w, clat * cosf(lon), slat, clat * sinf(lon),
                                  tmp, arid, uplift, slope, &cs, col, NULL);
             }
             if(reg->coast_material) {
@@ -418,6 +420,53 @@ static bool plant_cleared(const ScatterJob *job,float x,float z) {
     return farm_cleared(job,x,z,1)||structure_cleared(job,x,z,1.5f)||
            qlcg_cave_portal_overlap(job->reg,x,z,1.5f);
 }
+
+static void scatter_site(ScatterJob *job, const RegionData *reg, const MacroWorld *w,
+                         const QlcgFarmSurface *prepared_farm) {
+    job->reg=reg;
+    job->road_world=qlcg_road_chunk_used(w,reg->center_cx,reg->center_cz)?w:NULL;
+    job->lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
+    const QlcgLot *tent=job->lot?NULL:qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
+    job->caravan_half=tent?qlcg_lot_tent_half(tent->pack):0;
+    if(job->lot && (job->lot->parcel_count || job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
+        job->neighbors[(z+1)*3+x+1]=(x || z)?qlcg_lot_neighbor(w,job->lot,reg->center_cx,reg->center_cz,x,z):NULL;
+    }
+    job->settlement=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
+    if(job->settlement) job->camp_yaw=qlcg_settlement_yaw(job->settlement);
+    if(prepared_farm)job->farm=*prepared_farm;
+    else qlcg_farm_surface_at(&job->farm,w,reg->center_cx,reg->center_cz);
+}
+
+void qlcg_region_grass_cover(const RegionData *reg, const MacroWorld *w, uint8_t *cover) {
+    memset(cover, 0, CHUNK_CELLS * CHUNK_CELLS);
+    if (!reg->heights || !reg->water_kind || reg->width != QLCG_CHUNK_GRID ||
+        reg->height != QLCG_CHUNK_GRID || reg->step != TERRAIN_GRID) return;
+    ScatterJob job = {0};
+    scatter_site(&job, reg, w, NULL);
+    for (int z = 0; z < CHUNK_CELLS; z++) for (int x = 0; x < CHUNK_CELLS; x++) {
+        int a = (z + 1) * reg->width + x + 1, b = a + 1;
+        int c = a + reg->width, d = c + 1;
+        if (reg->water_kind[a] || reg->water_kind[b] || reg->water_kind[c] || reg->water_kind[d]) continue;
+        const float *h = reg->heights;
+        float dx = (h[b] - h[a] + h[d] - h[c]) * (0.5f / TERRAIN_GRID);
+        float dz = (h[c] - h[a] + h[d] - h[b]) * (0.5f / TERRAIN_GRID);
+        float slope = dx * dx + dz * dz;
+        if (!isfinite(slope) || slope >= 1.0f) continue;
+        float lx = (x + .5f) * TERRAIN_GRID - CHUNK_SIZE * .5f;
+        float lz = (z + .5f) * TERRAIN_GRID - CHUNK_SIZE * .5f;
+        if (plant_cleared(&job, lx, lz)) continue;
+        float desert = reg->desert ? reg->desert[a] : 0.0f;
+        float temperature = reg->temperatures ? reg->temperatures[a] : 15.0f;
+        float suitable = qlcg_smoothf(-6.0f, 5.0f, temperature)
+            * (1.0f - qlcg_smoothf(.30f, .86f, desert)) * (1.0f - qlcg_smoothf(.22f, 1.0f, slope));
+        if (suitable <= 0.0f) continue;
+        double wx = (double)reg->center_cx * CHUNK_SIZE + (x + .5) * TERRAIN_GRID;
+        double wz = (double)reg->center_cz * CHUNK_SIZE + (z + .5) * TERRAIN_GRID;
+        float patch = (float)qlcg_base_noise_d(wx / 26.0, 0.0, wz / 26.0, w->opt.seed ^ 0x67726173u);
+        float density = .43f + .57f * qlcg_smoothf(-.6f, .55f, patch);
+        cover[z * CHUNK_CELLS + x] = (uint8_t)(255.0f * suitable * density + .5f);
+    }
+}
 static void clear_guild_plants(const ScatterJob *job,RegionData *reg) {
     if(!job->road_world&&!job->farm.type&&!job->settlement&&!job->lot&&!job->caravan_half&&!(reg->caves&&reg->caves->count))return;
     int count=0;
@@ -508,18 +557,7 @@ static void scatter_begin(ScatterJob *job,RegionData *reg,const MacroWorld *w,in
     reg->rock_count = 0;
     reg->grass_count = 0;
     reg->flag_count = 0;
-    job->reg=reg;
-    job->road_world=qlcg_road_chunk_used(w,reg->center_cx,reg->center_cz)?w:NULL;
-    job->lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
-    const QlcgLot *tent=job->lot?NULL:qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
-    job->caravan_half=tent?qlcg_lot_tent_half(tent->pack):0;
-    if(job->lot && (job->lot->parcel_count || job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
-        job->neighbors[(z+1)*3+x+1]=(x || z)?qlcg_lot_neighbor(w,job->lot,reg->center_cx,reg->center_cz,x,z):NULL;
-    }
-    job->settlement=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
-    if(job->settlement) job->camp_yaw=qlcg_settlement_yaw(job->settlement);
-    if(prepared_farm)job->farm=*prepared_farm;
-    else qlcg_farm_surface_at(&job->farm,w,reg->center_cx,reg->center_cz);
+    scatter_site(job, reg, w, prepared_farm);
     refresh_site_type(reg,w,&job->farm);
 
     int guild_shape_n=qlcg_guild_scatter(reg,w,season_idx,settings,markers?NULL:&cs,

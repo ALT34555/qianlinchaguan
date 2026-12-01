@@ -1,8 +1,14 @@
 #include "world_lot.h"
 #include "world_claims.h"
+#include "model/buildings/editor_buildings.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+uint32_t qlcg_land_purpose_rgb(int purpose) {
+    static const uint32_t colors[]={0xA8A8A8,0xE1926C,0x77B971,0xDFB853,0x67A7D0,0xAF8DCC};
+    return colors[(unsigned)purpose<LAND_PURPOSE_COUNT?purpose:LAND_UNASSIGNED];
+}
 
 static int zone_slot(const MacroWorld *w,int cx,int cz) {
     int lo=0,hi=w->zone_count;
@@ -104,7 +110,9 @@ bool qlcg_parcel_equal(QlcgParcel a,QlcgParcel b) {
     return a.x==b.x && a.z==b.z && a.width==b.width && a.depth==b.depth && a.type==b.type;
 }
 bool qlcg_parcel_valid(QlcgParcel r) {
-    if(r.type!=LOT_CUSTOM) return (r.type==LOT_PRESET || qlcg_chunk_is_farm(r.type)) && r.width==32 && r.depth==32;
+    if(r.type==LOT_PRESET) return r.width>=16 && r.width<=32 && r.width%8==0 &&
+        r.depth>=16 && r.depth<=32 && r.depth%8==0 && r.pack<qlcg_lot_style_count() && r.turn<4;
+    if(r.type!=LOT_CUSTOM) return qlcg_chunk_is_farm(r.type) && r.width==32 && r.depth==32;
     return r.width>=QLCG_PARCEL_MIN && r.width<=QLCG_PARCEL_MAX && r.depth>=QLCG_PARCEL_MIN && r.depth<=QLCG_PARCEL_MAX;
 }
 QlcgParcel qlcg_parcel_local(QlcgParcel p,int cx,int cz) {p.x-=cx*32+16;p.z-=cz*32+16;return p;}
@@ -116,7 +124,7 @@ const QlcgParcel *qlcg_parcel_at(const QlcgLot *lot,float x,float z) {
 const QlcgParcel *qlcg_parcel_main(const QlcgLot *lot) {
     for(unsigned i=0;lot && i<lot->parcel_count;i++) {
         const QlcgParcel *p=lot->parcels+i;
-        if(p->type!=LOT_CUSTOM && p->x+16>=-16 && p->x+16<16 && p->z+16>=-16 && p->z+16<16) return p;
+        if(qlcg_chunk_is_farm(p->type) && qlcg_parcel_contains((QlcgParcel){-16,-16,32,32},p->x+p->width*.5,p->z+p->depth*.5)) return p;
     }
     return NULL;
 }
@@ -145,8 +153,8 @@ bool qlcg_parcel_available(const MacroWorld *w,const TerritoryFaction *f,QlcgPar
         }
         if(lot->type==LOT_LAND) continue;
         if(!lot->parcel_count) {
-            QlcgParcel legacy={(cx-lot->offset_x)*32,(cz-lot->offset_z)*32,(1+lot->extra_x)*32,(1+lot->extra_z)*32,lot->type};
-            if(!previous || !qlcg_parcel_equal(*previous,legacy)) return false;
+            QlcgParcel whole_plot=qlcg_parcel_world(qlcg_lot_footprint(lot),cx,cz);
+            if(qlcg_parcel_intersects(p,whole_plot) && (!previous || !qlcg_parcel_equal(*previous,whole_plot))) return false;
         }
         for(unsigned k=0;k<lot->parcel_count;k++) {
             QlcgParcel other=qlcg_parcel_world(lot->parcels[k],cx,cz);

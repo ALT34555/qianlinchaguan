@@ -1,6 +1,8 @@
 #include "../systems/world/model/buildings/building_model.h"
 #include "terrain_doll_scene.h"
 #include "terrain_tools.h"
+#include "build_zone_shader.h"
+#include "terrain_visual.h"
 #include "terrain_settlement.h"
 #include "../systems/dolls/doll_sim.h"
 #include "../systems/dolls/doll_life.h"
@@ -42,10 +44,13 @@ static const char *DOLL_VS=
 
 static const char *DOLL_FS=
     "#version 330 core\n"
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos,vNormal,vColor;out vec4 FragColor;\n"
     "uniform vec3 uSun,uCamera,uFogColor,uTint;uniform vec2 uFog;\n"
     "uniform float uLight;uniform int uUnderwater;\n"
-    "void main(){float d=max(dot(normalize(vNormal),uSun),0.0);\n"
+    "void main(){int material=qlcgBuildMaterial(vPos.xz);if(material==0)discard;\n"
+    "if(material<7){FragColor=vec4(qlcgBuildClay(material,normalize(vNormal),uSun),1.0);return;}\n"
+    "float d=max(dot(normalize(vNormal),uSun),0.0);\n"
     "float daylight=clamp(uSun.y*1.4+.45,.2,1.05);\n"
     "vec3 lit=max(vec3(0),vColor*((.48+d*.68)*daylight*uLight*uTint+.035));\n"
     "vec3 color=mix(lit*12.92,1.055*pow(lit,vec3(1./2.4))-.055,step(vec3(.0031308),lit));\n"
@@ -216,7 +221,7 @@ void qlcg_terrain_dolls_draw(TerrainRenderer *tr,const RegionData *reg,const Mac
     if(citizens && !tr->reflection_pass) qlcg_terrain_dolls_prepare(tr,reg,w,frame);
     bool draw_citizens=d->count && d->world==w && d->region==reg;
     if((!draw_citizens && !avatar)||!setup(d)) return;
-    GLuint p=d->program;glUseProgram(p);glBindVertexArray(d->vao);
+    GLuint p=d->program;glUseProgram(p);qlcg_visual_bind_build_zones(tr,p);glBindVertexArray(d->vao);
     glUniformMatrix4fv(d->uniforms.mvp,1,GL_FALSE,frame->vp);
     glUniform3fv(d->uniforms.sun,1,frame->sky.sun_dir);
     glUniform3fv(d->uniforms.camera,1,frame->camera);

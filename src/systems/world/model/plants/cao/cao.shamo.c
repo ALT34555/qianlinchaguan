@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, shamo, SUCCULENT, XERIC, 5, 4, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 荒漠多肉：巨刺莲座，盛夏开花 */
 void qlcg_plant_cao_shamo(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_shamo(LpBuilder *b, const PdDef *def, int season, int form) 
         .habit = HERB_ROSETTE, .cold = 3, .heat = 0,
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.55,
         .leaves = 30, .leaf_len = 1.00, .leaf_width = 0.160,
-        .arch = 1.00, .plump = 1.20, .leaf_form = HERB_LEAF_STRAP,
+        .arch = 1.00, .plump = 1.20,
         .bloom_form = HERB_HEAD_RACEME, .fruit_form = HERB_HEAD_NONE,
         .bloom_size = 0.12, .fruit_size = 0.04,
     };

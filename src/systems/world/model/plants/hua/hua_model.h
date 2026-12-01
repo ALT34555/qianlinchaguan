@@ -20,6 +20,9 @@ typedef struct {
     int habit, flower, bloom_season, stems, petals, rings;
     double crown_base, rise, leaf_size, leaf_width, winter_leaf, bloom_size;
     double leaf_stem_width, flower_stem_width;
+    PlantLeafShape leaf_shape, petal_shape;
+    unsigned leaf_lobes;
+    PlantCenterKind center;
     HuaSeedProfile seed;
 } HuaProfile;
 

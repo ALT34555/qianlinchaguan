@@ -9,17 +9,17 @@
 #include "world_infinite.h"
 #include "surface_detail.h"
 #include "surface_islands.h"
-#include "hydrology_lakes.h"
-#include "hydrology_river.h"
-#include "hydrology_sources.h"
-#include "hydrology_oxbow.h"
-#include "hydrology_archive.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_river.h"
+#include "hydrology/hydrology_sources.h"
+#include "hydrology/hydrology_oxbow.h"
+#include "hydrology/hydrology_archive.h"
 #include "../../core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CAVE_LATTICE_M = 160, CAVE_CACHE_SLOTS = 512, CAVE_NEIGHBOR_SLOTS = 64 };
+enum { CAVE_CACHE_SLOTS = 512, CAVE_NEIGHBOR_SLOTS = 64 };
 
 typedef struct {
     uint32_t seed;
@@ -73,6 +73,7 @@ bool qlcg_caves_capture_geology(MacroWorld *w) {
     g->river_count = w->river_count;
     w->cave_geology=g;
     qlcg_caves_refresh_reservations(w);
+    qlcg_source_rivers_free(w);
     return true;
 }
 
@@ -651,6 +652,12 @@ static CaveLatticeCache *ensure_cache(const MacroWorld *w, const QlcgCaveConfig 
     return c;
 }
 
+const MacroWorld *qlcg_cave_geology_view(const MacroWorld *w) {
+    QlcgCaveConfig cfg=qlcg_cave_default_config();
+    CaveLatticeCache *cache=ensure_cache(w,&cfg);
+    return cache?&cache->survey:NULL;
+}
+
 static bool mountain_relief(const MacroWorld *w, float cx, float cz) {
     float min_h = INFINITY, max_h = -INFINITY;
     static const float off[5][2] = {{0, 0}, {-42, 0}, {42, 0}, {0, -42}, {0, 42}};
@@ -775,7 +782,7 @@ static float unwrap_dx(const MacroWorld *w, double target_x, double ref_x, int w
 }
 
 void qlcg_cave_translate(QlcgCave *c,double dx,double dz) {
-    for(int s=0;s<c->seg_count;s++) {
+    for(int s=0;s<qlcg_cave_water_segments(c);s++) {
         QlcgCaveSegment *seg=c->segs+s;
         seg->ax=(float)(seg->ax+dx);seg->bx=(float)(seg->bx+dx);
         seg->az=(float)(seg->az+dz);seg->bz=(float)(seg->bz+dz);
@@ -791,15 +798,115 @@ double qlcg_cave_lattice_width(const MacroWorld *w,int *wrap) {
     *wrap=qlcg_world_flat(w)?0:(int)fmaxf(1,roundf(w->circumference/CAVE_LATTICE_M));
     return *wrap?w->circumference/(float)*wrap:CAVE_LATTICE_M;
 }
+
+static bool forced_source_site(CaveLatticeCache *cache,int ix,int iz,int wrap,float span,QlcgCave *out) {
+    const MacroWorld *w=&cache->survey;
+    float x,z;
+    if(!site_center(w,ix,iz,wrap,span,CAVE_LATTICE_M,&x,&z) || !mountain_relief(w,x,z))return false;
+    QlcgCaveConfig cfg=qlcg_cave_default_config();
+    uint32_t seed=qlcg_hash_u32(site_hash(w,ix,iz)^0x53505247u);
+    float best=0,px=0,pz=0,level=0,ux=0,uz=0;
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++) {
+        float sx=x+32*i,sz=z+32*j,ground,water,dx,dz;
+        sample_grad(w,sx,sz,4,&ground,&water,&dx,&dz);
+        float slope=hypotf(dx,dz);
+        if(slope<.22f || ground<=fmaxf(0,water)+.9f || qlcg_cave_portal_reserved(w,sx,sz))continue;
+        dx/=slope;dz/=slope;
+        float high,low,cover;
+        qlcg_cave_sample_ground(w,sx+40*dx,sz+40*dz,&high,NULL);
+        qlcg_cave_sample_ground(w,sx-40*dx,sz-40*dz,&low,NULL);
+        qlcg_cave_sample_ground(w,sx+15*dx,sz+15*dz,&cover,NULL);
+        float relief=high-low,share=(ground-low)/fmaxf(1,relief);
+        float score=fminf(1.5f,slope)+.012f*relief-.55f*fabsf(.5f-share);
+        if(relief<12 || share<.24f || share>.76f || cover<ground+4.2f || score<=best)continue;
+        best=score;px=sx;pz=sz;level=ground;ux=dx;uz=dz;
+    }
+    if(best<=0)return false;
+    float ry=1.95f,rx=3.35f+(seed&7u)*.11f,base=level-.84f*ry-.16f;
+    *out=(QlcgCave){.id=seed,.kind=CAVE_KIND_CLIFF_CAVE,.seg_count=2,.portal_count=1,
+        .portal_x={px},.portal_y={level},.portal_z={pz},.portal_r={rx+1.8f}};
+    out->segs[0]=(QlcgCaveSegment){
+        .ax=px-1.8f*ux,.ay=base,.az=pz-1.8f*uz,.bx=px+13*ux,.by=base+.19f,.bz=pz+13*uz,
+        .rx=rx,.ry=ry,.floor_flat=.92f,.noise_amp=.20f,.sky_a=1,.sky_b=.25f,.portal_mask=1
+    };
+    out->segs[1]=(QlcgCaveSegment){
+        .ax=out->segs[0].bx,.ay=out->segs[0].by,.az=out->segs[0].bz,
+        .bx=px+22*ux,.by=base+.46f,.bz=pz+22*uz,
+        .rx=rx*.90f,.ry=ry,.floor_flat=.90f,.noise_amp=.25f,.sky_a=.25f,.sky_b=.08f
+    };
+    for(int i=-1;i<=1;i++){
+        float floor;
+        qlcg_cave_sample_ground(w,out->segs[1].bx+i*rx*uz,out->segs[1].bz-i*rx*ux,&floor,NULL);
+        if(floor<base+2*ry+cfg.min_cover_m)return false;
+    }
+    qlcg_cave_landform(w,&cfg,out);
+    qlcg_cave_bounds(out);
+    qlcg_cave_ore_place(w,out);
+    return true;
+}
+
+bool qlcg_cave_source_site(const MacroWorld *w,int ix,int iz,int owner,bool create,QlcgCave *out) {
+    int wrap;
+    float span=(float)qlcg_cave_lattice_width(w,&wrap),x,z;
+    if(wrap)ix=(ix%wrap+wrap)%wrap;
+    if(!site_center(w,ix,iz,wrap,span,CAVE_LATTICE_M,&x,&z) ||
+       qlcg_world_cell_at_wxz(w,x,z)!=owner)return false;
+    QlcgCaveConfig cfg=qlcg_cave_default_config();
+    CaveLatticeCache *cache=ensure_cache(w,&cfg);
+    if(!cache)return false;
+    const CaveLatticeSlot *slot=lattice_cell_at(cache,ix,iz,wrap,span,CAVE_LATTICE_M);
+    if(!create && slot->has_cave) {
+        *out=slot->cave;
+        return true;
+    }
+    return create && !slot->has_cave && forced_source_site(cache,ix,iz,wrap,span,out);
+}
+
+static const QlcgCave *cave_at(const MacroWorld *w,CaveLatticeCache *cache,int ix,int iz,
+                              int wrap,float span,QlcgCave *wet) {
+    if(wrap)ix=(ix%wrap+wrap)%wrap;
+    const CaveLatticeSlot *slot=lattice_cell_at(cache,ix,iz,wrap,span,CAVE_LATTICE_M);
+    const QlcgCave *base=slot->has_cave?&slot->cave:NULL;
+    float x,z;
+    if(!site_center(&cache->survey,ix,iz,wrap,span,CAVE_LATTICE_M,&x,&z))return base;
+    int cell=qlcg_world_cell_at_wxz(w,x,z);
+    if(!qlcg_cave_source_candidate(w,cell))return base;
+    if(base){*wet=*base;base=wet;}
+    const SourceRiverNetwork *network=qlcg_source_network(w,cell,1);
+    for(int i=0;network && i<network->source_count;i++) {
+        const RiverSource *source=network->sources+i;
+        const CaveSourceOrigin *o=&source->cave;
+        if(!o->form || o->ix!=ix || o->iz!=iz)continue;
+        if(o->generated) {
+            if(!forced_source_site(cache,ix,iz,wrap,span,wet))return base;
+        }else if(!base)return NULL;
+        if(wet->id!=o->cave_id || o->portal>=wet->portal_count || wet->seg_count>=QLCG_CAVE_MAX_SEGS)
+            return base;
+        wet->spring_outlet=(uint8_t)(o->portal+1);
+        wet->river_flow=(float)source->discharge;
+        wet->spring_head=o->head;
+        wet->river_outlet=(QlcgCaveRiverPort){cell,i+1,0,o->by+o->depth,o->by,WATER_KIND_RIVER};
+        wet->segs[wet->seg_count]=(QlcgCaveSegment){
+            .ax=o->ax,.ay=o->ay,.az=o->az,.bx=o->bx,.by=o->by,.bz=o->bz,
+            .ry=fmaxf(1.f,(o->head-o->ay)*.5f),.water_kind=CAVE_WATER_SLOPE,
+            .water_a=fmaxf(o->by+o->depth,o->ay+o->depth),.water_b=o->by+o->depth,
+            .water_half_width=o->half_width
+        };
+        return wet;
+    }
+    return base;
+}
+
 bool qlcg_cave_lattice_sample(const MacroWorld *w,int ix,int iz,QlcgCave *out) {
     if(!w->cave_geology || !w->opt.cave_generation)return false;
     int wrap;float span=(float)qlcg_cave_lattice_width(w,&wrap);
     QlcgCaveConfig cfg=qlcg_cave_default_config();
     CaveLatticeCache *cache=ensure_cache(w,&cfg);
     if(!cache)return false;
-    const CaveLatticeSlot *slot=lattice_cell_at(cache,ix,iz,wrap,span,CAVE_LATTICE_M);
-    if(!slot->has_cave)return false;
-    *out=slot->cave;return true;
+    const QlcgCave *c=cave_at(w,cache,ix,iz,wrap,span,out);
+    if(!c)return false;
+    if(c!=out)*out=*c;
+    return true;
 }
 void qlcg_cave_visit(const MacroWorld *w,double x0,double z0,double x1,double z1,
                      bool works,QlcgCaveVisitor visit,void *context) {
@@ -813,13 +920,13 @@ void qlcg_cave_visit(const MacroWorld *w,double x0,double z0,double x1,double z1
         QlcgCaveConfig cfg=qlcg_cave_default_config();
         CaveLatticeCache *cache=ensure_cache(w,&cfg);
         for(int iz=top;cache && iz<=bottom;iz++)for(int ix=first;ix<=last;ix++) {
-            const CaveLatticeSlot *slot=lattice_cell_at(cache,ix,iz,wrap,(float)cell,CAVE_LATTICE_M);
-            if(!slot->has_cave)continue;
-            const QlcgCave *c=&slot->cave;
+            QlcgCave copy;
+            const QlcgCave *c=cave_at(w,cache,ix,iz,wrap,(float)cell,&copy);
+            if(!c)continue;
             double origin=(c->max_x+(double)c->min_x)*.5;
             double shift=wrap?round((mid-origin)/w->circumference)*w->circumference:0;
             if(c->max_x+shift<x0 || c->min_x+shift>x1 || c->max_z<z0 || c->min_z>z1)continue;
-            QlcgCave copy=*c;
+            if(c!=&copy)copy=*c;
             if(shift)qlcg_cave_translate(&copy,shift,0);
             visit(&copy,context);
         }
@@ -898,23 +1005,22 @@ QlcgChunkCaves *qlcg_chunk_caves_build(const MacroWorld *w, const RegionData *re
         if (count >= QLCG_CAVE_CHUNK_MAX) break;
         uint16_t bit=(uint16_t)(1u<<((dz+1)*3+dx+1));
         if(!(candidates & bit))continue;
-        const CaveLatticeSlot *slot=lattice_cell_at(cache,base_ix+dx,base_iz+dz,wrap_n,cell_x,cell_z);
-        if(!slot->has_cave){candidates&=(uint16_t)~bit;continue;}
-
-        const QlcgCave *cv = &slot->cave;
+        QlcgCave wet;
+        const QlcgCave *cv=cave_at(owner,cache,base_ix+dx,base_iz+dz,wrap_n,cell_x,&wet);
+        if(!cv){candidates&=(uint16_t)~bit;continue;}
         float half = 0.5f * (cv->max_x - cv->min_x);
         float center = unwrap_dx(owner, (double)cv->min_x + half, wx_ref, wrap_n);
         if (fabsf(center) > half + 22.0f || cv->max_z < lz-22.0 || cv->min_z > lz+22.0) continue;
         QlcgCave local = *cv;
-        for (int k = 0; k < local.seg_count; k++) {
-            local.segs[k].ax = unwrap_dx(owner, slot->cave.segs[k].ax, wx_ref, wrap_n);
-            local.segs[k].bx = unwrap_dx(owner, slot->cave.segs[k].bx, wx_ref, wrap_n);
-            local.segs[k].az = (float)(slot->cave.segs[k].az - lz);
-            local.segs[k].bz = (float)(slot->cave.segs[k].bz - lz);
+        for (int k = 0; k < qlcg_cave_water_segments(&local); k++) {
+            local.segs[k].ax = unwrap_dx(owner, cv->segs[k].ax, wx_ref, wrap_n);
+            local.segs[k].bx = unwrap_dx(owner, cv->segs[k].bx, wx_ref, wrap_n);
+            local.segs[k].az = (float)(cv->segs[k].az - lz);
+            local.segs[k].bz = (float)(cv->segs[k].bz - lz);
         }
         for (int p = 0; p < local.portal_count; p++) {
-            local.portal_x[p] = unwrap_dx(owner, slot->cave.portal_x[p], wx_ref, wrap_n);
-            local.portal_z[p] = (float)(slot->cave.portal_z[p] - lz);
+            local.portal_x[p] = unwrap_dx(owner, cv->portal_x[p], wx_ref, wrap_n);
+            local.portal_z[p] = (float)(cv->portal_z[p] - lz);
         }
         qlcg_cave_bounds(&local);
         if (local.max_x < -21.0f || local.min_x > 21.0f || local.max_z < -21.0f || local.min_z > 21.0f)

@@ -1,5 +1,6 @@
-/* 单格海岛：对齐 island-coasts.mjs */
+/* 单格海岛目录与连续坡面 */
 #include "surface_islands.h"
+#include "core/math_util.h"
 #include "gen/gen_height.h"
 #include "island_atlas_data.inc"
 #include <stdlib.h>
@@ -52,7 +53,7 @@ static double decode_byte(signed char raw) {
     return (v < 0.0 ? -1.0 : 1.0) * v * v * 300.0;
 }
 
-/* 模板双线性取值，u/v 越界返回 NAN */
+/* 模板保形插值，近岸渐退 */
 static double template_height(int variant, double u, double v) {
     if (u < 0.0 || v < 0.0 || u > 1.0 || v > 1.0) return NAN;
     const int side = ISLAND_ATLAS_SIDE, last = side - 1;
@@ -64,7 +65,20 @@ static double template_height(int variant, double u, double v) {
     const signed char *g = island_atlas + (size_t)variant * side * side + (size_t)iz * side + ix;
     double a = decode_byte(g[0]) + (decode_byte(g[1]) - decode_byte(g[0])) * tx;
     double b = decode_byte(g[side]) + (decode_byte(g[side + 1]) - decode_byte(g[side])) * tx;
-    return a + (b - a) * tz;
+    double linear = a + (b - a) * tz;
+    if (linear <= 2.0) return linear;
+    double samples[4][4];
+    const signed char *atlas = island_atlas + (size_t)variant * side * side;
+    for (int row = 0; row < 4; row++) {
+        int rz = qlcg_clampi(iz + row - 1, 0, last);
+        for (int col = 0; col < 4; col++) {
+            int rx = qlcg_clampi(ix + col - 1, 0, last);
+            samples[row][col] = decode_byte(atlas[(size_t)rz * side + rx]);
+        }
+    }
+    double cubic = qlcg_monotone_bicubic(samples, tx, tz);
+    double weight = smooth((fmin(linear, cubic) - 2.0) / 10.0);
+    return linear + (cubic - linear) * weight;
 }
 
 /* 峰高包络（对齐 coast-scale.mjs） */

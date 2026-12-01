@@ -1,6 +1,6 @@
 #include "world_water_claims_internal.h"
-#include "hydrology_lakes.h"
-#include "hydrology_types.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_types.h"
 #include "surface_internal.h"
 #include "surface_macro.h"
 #include "world_claims.h"

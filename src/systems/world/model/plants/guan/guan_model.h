@@ -2,6 +2,7 @@
 #define QLCG_GUAN_MODEL_H
 
 #include "../../plant_arch_internal.h"
+#include "../shu/woody_parts.h"
 
 typedef enum {
     SHRUB_WOODY, SHRUB_THORNY, SHRUB_FEATHER, SHRUB_PANICLE, SHRUB_CATKIN,
@@ -24,5 +25,12 @@ typedef struct {
 
 void qlcg_pa_build_shrub(LpBuilder *b, const PdDef *def, int season, int form,
                          const ShrubProfile *p);
+
+void qlcg_pa_shrub_berry(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng);
+void qlcg_pa_shrub_capsule(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng);
+void qlcg_pa_shrub_drupe(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng);
 
 #endif

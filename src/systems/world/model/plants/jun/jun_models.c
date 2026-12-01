@@ -1,27 +1,16 @@
 #include "jun_models.h"
+#include "../plant_formula_data.h"
 #include "../../plant_forms.h"
 
 #include <math.h>
 
-enum { CAP_SECTORS = 14, CAP_RINGS = 3 };
+enum { CAP_SECTORS = 14 };
 
 typedef struct {
     double origin[3], radius, yaw, tilt, phase;
     double crown;
     int sides, dry;
 } MushroomCap;
-
-static void cap_point(const MushroomShape *shape, const MushroomCap *cap,
-                      double a, double t, double y, double out[3]) {
-    double c = cos(a);
-    double wave = 1 + .044 * sin(3*a + cap->phase) + shape->fan*.065*cos(5*a);
-    double x = cap->radius * t * (shape->fan*.56 + (1-shape->fan*.36)*c*wave);
-    double z = cap->radius * t * shape->width * sin(a)*wave;
-    double ca = cos(cap->yaw), sa = sin(cap->yaw);
-    out[0] = cap->origin[0] + ca*x - sa*z;
-    out[1] = cap->origin[1] + cap->radius*y + x*cap->tilt;
-    out[2] = cap->origin[2] + sa*x + ca*z;
-}
 
 static LpRgb cap_color(const char *hex, int season, int dry) {
     static const double season_shift[] = {.035, 0, .045, .10};
@@ -32,85 +21,21 @@ static LpRgb cap_color(const char *hex, int season, int dry) {
 
 /* 菌盖、盖缘和放射菌褶 */
 static void draw_cap(LpBuilder *b, const MushroomShape *shape, const MushroomCap *cap, int season) {
-    static const double radii[CAP_RINGS] = {.36, .73, 1};
-    static const double elevations[CAP_RINGS] = {.94, .65, 0};
-    LpRgb skin = cap_color(shape->cap, season, cap->dry);
-    LpRgb rim = cap_color(shape->rim, season, cap->dry);
-    LpRgb gill = cap_color(shape->gills, season, cap->dry);
-    int sides = cap->sides;
-    double crown[CAP_RINGS][CAP_SECTORS][3], lip[CAP_SECTORS][3];
-    double peak[3], throat[3];
-    cap_point(shape, cap, 0, 0, cap->crown, peak);
-    cap_point(shape, cap, 0, 0, -.10 - .17*shape->fan, throat);
-    for (int i = 0; i < sides; i++) {
-        double a = TAU*i/sides;
-        double curl = shape->fan * .07 * cos(2*a + .6);
-        for (int k = 0; k < CAP_RINGS; k++)
-            cap_point(shape, cap, a, radii[k],
-                      cap->crown*elevations[k] + radii[k]*curl, crown[k][i]);
-        cap_point(shape, cap, a, .98, curl - .105, lip[i]);
+    PlantCapStyle style = {
+        .fan = shape->fan,
+        .width = shape->width,
+        .tilt = cap->tilt,
+        .phase = cap->phase,
+        .sides = cap->sides,
+        .skin = cap_color(shape->cap, season, cap->dry),
+        .rim = cap_color(shape->rim, season, cap->dry),
+        .gills = cap_color(shape->gills, season, cap->dry),
+    };
+    if (shape->spots) {
+        style.spot_size = shape->spot_size;
+        style.spots = cap_color(shape->spots, season, cap->dry);
     }
-    for (int i = 0; i < sides; i++) {
-        int next = (i+1)%sides;
-        LpRgb panel = i%3 == 0 ? qlcg_lp_lighten(skin, .07) : skin;
-        qlcg_lp_triangle(b, peak, crown[0][next], crown[0][i], panel, LP_MAT_SOLID);
-        for (int k = 1; k < CAP_RINGS; k++) {
-            LpRgb shade = qlcg_lp_mix(panel, rim, k == 1 ? .23 : .68);
-            qlcg_lp_quad(b, crown[k-1][i], crown[k-1][next], crown[k][next], crown[k][i], shade, LP_MAT_SOLID);
-        }
-        qlcg_lp_quad(b, crown[2][i], crown[2][next], lip[next], lip[i], rim, LP_MAT_SOLID);
-
-        if (i % 2) {
-            qlcg_lp_triangle(b, throat, lip[i], lip[next], qlcg_lp_deepen(gill, .07), LP_MAT_SOLID);
-            continue;
-        }
-        double fold[3];
-        for (int axis = 0; axis < 3; axis++) {
-            double edge = (lip[i][axis] + lip[next][axis])*.5;
-            fold[axis] = throat[axis] + (edge - throat[axis])*.86;
-        }
-        fold[1] -= cap->radius*.052;
-        qlcg_lp_triangle(b, throat, lip[i], fold, gill, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, throat, fold, lip[next], qlcg_lp_deepen(gill, .14), LP_MAT_SOLID);
-        qlcg_lp_triangle(b, fold, lip[i], lip[next], gill, LP_MAT_SOLID);
-    }
-    if (!shape->spots) return;
-    LpRgb spots = cap_color(shape->spots, season, cap->dry);
-    LpOpts raised_spot = qlcg_lp_opts();
-    raised_spot.floor_on = 0;
-    for (int i = 0; i < sides; i += 2) {
-        int row = (i%4 == 0);
-        double *surface = crown[row][i];
-        double size = cap->radius*shape->spot_size*(.75 + .07*(i%5));
-        double center[3] = {surface[0], surface[1]-size*.15, surface[2]};
-        qlcg_lp_dome(b, center, size, size*.46, size*.95, 7, spots, &raised_spot);
-    }
-    double size = cap->radius*shape->spot_size*.76;
-    qlcg_lp_dome(b, peak, size, size*.31, size, 7, spots, &raised_spot);
-}
-
-/* 折边菌裙贴合上段菌柄 */
-static void draw_skirt(LpBuilder *b, const double bend[3], const double top[3],
-                       double r, double flare, LpRgb color, int sides) {
-    double upper[CAP_SECTORS][3], hem[CAP_SECTORS][3];
-    for (int i = 0; i < sides; i++) {
-        double a = TAU*i/sides;
-        double ca = cos(a), sa = sin(a), fold = (i % 2 ? .89 : 1.10);
-        for (int axis = 0; axis < 3; axis++) {
-            upper[i][axis] = bend[axis] + (top[axis]-bend[axis])*.62;
-            hem[i][axis] = bend[axis] + (top[axis]-bend[axis])*.41;
-        }
-        upper[i][0] += r*.89*ca;
-        upper[i][2] += r*.89*sa;
-        hem[i][0] += (r+flare*fold)*ca;
-        hem[i][1] -= flare*(.13 + .47*fold);
-        hem[i][2] += (r+flare*fold)*sa;
-    }
-    for (int i = 0; i < sides; i++) {
-        int next = (i+1)%sides;
-        LpRgb shade = i%2 ? qlcg_lp_deepen(color, .10) : color;
-        qlcg_lp_quad(b, upper[i], upper[next], hem[next], hem[i], shade, LP_MAT_SOLID);
-    }
+    qlcg_part_mushroom_cap(b, cap->origin, cap->radius, cap->crown, cap->yaw, &style);
 }
 
 static int cap_sectors(double size) {
@@ -129,20 +54,31 @@ void qlcg_pa_build_mushrooms(LpBuilder *b, const PdDef *def, int season, int for
     const int simple = form == VEG_FORM_SIMPLE;
     const double height = fmax(.015, qlcg_pa_pnum(def, "height", .22)) * (variant == 1 ? 1.17 : variant == 2 ? .89 : 1);
     const double spread = fmax(.012, qlcg_pa_pnum(def, "spread", .14)) * (variant == 1 ? .87 : variant == 2 ? 1.16 : 1);
-    const double yaw = variant == 1 ? .36 : variant == 2 ? -.30 : 0;
+    const double yaw = (variant == 1 ? .36 : variant == 2 ? -.30 : 0) +
+                       qlcg_pa_pnum(def, "formulaPhase", 0);
+    const double leaf_factor = qlcg_pa_pnum(def, "formulaLeafFactor", 1);
+    const double reach_factor = qlcg_pa_pnum(def, "formulaBranchReach", 1);
+    const int custom_seed = qlcg_pa_pnum(def, "formulaSeeded", 0) != 0;
+    LpRng detail;
+    qlcg_lp_rng_seed(&detail, def->build_seed ^ 0x8ac21673u);
     const LpRgb stem = cap_color(shape->stem, season, dry);
     const LpRgb veil = cap_color(shape->veil, season, dry);
     if ((young || simple) && count > 2) count = 2;
+    else count = qlcg_pa_js_round(qlcg_pa_clampd(count * qlcg_pa_pnum(def, "formulaBranchFactor", 1), 1, count));
     for (int i = 0; i < count; i++) {
         const MushroomBody *body = &bodies[i];
-        double r = spread * body->size * (young ? .86 : 1);
+        double r = spread * body->size * (young ? .86 : 1) * leaf_factor;
         double h = height * body->height;
+        if (custom_seed) {
+            r *= .88 + .24 * qlcg_lp_rng_next(&detail);
+            h *= .91 + .18 * qlcg_lp_rng_next(&detail);
+        }
         double base[3] = {spread*(body->x*cos(yaw)-body->z*sin(yaw)),
                           variant ? r*shape->stem_width*.14 : 0,
                           spread*(body->x*sin(yaw)+body->z*cos(yaw))};
         double face = body->angle + yaw;
-        double dx = r * (variant ? body->lean*cos(face) : .15);
-        double dz = r * (variant ? body->lean*sin(face) : .04);
+        double dx = r * reach_factor * (variant || custom_seed ? body->lean*cos(face) : .15);
+        double dz = r * reach_factor * (variant || custom_seed ? body->lean*sin(face) : .04);
         double bend[3] = {base[0]+dx*.34, h*.56, base[2]+dz*.34-r*.10};
         MushroomCap cap = {{base[0]+dx, h, base[2]+dz}, r, face,
                            .10, i*.61+variant*.73, shape->crown*body->crown*(young ? 1.20 : dry ? .67 : 1),
@@ -159,21 +95,31 @@ void qlcg_pa_build_mushrooms(LpBuilder *b, const PdDef *def, int season, int for
             cap.yaw = .36*body->z + (variant ? .29 : .10)*body->angle;
             cap.tilt = shape->fan > 0 ? .13 : -.27 - .15*(body->lean-.15);
         }
+        int first = b->count;
+        draw_cap(b, shape, &cap, season);
+        unsigned cap_instance = first < b->count ? b->faces[first].plant_instance : 0;
         double neck[3] = {cap.origin[0],cap.origin[1]+r*.06,cap.origin[2]};
         double stem_r = r * shape->stem_width;
-        qlcg_pa_stem_between(b, base, bend, stem_r*(shape->bulb ? 1.75 : 1.18), .72, stem);
-        qlcg_pa_stem_between(b, bend, neck, stem_r, .80, stem);
+        qlcg_part_stem(b, STEM_HERB, shape->bulb ? 1 : 0, base, bend,
+                       stem_r*(shape->bulb ? 1.75 : 1.18), .72, cap.yaw, stem);
+        qlcg_part_stem(b, STEM_HERB, 1, bend, neck, stem_r, .80, cap.yaw, stem);
         if (shape->bulb) {
             double bulb[3] = {base[0] + bend[0]*.14 - base[0]*.14,
                               base[1] + stem_r*.52,
                               base[2] + (bend[2]-base[2])*.14};
-            qlcg_lp_ico(b, bulb, (double[3]){stem_r*1.55,stem_r*.75,stem_r*1.46}, 7, veil, NULL);
+            qlcg_part_root(b, ROOT_BASE, 2, bulb, stem_r*1.55, stem_r*.75, cap.yaw, veil);
         }
-        if (shape->skirt > 0 && !young)
-            draw_skirt(b, bend, neck, stem_r, r*shape->skirt, veil, shape->bulb ? 8 : 6);
-        draw_cap(b, shape, &cap, season);
+        if (shape->skirt > 0 && !young && !simple)
+            qlcg_part_stipe_skirt(b, bend, neck, stem_r, r*shape->skirt, veil, shape->bulb ? 8 : 6);
+        /* 同归菌盖实例，保留各部材质标记 */
+        if (cap_instance)
+            for (int member = first + 1; member < b->count; ++member)
+                b->faces[member].plant_instance = cap_instance;
     }
 }
+
+QLCG_SPECIES_FORMULA_TONES(jun, pinggu, FUNGUS, FUNGAL, 4, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#c8bfb1", "#5d697e", "#e3dfd6");
 
 void qlcg_plant_jun_pinggu(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {"#5d697e","#a5adbd","#e3dfd6","#c8bfb1","#e3dfd6",NULL,
@@ -189,6 +135,9 @@ void qlcg_plant_jun_pinggu(LpBuilder *b, const PdDef *def, int season, int form)
     qlcg_pa_build_mushrooms(b, def, season, form, &shape, bodies[qlcg_pa_shape_variant(def)], 4);
 }
 
+QLCG_SPECIES_FORMULA_TONES(jun, koumo, FUNGUS, FUNGAL, 3, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#e5d7bd", "#eadfc7", "#c3b39d");
+
 void qlcg_plant_jun_koumo(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {"#eadfc7","#fff0d5","#c3b39d","#e5d7bd","#e5d7bd",NULL,
                                         .57, 0, .95, .35, 0, 0, 0};
@@ -201,6 +150,9 @@ void qlcg_plant_jun_koumo(LpBuilder *b, const PdDef *def, int season, int form) 
     };
     qlcg_pa_build_mushrooms(b, def, season, form, &shape, bodies[qlcg_pa_shape_variant(def)], 3);
 }
+
+QLCG_SPECIES_FORMULA_TONES(jun, chashugu, FUNGUS, FUNGAL, 6, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#dbbd8d", "#7b351d", "#ab8565");
 
 void qlcg_plant_jun_chashugu(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {"#7b351d","#c08951","#ab8565","#dbbd8d","#ecd8ad",NULL,
@@ -218,6 +170,9 @@ void qlcg_plant_jun_chashugu(LpBuilder *b, const PdDef *def, int season, int for
     qlcg_pa_build_mushrooms(b, def, season, form, &shape, bodies[qlcg_pa_shape_variant(def)], 6);
 }
 
+QLCG_SPECIES_FORMULA_TONES(jun, jinhuangegao, FUNGUS, FUNGAL, 3, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#dbb76c", "#d69419", "#f3e2a8");
+
 void qlcg_plant_jun_jinhuangegao(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {"#d69419","#f7cb51","#f3e2a8","#dbb76c","#f1d28d","#f9de81",
                                         .44, 0, .99, .17, .29, .057, 1};
@@ -230,6 +185,9 @@ void qlcg_plant_jun_jinhuangegao(LpBuilder *b, const PdDef *def, int season, int
     };
     qlcg_pa_build_mushrooms(b, def, season, form, &shape, bodies[qlcg_pa_shape_variant(def)], 3);
 }
+
+QLCG_SPECIES_FORMULA_TONES(jun, dumogu, FUNGUS, FUNGAL, 3, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#e3cce8", "#682cb0", "#d9bfd9");
 
 void qlcg_plant_jun_dumogu(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {"#682cb0","#a061d1","#d9bfd9","#e3cce8","#fff3eb","#fffdf7",

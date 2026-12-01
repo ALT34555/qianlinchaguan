@@ -1,38 +1,21 @@
 #include "yao_model.h"
+#include "../plant_formula_data.h"
 #include "../teng/teng_model.h"
 #include "../../plant_forms.h"
+
+QLCG_SPECIES_FORMULA(yao, jinyinhua, VINE, HERBACEOUS, 4, 6, FORM_SITE_FRUIT, 0);
 
 #include <math.h>
 
 static void honeysuckle_bell(LpBuilder *b, const double base[3], double a, double size, LpRgb color) {
-    enum { SIDES = 8 };
-    double inner[SIDES][3], rim[SIDES][3];
-    double x = cos(a), z = sin(a);
-    LpRgb throat = qlcg_lp_mix(color, qlcg_lp_rgb(226, 158, 62), .56);
-    for (int i = 0; i < SIDES; i++) {
-        double phi = TAU * i / SIDES;
-        double u = cos(phi), v = sin(phi);
-        double lip = i % 2 == 0 ? .83 : .72;
-        inner[i][0] = base[0] + size * (.57 * x - .21 * z * u - .12 * x * v);
-        inner[i][1] = base[1] + size * (.41 + .17 * v);
-        inner[i][2] = base[2] + size * (.57 * z + .21 * x * u - .12 * z * v);
-        rim[i][0] = base[0] + size * (1.17 * x - lip * z * u - .56 * lip * x * v);
-        rim[i][1] = base[1] + size * (.79 + .83 * lip * v);
-        rim[i][2] = base[2] + size * (1.17 * z + lip * x * u - .56 * lip * z * v);
-    }
-    for (int i = 0; i < SIDES; i++) {
-        int j = (i + 1) % SIDES;
-        qlcg_lp_triangle(b, base, inner[i], inner[j], throat, LP_MAT_BLOOM);
-        qlcg_lp_quad(b, inner[i], rim[i], rim[j], inner[j],
-                    i % 2 == 0 ? color : qlcg_lp_lighten(color, .09), LP_MAT_BLOOM);
-    }
+    qlcg_part_bell(b, 1, base, a, size, color);
 }
 
 static void honeysuckle_node(LpBuilder *b, const TengShoot *shoot, const double at[3], double a, int n) {
     if (shoot->bare) return;
     double len = shoot->span * (.22 + .015 * (n % 3));
-    qlcg_pa_folded_petal(b, at, a, len, len * .54, .29, shoot->leaf, LP_MAT_SOLID);
-    qlcg_pa_folded_petal(b, at, a + PI, len * .91, len * .52, .43, shoot->shade, LP_MAT_SOLID);
+    qlcg_part_leaf(b, LEAF_OVATE, 0, at, a, len, len * .54, (len)*sin(.29), 0, shoot->leaf, LP_MAT_SOLID);
+    qlcg_part_leaf(b, LEAF_OVATE, 0, at, a + PI, len * .91, len * .52, (len * .91)*sin(.43), 0, shoot->shade, LP_MAT_SOLID);
     if (n != 3 && n != 6) return;
     if (shoot->flowering) {
         LpRgb pale = qlcg_lp_rgb(255, 245, 216);

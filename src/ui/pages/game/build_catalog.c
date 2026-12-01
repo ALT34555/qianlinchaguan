@@ -6,32 +6,33 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-typedef struct { int kind,value; const char *name; int land; } Card;
+typedef struct { int kind,value; const char *name; int land,model; } Card;
 static const char *brushes[]={"抬升地面","降低地面","平滑坡面","整平用地","框选平整","挖池引水","填水造陆","加密草皮","清理草皮",
     "青石板","夯土","白沙","黄沙","溪砾","耕土"};
 static const char *templates[]={"随机合院","二房一院","三房合院","四房大宅"};
 static const char *const purposes[]={"未定用途","住宅","农业","商业","工坊","公共用地"};
 static const char *const roads[]={"泥土小路","黄泥小路","石板小路","沙土小路","泥土马路","碎石马路","石板马路","沙石马路"};
 uint32_t build_purpose_color(int purpose,unsigned alpha) {
-    static const unsigned char colors[][3]={{150,153,159},{225,146,108},{119,185,113},{223,184,83},{103,167,208},{175,141,204}};
-    if((unsigned)purpose>=LAND_PURPOSE_COUNT) purpose=0;
-    return ui_rgba(colors[purpose][0],colors[purpose][1],colors[purpose][2],(uint8_t)alpha);
+    uint32_t rgb=qlcg_land_purpose_rgb(purpose);
+    return ui_rgba((rgb>>16)&255,(rgb>>8)&255,rgb&255,(uint8_t)alpha);
 }
 static const char *style_name(int style) {
     return qlcg_lot_tent_half(style)>0?tr(qlcg_lot_style_id(style)):qlcg_lot_style_name(style);
 }
+static bool selected(Card card);
+
+static int card_model(Card card) {
+    return selected(card)?build.model:card.model?card.model:card.value;
+}
+
 static void choose(Card c) {
     if(c.kind==CAT_ZONE) {build_set_action(B_ZONE);build.purpose=c.value;return;}
     if(c.kind==CAT_ROAD) {build_set_action(B_ROAD);build.road_style=c.value;return;}
-    if (c.kind==CAT_MODEL && build.action==B_PLACE && qlcg_building_item_card_handle(build.model)==c.value) {
-        unsigned cm[3];
-        if(build_frame_target(cm,NULL)>=0) return;
-        float current=build.copy_scale>0?build.copy_scale:1;
-        float next=qlcg_building_item_next_scale(c.value,current);
-        if (next>0) {
-            build.copy_scale=next;
-            return;
-        }
+    int model=c.model?c.model:c.value;
+    if (c.kind==CAT_MODEL && c.model && build.action==B_PLACE && selected(c)) {
+        int next=qlcg_building_item_next_spec(build.model);
+        if (next<0 || next==build.model) return;
+        model=next;
     }
     build_set_action(B_PLACE);
     build.copy_appearance=(QlcgBuildingAppearance){0};
@@ -39,14 +40,14 @@ static void choose(Card c) {
     build.copy_scale=1;build.manual_yaw=false;
     switch(c.kind) {
     case CAT_MODEL: {
-        build.model=c.value;
-        int pane=qlcg_building_window_pane_material(c.value);
+        build.model=model;
+        int pane=qlcg_building_window_pane_material(model);
         if(pane>=0)
             qlcg_surface_assign(&build.copy_appearance,QLCG_BMAT_GLASS,qlcg_surface_replace(0,QLCG_BMAT_GLASS,pane));
         unsigned cm[3];
         if(build_frame_target(cm,NULL)>=0) {
             for(int axis=0;axis<3;axis++) cm[axis]=(unsigned)qlcg_clampi((int)(cm[axis]+50)/100,1,32)*100u;
-            int fitted=qlcg_building_item_fitted(c.value,cm[0],cm[1],cm[2]);
+            int fitted=qlcg_building_item_fitted(model,cm[0],cm[1],cm[2]);
             if(fitted>=0) build.model=fitted;
         }
         break;
@@ -67,7 +68,11 @@ static bool selected(Card c) {
     if(c.kind==CAT_FLAG) return build.action==B_FLAG;
     if(build.action!=B_PLACE && !build_surface_tool()) return false;
     switch(c.kind) {
-    case CAT_MODEL:return qlcg_building_item_card_handle(build.model)==c.value;
+    case CAT_MODEL: {
+        if (qlcg_building_item_card_handle(build.model)!=c.value) return false;
+        int level=build.faction?build.faction->level:0;
+        return !c.model || qlcg_building_item_available(qlcg_building_item_from_handle(build.model),level);
+    }
     case CAT_LOT:return c.value<0?build.lot_type==LOT_PRESET && build.pack==-1-c.value:build.lot_type==c.value;
     case CAT_FARM:return build.lot_type==c.land && build.crop==c.value;
     case CAT_PLANT:return build.prop==CHD_PROP_PLANT_BASE+c.value;
@@ -100,32 +105,36 @@ static const ItemCatalog *item_catalog(int level) {
     static ItemCatalog items;
     int size=qlcg_building_item_count();
     if (items.ready && items.level==level && items.size==size) return &items;
-    items.level=level;items.size=size;
+    items.level=level;
+    items.size=size;
+    int *buffer=realloc(items.indices,(size_t)size*3*sizeof(*buffer));
+    items.ready=buffer!=NULL;
+    if (!buffer) return &items;
+    items.indices=buffer;
+    int *visible=buffer+2*size, count=0;
     memset(items.count,0,sizeof(items.count));
     for (int i=0;i<size;i++) {
         const QlcgBuildingItem *item=qlcg_building_item_at(i);
         if (!qlcg_building_item_available(item,level)) continue;
+        visible[count++]=i;
         items.count[item->category]++;
-        if(item->subtype) items.count[item->subtype]++;
+        if (item->subtype) items.count[item->subtype]++;
     }
-    int total=0;
+    int total=0, cursor[QLCG_ITEM_KIND_COUNT];
     for (int kind=0;kind<QLCG_ITEM_KIND_COUNT;kind++) {
-        items.start[kind]=total;total+=items.count[kind];
+        items.start[kind]=cursor[kind]=total;
+        total+=items.count[kind];
     }
-    if (!total) {items.ready=true;return &items;}
-    int *indices=realloc(items.indices,(size_t)total*sizeof(*indices));
-    items.ready=indices!=NULL;
-    if (!items.ready) return &items;
-    items.indices=indices;
-    int cursor[QLCG_ITEM_KIND_COUNT];
-    memcpy(cursor,items.start,sizeof(cursor));
-    for (int i=0;i<size;i++) {
-        const QlcgBuildingItem *item=qlcg_building_item_at(i);
-        if (!qlcg_building_item_available(item,level)) continue;
-        items.indices[cursor[item->category]++]=i;
-        if(item->subtype) items.indices[cursor[item->subtype]++]=i;
+    for (int i=0;i<count;i++) {
+        const QlcgBuildingItem *item=qlcg_building_item_at(visible[i]);
+        buffer[cursor[item->category]++]=visible[i];
+        if (item->subtype) buffer[cursor[item->subtype]++]=visible[i];
     }
     return &items;
+}
+
+static Card item_card(const QlcgBuildingItem *item) {
+    return (Card){.kind=CAT_MODEL,.value=item->handle,.name=item->model.name,.model=item->handle};
 }
 
 static void catalog_items(CatalogPage *page,int level) {
@@ -136,26 +145,42 @@ static void catalog_items(CatalogPage *page,int level) {
         for (int i=0;i<items->size;i++) {
             const QlcgBuildingItem *item=qlcg_building_item_at(i);
             if ((item->category==group || item->subtype==group) && qlcg_building_item_available(item,level))
-                add_card(page,(Card){CAT_MODEL,item->handle,item->model.name});
+                add_card(page,item_card(item));
         }
         return;
     }
     if(!page->count && items->count[group]) {
         const QlcgBuildingItem *item=qlcg_building_item_at(items->indices[items->start[group]]);
-        page->first=(Card){CAT_MODEL,item->handle,item->model.name};
+        page->first=item_card(item);
     }
     if(!page->current.name && (build.action==B_PLACE || build_surface_tool())) {
-        const QlcgBuildingItem *item=qlcg_building_item_from_handle(build.model);
-        if(item && (item->category==group || item->subtype==group) && qlcg_building_item_available(item,level))
-            page->current=(Card){CAT_MODEL,qlcg_building_item_card_handle(item->handle),item->model.name};
+        int card=qlcg_building_item_card_handle(build.model);
+        const QlcgBuildingItem *item=qlcg_building_item_from_handle(card);
+        if(item && (item->category==group || item->subtype==group)) {
+            Card current=item_card(item);
+            if (current.name && selected(current)) page->current=current;
+        }
     }
     int offset=page->count-page->start,n=items->count[group];
     int first=qlcg_clampi(-offset,0,n),end=qlcg_clampi(page->visible-offset,0,n);
     for(int i=first;i<end;i++) {
         const QlcgBuildingItem *item=qlcg_building_item_at(items->indices[items->start[group]+i]);
-        page->cards[offset+i]=(Card){CAT_MODEL,item->handle,item->model.name};
+        page->cards[offset+i]=item_card(item);
     }
     page->count+=n;
+}
+
+static int compare_model_id(const void *key,const void *row) {
+    return strcmp(key,*(const char *const *)row);
+}
+
+static bool standalone_preset_door(const QlcgBuildingModel *model) {
+    static const char *const covered[]={
+        "",
+#include "systems/world/model/buildings/items/catalog_source_doors.inc"
+    };
+    return model->kind==QLCG_BUILDING_DOOR &&
+        !bsearch(model->id,covered,sizeof(covered)/sizeof(*covered),sizeof(*covered),compare_model_id);
 }
 
 static void catalog(CatalogPage *page) {
@@ -203,7 +228,7 @@ static void catalog(CatalogPage *page) {
             const QlcgBuildingModel *m=qlcg_lot_model(i);
             if ((build.filter==CATALOG_ROOMS && m->kind==QLCG_BUILDING_ROOM) ||
                 (build.filter==CATALOG_YARDS && m->kind==QLCG_BUILDING_YARD) ||
-                (build.filter==QLCG_ITEM_DOOR && m->kind==QLCG_BUILDING_DOOR))
+                (build.filter==QLCG_ITEM_DOOR && standalone_preset_door(m)))
                 add_card(page,(Card){CAT_MODEL,i,m->name});
         }
         if(build.mode==BUILD_HOUSE && build.filter==CATALOG_TEMPLATES) {
@@ -313,7 +338,7 @@ static int item_tabs(CatalogTab *tabs) {
         const QlcgBuildingModel *model=qlcg_lot_model(i);
         has_rooms|=model->kind==QLCG_BUILDING_ROOM;
         has_yards|=model->kind==QLCG_BUILDING_YARD;
-        has_doors|=model->kind==QLCG_BUILDING_DOOR;
+        has_doors|=standalone_preset_door(model);
     }
     int visible=0;
     bool current=false;
@@ -331,39 +356,31 @@ static int item_tabs(CatalogTab *tabs) {
     return visible;
 }
 
-static void macro_tab(int index) {
-    static const int actions[]={B_SELECT,B_EXPAND,B_RELEASE,-1,-1,B_RESIZE,B_ZONE,B_ROAD};
-    if(index==3) {
-        if(!build_parcel_selected()) build.parcel=build_parcel_at(build.cx,build.cz,0,0);
-        if(build.parcel.type!=LOT_CUSTOM) {
-            if(build.parcel.width) return;
-            build.lot_type=LOT_CUSTOM;
-            if(!build_parcel_change(build_footprint((build.cx+.5)*32,(build.cz+.5)*32),NULL)) return;
-        }
-        build_mode(BUILD_HOUSE);
-    } else if(index==4) {
-        build.seed=build.seed*1664525u+1013904223u;build_set_action(B_PLACE);build.lot_type=LOT_PRESET;
-    } else {
-        if(index==5) {
-            if(!build_parcel_selected() || build.parcel.type!=LOT_CUSTOM) return;
-            build.width=build.parcel.width;build.depth=build.parcel.depth;
-        }
-        if(index>=6 && !build_flags_leader()) return;
-        build_set_action(actions[index]);
-        build.catalog_scroll=0;
+static void macro_tab(int action) {
+    if(action<0) {
+        build.seed=build.seed*1664525u+1013904223u;
+        build_set_action(B_PLACE);build.lot_type=LOT_PRESET;
+        return;
     }
+    if(action==B_RESIZE) {
+        if(!build_parcel_selected() || build.parcel.type!=LOT_CUSTOM) return;
+        build.width=build.parcel.width;build.depth=build.parcel.depth;
+    }
+    if((action==B_ZONE || action==B_ROAD) && !build_flags_leader()) return;
+    build_set_action(action);
+    build.catalog_scroll=0;
 }
 
 static void catalog_tabs(UiContext *ui,UiRect row,float u) {
     static const CatalogTab macro[]={
         {B_SELECT,"选区块",BI_BLOCK},{B_EXPAND,"拓地",BI_NONE},{B_RELEASE,"收地",BI_NONE},
-        {-1,"编辑此用地",BI_TERRAIN},{-1,"换种子",BI_ROTATE},{B_RESIZE,"调整尺寸",BI_LOT},
+        {-1,"换种子",BI_ROTATE},{B_RESIZE,"调整尺寸",BI_LOT},
         {B_ZONE,"区块用途设定",BI_BLOCK},{B_ROAD,"路径编辑",BI_NONE}};
     static const CatalogTab terrain[]={
         {0,"地形与粉刷",BI_BRUSH},{1,"植栽",BI_PLANT},{2,"山石",BI_STONE}};
     CatalogTab tabs[CATALOG_TEMPLATES]={0};
     int count;
-    if (build.mode==BUILD_MACRO) {count=build_flags_leader()?8:6;memcpy(tabs,macro,(size_t)count*sizeof(*tabs));}
+    if (build.mode==BUILD_MACRO) {count=build_flags_leader()?7:5;memcpy(tabs,macro,(size_t)count*sizeof(*tabs));}
     else if (build.mode==BUILD_TERRAIN) {count=sizeof(terrain)/sizeof(*terrain);memcpy(tabs,terrain,sizeof(terrain));}
     else count=item_tabs(tabs);
     if (!count) return;
@@ -395,7 +412,7 @@ static void catalog_tabs(UiContext *ui,UiRect row,float u) {
         bool on=active==tab.id;
         if (!build_button(ui,box,tab.label,tab.icon,on)) continue;
         if (mode) {build.filter=tab.id;build.catalog_scroll=build.filter_scroll=0;}
-        else macro_tab(i);
+        else macro_tab(tab.id);
     }
     ui_clip_pop(ui);
 }
@@ -472,12 +489,12 @@ static void style_menu(UiContext *ui,const BuildHud *hud) {
 }
 
 static void describe_card(Card card,char *text,size_t size) {
-    snprintf(text,size,"32 × 32 m");
+    if(size) text[0]=0;
     if(card.kind==CAT_ZONE) text[0]=0;
     else if(card.kind==CAT_ROAD) snprintf(text,size,"%s",card.value<0?"":card.value<4?"免费":"1 建材 / 16 m");
     else if(card.kind==CAT_MODEL) {
         bool active=selected(card);
-        int handle=active?build.model:card.value;
+        int handle=card_model(card);
         const QlcgBuildingModel *m=qlcg_lot_model(handle);
         float scale=active && build.copy_scale>0?build.copy_scale:1;
         int price=qlcg_lot_part_price(handle,scale);
@@ -487,6 +504,11 @@ static void describe_card(Card card,char *text,size_t size) {
         int price=template_price(card.kind==CAT_TEMPLATE?build.pack:-1-card.value,card.kind==CAT_TEMPLATE?card.value:0);
         if(price) snprintf(text,size,tr("build.templatePrice"),price,price);
         else snprintf(text,size,"%s",tr("build.noTemplate"));
+        if(card.kind==CAT_LOT) {
+            QlcgParcel r=build_preset_size(-1-card.value,build.seed,(int)(build.angle/90)%4);
+            size_t written=strlen(text);
+            if(r.width && written<size) snprintf(text+written,size-written," · %d × %d m",r.width,r.depth);
+        }
     } else if(card.kind==CAT_LOT && card.value==LOT_CUSTOM) {
         snprintf(text,size,"%d × %d m",build.width,build.depth);
     } else if(card.kind==CAT_FARM) {
@@ -507,7 +529,7 @@ static void thumbnail(UiContext *ui,Card card,UiRect box,float u) {
         }
         return;
     }
-    int value=card.kind==CAT_MODEL && selected(card)?build.model:card.value;
+    int value=card.kind==CAT_MODEL?card_model(card):card.value;
     if (card.name) build_thumbnail(ui,(UiRect){box.x+2*u,box.y+2*u,box.w-4*u,box.h-4*u},
         card.kind,value,card.land);
 }
@@ -585,6 +607,7 @@ static void catalog_card(UiContext *ui,UiRect box,float u,Card card) {
     if (hover && ui->mouse_clicked && !build.catalog_moved) {
         choose(card);on=true;ui_pointer_consume(ui);
     }
+    if (card.kind==CAT_MODEL) card.name=qlcg_lot_model(card_model(card))->name;
     thumbnail(ui,card,box,u);
     float caption=fminf(24*u,box.h*.27f);
     ui_draw_rect(ui,box.x+1,box.y+box.h-caption-1,box.w-2,caption,with_alpha(tk_of(ui,QL_SURFACE_HI),.84f));
@@ -681,6 +704,17 @@ void build_catalog_draw(UiContext *ui,const BuildHud *hud) {
     bool dimensions=!build.mode && ((build.action==B_PLACE && build.lot_type==LOT_CUSTOM) || build.action==B_RESIZE);
     bool options=build.mode || dimensions || build.action==B_ROAD || upgrade>=0;
     UiRect tabs={box.x+pad,box.y+6*u,box.w-2*pad,hud->tabs};
+    if(build_can_open_parcel()) {
+        const char *label=tr("build.editLot");
+        float label_px=build_font(ui,13,tabs.h*.84f);
+        float button_width=(float)ui_text_width_px(ui,UI_FACE_BODY,label_px,true,label)+40*u;
+        UiRect edit={tabs.x+tabs.w-button_width,tabs.y,button_width,tabs.h};
+        tabs.w-=button_width+gap;
+        if(build_button(ui,edit,label,BI_HOUSE,true) && build_open_parcel()) {
+            ui->input_blocked=blocked;
+            return;
+        }
+    }
     UiRect controls=tabs;
     bool split=options && hud->split_dock;
     if (split) controls.y+=tabs.h+gap;
@@ -764,7 +798,8 @@ void build_draw_status(UiContext *ui,UiRect box,float u) {
             build.work_revision!=home->construction_revision || build.energy_revision!=home->territory_revision) {
             QlcgCivTerritory t;
             if(qlcg_civ_territory_at(build.world,build.cx,build.cz,&t)) {
-                build.lot_energy=qlcg_lot_energy(home,t.cx,t.cz,lot,&build.lot_sockets);
+                build.lot_energy=build.parcel.width?build_parcel_energy(build.parcel,&build.lot_sockets):
+                    qlcg_lot_energy(home,t.cx,t.cz,lot,&build.lot_sockets);
                 qlcg_lot_work_amount(home,t.cx,t.cz,lot,&build.work_total,&build.work_left);
                 build.work_revision=home->construction_revision;
                 build.anchor_cx=t.cx-lot->offset_x;build.anchor_cz=t.cz-lot->offset_z;
@@ -808,6 +843,9 @@ void build_dialog_open(int dialog) {
     if (dialog==BUILD_DIALOG_CONFIRM) {
         if(build.road_points>=2 && !build_road_finish()) {build.dialog=BUILD_DIALOG_NONE;return;}
         build.quote=build_plan_quote();
+        QlcgParcel lot=build_confirmation_parcel();
+        build.confirm_lot=lot.width>0;
+        build.confirm_lot_energy=build_parcel_energy(lot,NULL);
         qlcg_civ_economy_snapshot(build_material_owner(),build.faction,&build.stock);
     }
 }
@@ -831,7 +869,9 @@ void build_dialog_draw(UiContext *ui) {
     float left=hud.safe.x,top=hud.safe.y,width=hud.safe.w,height=hud.safe.h;
     float row=fminf(40*hud.unit,fminf(width*.12f,height/(buttons+4.f)));
     float w=fminf(440*hud.unit,width*.94f);
-    const char *title=convert?tr("civ.wh.deficitTitle"):shortage?qlcg_civ_economy_block_name(build.block):tr(confirm?"build.confirmTitle":"build.cancelTitle");
+    bool saving_lot=build.mode!=BUILD_MACRO && build.confirm_lot;
+    const char *confirm_title=saving_lot?"build.confirmLotTitle":"build.confirmTitle";
+    const char *title=convert?tr("civ.wh.deficitTitle"):shortage?qlcg_civ_economy_block_name(build.block):tr(confirm?confirm_title:"build.cancelTitle");
     char body[192];
     const QlcgCivEconomySnapshot *stock=&build.stock;
     if(convert)
@@ -846,22 +886,30 @@ void build_dialog_draw(UiContext *ui) {
         snprintf(body,sizeof(body),tr("build.landPopulation"),build.quote.cost.population,stock->population);
     else if(confirm) snprintf(body,sizeof(body),tr("build.planQuote"),build.quote.cost.materials,stock->materials,build.quote.work);
     else snprintf(body,sizeof(body),"%s",tr(shortage?"build.keepEditing":"build.cancelBody"));
-    char detail[192]="";
-    if(land) snprintf(detail,sizeof(detail),tr("build.landQuote"),build.quote.new_claims,build.quote.cost.food,stock->food);
-    if(direct && build.road_price) snprintf(detail,sizeof(detail),"%s · %d 建材","马路",build.road_price);
-    else if(direct) snprintf(detail,sizeof(detail),"%s",tr("build.instantHint"));
-    float pad,inner,line,body_h,detail_h,h,px;
+    char details[3][192];
+    int detail_count=0;
+    if(confirm && build.confirm_lot) {
+        snprintf(details[detail_count++],sizeof(details[0]),tr("build.confirmLotEnergy"),
+            build.confirm_lot_energy>0?build.confirm_lot_energy-1:0,build.confirm_lot_energy);
+    }
+    if(land) snprintf(details[detail_count++],sizeof(details[0]),tr("build.landQuote"),
+        build.quote.new_claims,build.quote.cost.food,stock->food);
+    if(direct && build.road_price)
+        snprintf(details[detail_count++],sizeof(details[0]),"%s · %d 建材","马路",build.road_price);
+    else if(direct)
+        snprintf(details[detail_count++],sizeof(details[0]),"%s",tr("build.instantHint"));
+    float pad,inner,line,body_h,h,px,detail_height[3];
     for (int attempt=0;;attempt++) {
         pad=row*.45f;inner=w-2*pad;line=row*.54f;
         px=fminf(build_font(ui,13,row),row*.42f);
         int lines=ui_measure_text_wrapped(ui,UI_FACE_BODY,px,false,inner,body);
         body_h=row+fmaxf(0,lines-1)*line;
-        detail_h=0;
-        if(detail[0]) {
-            lines=ui_measure_text_wrapped(ui,UI_FACE_BODY,px,false,inner,detail);
-            detail_h=row+fmaxf(0,lines-1)*line;
+        h=(buttons+1)*row+body_h+2*pad;
+        for(int i=0;i<detail_count;i++) {
+            lines=ui_measure_text_wrapped(ui,UI_FACE_BODY,px,false,inner,details[i]);
+            detail_height[i]=row+fmaxf(0,lines-1)*line;
+            h+=detail_height[i];
         }
-        h=(buttons+1)*row+body_h+detail_h+2*pad;
         if (h<=height || attempt==3) break;
         row*=.94f*height/h;
     }
@@ -875,12 +923,12 @@ void build_dialog_draw(UiContext *ui) {
     y+=row;
     ui_draw_text_wrapped(ui,UI_FACE_BODY,px,false,x,y,w,line,body,tk_of(ui,QL_INK));
     y+=body_h;
-    if(detail[0]) {
-        ui_draw_text_wrapped(ui,UI_FACE_BODY,px,false,x,y,w,line,detail,tk_of(ui,QL_INK_2));
-        y+=detail_h;
+    for(int i=0;i<detail_count;i++) {
+        ui_draw_text_wrapped(ui,UI_FACE_BODY,px,false,x,y,w,line,details[i],tk_of(ui,QL_INK_2));
+        y+=detail_height[i];
     }
     if(!shortage) {
-        if(build_button(ui,(UiRect){x,y,w,row-gap},tr(convert?"build.confirm":confirm?"build.order":"build.discard"),BI_NONE,true)) {
+        if(build_button(ui,(UiRect){x,y,w,row-gap},tr(!convert && !confirm?"build.discard":convert || saving_lot?"build.confirm":"build.order"),BI_NONE,true)) {
             build_dialog_accept(false);return;
         }
         y+=row;

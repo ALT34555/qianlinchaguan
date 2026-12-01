@@ -1,5 +1,5 @@
 #include "atlas_view.h"
-#include "systems/world/hydrology_lakes.h"
+#include "systems/world/hydrology/hydrology_lakes.h"
 #include "systems/world/surface_macro.h"
 #include "systems/world/world_infinite.h"
 #include "systems/world/world_polity.h"

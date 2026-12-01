@@ -3,6 +3,7 @@
 #include "terrain_surface_draw.h"
 #include "terrain_render_passes.h"
 #include "terrain_camera.h"
+#include "ambient_grass.h"
 /* 山川单帧渲染：天空、地形、水面与天气 */
 #include "terrain_view.h"
 #include "terrain_settlement.h"
@@ -221,6 +222,7 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     TerrainVisualFrame visual;
     qlcg_visual_begin(tr,reg,s,&sky,wp,cam_pos,mvp,fog_near,fog_far,
         (st->radius+2)*CHUNK_SIZE*1.5f,w->sim_time,underwater,&visual);
+    qlcg_visual_build_zones(tr,reg,w);
     GLuint terrain_prog=qlcg_visual_program(tr,tr->terrain_prog,QL_VIS_TERRAIN);
 
     if(!tr->reflection_pass)qlcg_profile_begin(QL_GPU_SKY);
@@ -301,6 +303,12 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     float ground_band=isfinite(ground_temp)?qlcg_cover_band_of_temp(ground_temp):2.0f;
     if(!visual.paint) {
     glUniform1f(qlcg_gl_uniform(terrain_prog, "uGroundDetail"), 1.0f);
+    bool grain = visual.enhanced && !tr->reflection_pass && tr->ground_grain_tex;
+    glUniform1f(qlcg_gl_uniform(terrain_prog, "uGroundGrainScale"), grain ? 1.0f / QLCG_GROUND_GRAIN_SPAN : 0.0f);
+    if (grain) {
+        glActiveTexture(GL_TEXTURE0 + QLCG_GROUND_GRAIN_UNIT);
+        glBindTexture(GL_TEXTURE_2D, tr->ground_grain_tex);
+    }
     int b0 = qlcg_clampi((int)ground_band, 0, QLCG_GROUND_BAND_N - 1);
     int b1 = qlcg_clampi(b0 + 1, 0, QLCG_GROUND_BAND_N - 1);
     glActiveTexture(GL_TEXTURE0);
@@ -314,6 +322,7 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
                 (float)fmod(tr->anchor_x, (double)QLCG_GROUND_TEX_SPAN),
                 (float)fmod(tr->anchor_z, (double)QLCG_GROUND_TEX_SPAN));
     glUniform1f(qlcg_gl_uniform(terrain_prog, "uGroundSpan"), QLCG_GROUND_TEX_SPAN);
+    qlcg_terrain_grass_ground(tr, reg, w, &visual, terrain_prog);
 
     }
     /* 合批：可见块一次 baseVertex 多重绘制 */

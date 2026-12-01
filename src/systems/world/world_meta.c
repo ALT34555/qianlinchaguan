@@ -30,14 +30,6 @@ const char *qlcg_terrain_recipe_name(MacroTerrainRecipe r) {
     return tr(KEYS[qlcg_clampi((int)r, 0, 3)]);
 }
 
-const char *qlcg_climate_rule_name(MacroClimateRule c) {
-    static const char *const KEYS[7] = {
-        "climate.rule.0", "climate.rule.1", "climate.rule.2",
-        "climate.rule.3", "climate.rule.4", "climate.rule.5", "climate.rule.6"
-    };
-    return tr(KEYS[qlcg_clampi((int)c, 0, 6)]);
-}
-
 const char *qlcg_macro_size_label(int idx) {
     static char buf[64];
     static const char *const KEYS[3] = {
@@ -235,7 +227,6 @@ WorldCreatorOptions qlcg_default_creator_options(PlayMode mode, const GameSettin
     snprintf(opt.seed_str, sizeof(opt.seed_str), "%u", opt.seed);
     opt.macro_size_idx  = 1;
     opt.macro_scale_idx = 3;
-    opt.climate_rule    = CLIMATE_WIND_FIELD;
     opt.terrain_recipe  = TERRAIN_BALANCED;
     opt.monsoon_direction = MONSOON_REALISTIC;
     opt.axial_tilt_deg  = 23.5f;

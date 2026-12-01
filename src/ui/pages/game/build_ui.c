@@ -123,20 +123,24 @@ static void top_bar(UiContext *ui,const BuildHud *hud) {
     UiRect r=hud->top;
     float u=hud->unit,gap=4*u,pad=8*u;
     build_panel(ui,r,QL_SURFACE_GLASS);
-    float action=fminf(r.w*.147f,82*u),tabs=fminf(r.w-3*action-2*pad-4*gap,424*u);
+    int tab_count=build.mode==BUILD_MACRO?1:3;
+    float action=fminf(r.w*.147f,82*u),tabs=fminf(r.w-3*action-2*pad-4*gap,108*u*tab_count);
     float middle=qlcg_clampf((r.w-tabs)*.5f,pad+action+gap,r.w-2*action-2*gap-tabs-pad);
     UiRect b={r.x+pad,r.y+gap,action,r.h-2*gap};
     if (build_button(ui,b,tr("doll.back"),BI_BACK,false)) build_back();
     static const char *const mode[]={"build.mode.macro","build.mode.terrain","build.mode.house","build.mode.buy"};
-    const BuildIcon icons[]={BI_BLOCK,BI_TERRAIN,BI_HOUSE,BI_CHAIR};
-    for (int i=0;i<4;i++) {
-        b=(UiRect){r.x+middle+i*tabs/4,r.y+gap,tabs/4,r.h-2*gap};
-        bool on=build.mode==i;
-        if (build_button(ui,b,tr(mode[i]),icons[i],on)) build_mode(i);
+    static const BuildIcon icons[]={BI_BLOCK,BI_TERRAIN,BI_HOUSE,BI_CHAIR};
+    static const int lot_modes[]={BUILD_HOUSE,BUILD_BUY,BUILD_TERRAIN};
+    for (int i=0;i<tab_count;i++) {
+        int target=tab_count==1?BUILD_MACRO:lot_modes[i];
+        b=(UiRect){r.x+middle+i*tabs/tab_count,r.y+gap,tabs/tab_count,r.h-2*gap};
+        bool on=build.mode==target;
+        if (build_button(ui,b,tr(mode[target]),icons[target],on) && !on) build_mode(target);
         if (on) ui_draw_rect(ui,b.x,b.y+b.h-3*u,b.w,3*u,tk_of(ui,QL_ACCENT_UI));
     }
     b=(UiRect){r.x+r.w-pad-2*action-gap,r.y+gap,action,r.h-2*gap};
-    if (build_button(ui,b,tr("build.confirm"),BI_CHECK,true)) build_dialog_open(BUILD_DIALOG_CONFIRM);
+    if (build_button(ui,b,tr(build.mode==BUILD_MACRO?"build.confirm":"game.pause.save"),BI_CHECK,true))
+        build_dialog_open(BUILD_DIALOG_CONFIRM);
     b.x+=action+gap;
     if (build_button(ui,b,tr("inv.cancel"),BI_CLOSE,false)) build_dialog_open(BUILD_DIALOG_CANCEL);
 }

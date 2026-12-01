@@ -23,8 +23,8 @@ YaoPlant qlcg_pa_yao_plant(const PdDef *def, int season, int form, int bloom_sea
             (def->state == PD_STATE_NORMAL && season == PD_SEASON_WINTER);
     p.height = qlcg_pa_pnum(def, "height", .7) * shape_height[shape] * (season == PD_SEASON_NONE ? 1.0 : height[season]);
     p.spread = qlcg_pa_pnum(def, "spread", .35) * shape_spread[shape];
-    p.phase = qlcg_lp_rng_next(&rng) * TAU + shape * .67;
-    p.leaf_scale = season == PD_SEASON_NONE ? 1.0 : foliage[season];
+    p.phase = qlcg_lp_rng_next(&rng) * TAU + shape * .67 + qlcg_pa_pnum(def, "formulaPhase", 0);
+    p.leaf_scale = (season == PD_SEASON_NONE ? 1.0 : foliage[season]) * qlcg_pa_pnum(def, "formulaLeafFactor", 1);
     if (def->state == PD_STATE_WITHERED) {
         p.height *= .74;
         p.spread *= .59;
@@ -41,50 +41,23 @@ YaoPlant qlcg_pa_yao_plant(const PdDef *def, int season, int form, int bloom_sea
     return p;
 }
 
-void qlcg_pa_yao_stalk(LpBuilder *b, const double from[3], const double to[3],
-                       double radius, double taper, LpRgb color) {
-    double dir[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
-    double len = js_hypot3(dir[0], dir[1], dir[2]);
-    if (len < 1e-6) return;
-    for (int axis = 0; axis < 3; axis++) dir[axis] /= len;
-    LpOpts o = qlcg_lp_opts();
-    o.sides = 3;
-    o.tip_ratio = taper;
-    o.cap = 0;
-    qlcg_lp_limb(b, from, dir, len, radius, color, &o);
-}
-
 void qlcg_pa_yao_twig(LpBuilder *b, const double from[3], const double to[3],
                       double radius, LpRgb color) {
-    double x = to[0] - from[0], y = to[1] - from[1], z = to[2] - from[2];
-    double horizontal = hypot(x, z);
-    double len = hypot(horizontal, y);
-    if (len < 1e-6) return;
-    double ux = horizontal > 1e-6 ? -z / horizontal : 1;
-    double uz = horizontal > 1e-6 ? x / horizontal : 0;
-    double cross[2][3] = {{ux, 0, uz}, {y * uz / len, (z * ux - x * uz) / len, -y * ux / len}};
-    for (int i = 0; i < 2; i++) {
-        double left[3], right[3];
-        for (int axis = 0; axis < 3; axis++) {
-            left[axis] = from[axis] + radius * cross[i][axis];
-            right[axis] = from[axis] - radius * cross[i][axis];
-        }
-        qlcg_lp_triangle(b, left, right, to, color, LP_MAT_SOLID);
-    }
+    qlcg_part_stem(b, STEM_HERB, 7, from, to, radius, 0, 0, color);
 }
 
 void qlcg_pa_yao_berry(LpBuilder *b, const double at[3], double radius,
                        double aspect, LpRgb color) {
-    LpOpts o = qlcg_lp_opts();
-    o.mat = LP_MAT_FRUIT;
-    double size[3] = {radius, radius * aspect, radius};
-    qlcg_lp_ico(b, at, size, 5, color, &o);
+    qlcg_part_fruit(b, FRUIT_BERRY, 0, at, radius, radius*aspect, radius, 0, color, LP_MAT_FRUIT);
     qlcg_lp_socket(b, at, LP_SOCKET_FRUIT);
 }
 
 void qlcg_pa_yao_flower(LpBuilder *b, const double at[3], double a, int count,
                         double length, double width, double pitch, LpRgb color) {
+    unsigned first = b->plant_instance_count;
     for (int i = 0; i < count; i++)
-        qlcg_pa_folded_petal(b, at, a + TAU * i / count, length, width, pitch + .12 * (i % 2),
-                          qlcg_lp_lighten(color, .07 * (i % 2)), LP_MAT_BLOOM);
+        qlcg_part_leaf(b, LEAF_OBOVATE, 0, at, a + TAU*i/count, length, width,
+                       length*sin(pitch + .12*(i % 2)), 0,
+                       qlcg_lp_lighten(color, .07*(i % 2)), LP_MAT_BLOOM);
+    qlcg_lp_flower_group(b, first);
 }

@@ -19,22 +19,6 @@ static const PillarRing dark_timber_rings[] = {
     HEAD(.137,.19,WOOD,84,70,56), HEAD(.06,.19,WOOD,84,70,56),
     HEAD(.038,.212,WOOD,92,76,59), HEAD(0,.212,WOOD,92,76,59),
 };
-static const PillarRing timber_rings[] = {
-    FOOT(0,.25,STONE,123,119,103), FOOT(.066,.25,STONE,123,119,103),
-    FOOT(.145,.196,STONE,136,129,111), FOOT(.183,.196,WOOD,121,87,59),
-    FOOT(.218,.204,WOOD,121,87,59), FOOT(.248,.168,WOOD,142,104,71),
-    HEAD(.205,.157,WOOD,113,77,50), HEAD(.178,.187,WOOD,110,77,48),
-    HEAD(.095,.19,WOOD,110,77,48), HEAD(.065,.235,WOOD,118,82,52),
-    HEAD(0,.235,WOOD,118,82,52),
-};
-static const PillarRing rammed_earth_rings[] = {
-    FOOT(0,.29,STONE,114,105,91), FOOT(.12,.29,STONE,114,105,91),
-    FOOT(.17,.268,PLASTER,129,114,93), FOOT(.205,.272,PLASTER,129,114,93),
-    FOOT(.23,.239,EARTH,180,154,117), HEAD(.18,.224,EARTH,171,145,110),
-    HEAD(.146,.255,EARTH,166,135,99), HEAD(.118,.255,EARTH,156,125,89),
-    HEAD(.084,.29,EARTH,156,125,89), HEAD(.026,.29,EARTH,164,135,99),
-    HEAD(0,.266,EARTH,164,135,99),
-};
 static const PillarRing blue_brick_rings[] = {
     FOOT(0,.25,BRICK,93,100,107), FOOT(.065,.25,BRICK,93,100,107),
     FOOT(.083,.223,BRICK,108,115,122), FOOT(.142,.223,BRICK,82,89,96),
@@ -45,16 +29,6 @@ static const PillarRing blue_brick_rings[] = {
     HEAD(.089,.205,BRICK,86,94,102), HEAD(.066,.23,BRICK,95,103,110),
     HEAD(0,.23,BRICK,95,103,110),
 };
-static const PillarRing clay_brick_rings[] = {
-    FOOT(0,.25,BRICK,164,116,76), FOOT(.069,.25,BRICK,170,122,79),
-    FOOT(.088,.23,BRICK,144,101,67), FOOT(.101,.243,BRICK,184,133,86),
-    FOOT(.171,.243,BRICK,184,133,86), FOOT(.19,.214,BRICK,151,107,70),
-    FOOT(.204,.226,BRICK,196,153,104), FOOT(.288,.226,BRICK,185,119,76),
-    FOOT(.309,.203,BRICK,196,153,104), HEAD(.22,.203,BRICK,181,128,86),
-    HEAD(.201,.219,BRICK,192,144,93), HEAD(.132,.219,BRICK,154,112,76),
-    HEAD(.109,.25,BRICK,178,121,76), HEAD(.043,.25,BRICK,185,132,82),
-    HEAD(0,.223,BRICK,185,132,82),
-};
 static const PillarRing cut_stone_rings[] = {
     FOOT(0,.27,STONE,124,130,122), FOOT(.09,.27,STONE,124,130,122),
     FOOT(.175,.218,STONE,132,137,128), FOOT(.219,.202,STONE,143,147,136),
@@ -62,14 +36,6 @@ static const PillarRing cut_stone_rings[] = {
     HEAD(.223,.159,STONE,149,149,137), HEAD(.145,.221,STONE,143,145,133),
     HEAD(.115,.221,STONE,129,135,125), HEAD(.084,.248,STONE,133,138,129),
     HEAD(.034,.248,STONE,141,145,135), HEAD(0,.215,STONE,141,145,135),
-};
-static const PillarRing tiled_plaster_rings[] = {
-    FOOT(0,.255,STONE,112,118,122), FOOT(.167,.255,STONE,112,118,122),
-    FOOT(.189,.27,STONE,126,134,141), FOOT(.231,.27,PLASTER,243,239,232),
-    FOOT(.255,.205,PLASTER,243,239,232), HEAD(.178,.205,PLASTER,243,239,232),
-    HEAD(.151,.241,TILE,69,89,98), HEAD(.119,.30,TILE,69,89,98),
-    HEAD(.079,.30,TILE,75,94,101), HEAD(.017,.22,TILE,80,99,106),
-    HEAD(0,.164,TILE,80,99,106),
 };
 static const PillarRing bamboo_rings[] = {
     FOOT(0,.224,WOOD,77,54,41), FOOT(.09,.224,WOOD,77,54,41),
@@ -127,12 +93,8 @@ typedef struct {
 
 static const PillarProfile pillar_profiles[] = {
     {dark_timber_rings, COUNT(dark_timber_rings), .13},
-    {timber_rings, COUNT(timber_rings), .23},
-    {rammed_earth_rings, COUNT(rammed_earth_rings), .07},
     {blue_brick_rings, COUNT(blue_brick_rings), .10},
-    {clay_brick_rings, COUNT(clay_brick_rings), .06},
     {cut_stone_rings, COUNT(cut_stone_rings), .54},
-    {tiled_plaster_rings, COUNT(tiled_plaster_rings), .11},
     {bamboo_rings, COUNT(bamboo_rings), 0., true},
     {indigo_timber_rings, COUNT(indigo_timber_rings), .36},
 };

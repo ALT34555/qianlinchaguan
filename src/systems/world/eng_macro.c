@@ -44,22 +44,6 @@ bool push_sparse_delta(MacroWorld *w, EngToolType tool, float wx, float wz,
     return true;
 }
 
-uint8_t qlcg_eng_legacy_delta_origin(const SparseDeltaRecord *d) {
-    bool macro=false;
-    switch (d->type) {
-        case ENG_TOOL_DEMOLISH: macro=d->delta_h==-95; break;
-        case ENG_TOOL_RAISE_MOUNT: macro=d->delta_h==145; break;
-        case ENG_TOOL_DIG_LAKE: macro=d->delta_h==-110; break;
-        case ENG_TOOL_RIVER_DIVERT:
-            return d->width_m>0 && d->radius==d->width_m*2 && d->delta_h==-24;
-        case ENG_TOOL_AFFOREST: case ENG_TOOL_RECLAIM_SEA: case ENG_TOOL_FLATTEN:
-            macro=d->radius==950 && d->delta_h==0;
-            break;
-        default: break;
-    }
-    return macro && d->wx==d->ex && d->wz==d->ez && d->width_m==0;
-}
-
 bool qlcg_eng_install_saved_deltas(MacroWorld *w, const SparseDeltaRecord *records,
                                    const uint8_t *origins, int count) {
     if (!qlcg_eng_has_delta_capacity(w,0) || count<0 || count>MAX_MACRO_DELTAS) return false;

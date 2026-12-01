@@ -1,4 +1,7 @@
 #include "yao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(yao, huaishanyao, VINE, HERBACEOUS, 4, 6, FORM_SITE_FRUIT, 0);
 
 #include <math.h>
 
@@ -14,7 +17,7 @@ void qlcg_plant_yao_huaishanyao(LpBuilder *b, const PdDef *def, int season, int 
             double dir = p.phase + i * TAU / vines + t * 1.8 * TAU;
             double r = p.spread * (.13 + .48 * t);
             double at[3] = {cos(dir) * r, h * t, sin(dir) * r};
-            qlcg_pa_yao_stalk(b, last, at, p.height * (.013 - .007 * t), .67, p.stem);
+            qlcg_part_stem(b, STEM_VINE, 2, last, at, p.height * (.013 - .007 * t), .67, dir, p.stem);
             if (!p.dry) {
                 int leaves = j > nodes / 3 && !p.seedling ? 2 : 1;
                 for (int k = 0; k < leaves; k++) {
@@ -23,8 +26,7 @@ void qlcg_plant_yao_huaishanyao(LpBuilder *b, const PdDef *def, int season, int 
                     double leaf_at[3] = {at[0] + cos(a) * len * .37, at[1] - len * .03,
                                          at[2] + sin(a) * len * .37};
                     qlcg_pa_yao_twig(b, at, leaf_at, len * .026, p.stem);
-                    qlcg_pa_heart_leaf(b, leaf_at, a + .21, len, len * .68, len * (.39 - .18 * k),
-                                      k ? p.shade : p.leaf, NULL);
+                    qlcg_part_leaf(b, LEAF_HEART, 0, leaf_at, a + .21, len, len * .68, len * (.39 - .18 * k), 0, k ? p.shade : p.leaf, LP_MAT_SOLID);
                 }
             }
             if (j % 2 == 0) {

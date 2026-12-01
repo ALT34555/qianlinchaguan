@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, kucao, BLADES, AQUATIC, 30, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 苦草：沉水带叶，冬季少叶 */
 void qlcg_plant_shui_kucao(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -7,7 +10,7 @@ void qlcg_plant_shui_kucao(LpBuilder *b, const PdDef *def, int season, int form)
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.45,
         .blades = 30, .spread = 0.0,
         .blade_len = 1.00, .blade_width = 0.012, .arch = 0.55,
-        .bloom_form = SHUI_HEAD_NONE, .seed_form = SHUI_HEAD_NONE,
+        .bloom_form = SHUI_HEAD_VALLISNERIA, .seed_form = SHUI_HEAD_VALLISNERIA,
         .bloom_size = 0.05, .seed_size = 0.03,
     };
     switch (qlcg_pa_shape_variant(def)) {

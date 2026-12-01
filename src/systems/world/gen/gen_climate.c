@@ -44,6 +44,10 @@ static int index_at(int cols, int rows, int x, int y) {
     return y*cols+(x%cols+cols)%cols;
 }
 
+static double sample4(const float *v, int i00, int i10, int i01, int i11, double tx, double ty) {
+    return mix(mix(v[i00], v[i10], tx), mix(v[i01], v[i11], tx), ty);
+}
+
 static double read_at(int cols, int rows, const float *v, double x, double y) {
     int ix=(int)floor(x), iy=(int)floor(y);
     double tx=x-ix, ty=y-iy;
@@ -188,10 +192,14 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         vapor[i]=height[i]<=0?1.0f:0.0f;
     }
     int passes=(int)clampd(cols/4,24,96); double decay=exp(-.005*128/cols);
+    double row_base[128];
+    for (int y=0;y<rows;y++) {
+        double deg=fabs(PI/2-(y+.5)*PI/rows)*180/PI;
+        row_base[y]=.05*128/cols*(.5+.65*gauss(deg,0,16)+.4*gauss(deg,50,13)-.3*gauss(deg,28,9));
+    }
     for (int pass=0;pass<passes;pass++) {
         for (int y=0;y<rows;y++) {
-            double deg=fabs(PI/2-(y+.5)*PI/rows)*180/PI;
-            double base=.05*128/cols*(.5+.65*gauss(deg,0,16)+.4*gauss(deg,50,13)-.3*gauss(deg,28,9));
+            double base=row_base[y];
             for (int x=0;x<cols;x++) {
                 int i=y*cols+x,k=i*4;
                 double source=0; for (int d=0;d<4;d++) source+=(double)vapor[up[k+d]]*weights[k+d];
@@ -203,10 +211,14 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         }
         float *tmp=vapor; vapor=next; next=tmp;
     }
-    for (int i=0;i<n;i++) {
-        double deg=fabs(PI/2-(i/cols+.5)*PI/rows)*180/PI;
-        double conv=.08*clampd(f->evaporation[i]/1200.0,0,1)*clampd(vapor[i]*1.5,.35,1)*(.35+.8*gauss(deg,22,22));
-        f->rainfall[i]=(float)((f->rainfall[i]/(double)passes+conv)*18000*(cols/128.0)*o->precipitation);
+    for (int y=0;y<rows;y++) {
+        double deg=fabs(PI/2-(y+.5)*PI/rows)*180/PI;
+        double g22=.35+.8*gauss(deg,22,22);
+        for (int x=0;x<cols;x++) {
+            int i=y*cols+x;
+            double conv=.08*clampd(f->evaporation[i]/1200.0,0,1)*clampd(vapor[i]*1.5,.35,1)*g22;
+            f->rainfall[i]=(float)((f->rainfall[i]/(double)passes+conv)*18000*(cols/128.0)*o->precipitation);
+        }
     }
     free(mem); free(up); return 1;
 }
@@ -236,24 +248,38 @@ void qlcg_gen_climate(MacroWorld *w) {
         }
     }
     if (!climate_base(c,coarse_rows,&w->opt,coarse?coarse:w->height,peaks,fraction,&f)) { free(mem); return; }
+    w->season_amp=(float*)calloc((size_t)n,sizeof(float));
+    w->monsoon_amp=(float*)calloc((size_t)n,sizeof(float));
+    double scale=cols/(double)c;
     for (int y=0;y<rows;y++) {
         double lat=PI/2-(y+.5)*PI/rows;
         double base=w->opt.pole_temp+(w->opt.equator_temp-w->opt.pole_temp)*pow(cos(lat),1.4);
+        double sy=(y+.5)/scale-.5;
+        int iy=(int)floor(sy),ny=(int)floor(sy+.5);
+        double ty=sy-iy;
         for (int x=0;x<cols;x++) {
             int i=y*cols+x;
             if (cols<=128) {
                 w->rainfall[i]=f.rainfall[i]; w->temperature[i]=f.temperature[i]; w->evaporation[i]=f.evaporation[i];
+                if (w->season_amp) w->season_amp[i]=f.season_amp[i];
+                if (w->monsoon_amp) w->monsoon_amp[i]=f.monsoon_amp[i];
             } else {
-                double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                int near=index_at(c,coarse_rows,(int)floor(sx+.5),(int)floor(sy+.5));
+                double sx=(x+.5)/scale-.5;
+                int ix=(int)floor(sx),nx=(int)floor(sx+.5);
+                double tx=sx-ix;
+                int i00=index_at(c,coarse_rows,ix,iy),i10=index_at(c,coarse_rows,ix+1,iy);
+                int i01=index_at(c,coarse_rows,ix,iy+1),i11=index_at(c,coarse_rows,ix+1,iy+1);
+                int near=index_at(c,coarse_rows,nx,ny);
                 double we=f.wind_e[near],ws=f.wind_s[near],speed=hypot(we,ws); if (!speed) speed=1;
                 double east=fmax(0,w->height[index_at(cols,rows,x+2,y)])-fmax(0,w->height[index_at(cols,rows,x-2,y)]);
                 double south=fmax(0,w->height[index_at(cols,rows,x,y+2)])-fmax(0,w->height[index_at(cols,rows,x,y-2)]);
                 double slope=(we*east+ws*south)*.25/speed;
                 double fine=clampd(1+slope/220*(slope>0?1.25:1.15*(.5+.5*f.shadow[near])),.2,3);
-                w->rainfall[i]=(float)(read_at(c,coarse_rows,f.rainfall,sx,sy)*fine);
-                w->temperature[i]=(float)(base-fmax(0,w->height[i])*.0065+read_at(c,coarse_rows,f.heat,sx,sy));
+                w->rainfall[i]=(float)(sample4(f.rainfall,i00,i10,i01,i11,tx,ty)*fine);
+                w->temperature[i]=(float)(base-fmax(0,w->height[i])*.0065+sample4(f.heat,i00,i10,i01,i11,tx,ty));
                 w->evaporation[i]=(float)clampd(650+(w->temperature[i]-5.0)*28,80,1900);
+                if (w->season_amp) w->season_amp[i]=(float)sample4(f.season_amp,i00,i10,i01,i11,tx,ty);
+                if (w->monsoon_amp) w->monsoon_amp[i]=(float)sample4(f.monsoon_amp,i00,i10,i01,i11,tx,ty);
             }
         }
     }
@@ -263,32 +289,6 @@ void qlcg_gen_climate(MacroWorld *w) {
     for (int i=0;i<n;i++) {
         w->rainfall[i]=(float)(w->rainfall[i]*factor);
         w->moisture[i]=(float)(clampd(w->rainfall[i]/fmax(150,w->evaporation[i]),0,2)/2);
-    }
-    w->season_amp=(float*)calloc((size_t)n,sizeof(float));
-    w->monsoon_amp=(float*)calloc((size_t)n,sizeof(float));
-    if (w->season_amp) {
-        for (int y=0;y<rows;y++) {
-            for (int x=0;x<cols;x++) {
-                int i=y*cols+x;
-                if (cols<=128) w->season_amp[i]=f.season_amp[i];
-                else {
-                    double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                    w->season_amp[i]=(float)read_at(c,coarse_rows,f.season_amp,sx,sy);
-                }
-            }
-        }
-    }
-    if (w->monsoon_amp) {
-        for (int y=0;y<rows;y++) {
-            for (int x=0;x<cols;x++) {
-                int i=y*cols+x;
-                if (cols<=128) w->monsoon_amp[i]=f.monsoon_amp[i];
-                else {
-                    double scale=cols/(double)c,sx=(x+.5)/scale-.5,sy=(y+.5)/scale-.5;
-                    w->monsoon_amp[i]=(float)read_at(c,coarse_rows,f.monsoon_amp,sx,sy);
-                }
-            }
-        }
     }
     free(f.memory); free(mem);
 }

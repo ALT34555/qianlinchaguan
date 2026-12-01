@@ -3,7 +3,6 @@
 #include "world_civ_economy.h"
 #include "world_water_claims.h"
 #include "../civilization/civ_content.h"
-
 typedef struct {
     int active,cx,cz,age,last_harvest,stage,season,stress_days;
     char farm_type_id[QLCG_CIV_TYPE_ID],crop_id[QLCG_CIV_TYPE_ID];
@@ -53,7 +52,7 @@ int qlcg_civ_pay_cost(MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,i
 bool qlcg_civ_warehouse_reserve(CivHousehold *h,size_t needed);
 const char *qlcg_civ_ore_item_id(const char *stock_id);
 bool qlcg_civ_warehouse_change_ore(CivHousehold *h,const char *stock_id,int delta);
-bool qlcg_civ_warehouse_migrate_ore(CivHousehold *h,bool from_stock);
+bool qlcg_civ_warehouse_rebuild_ore_stock(CivHousehold *h);
 bool qlcg_civ_warehouse_fold_inventory(CivHousehold *h,const Inventory *inv);
 
 typedef struct {

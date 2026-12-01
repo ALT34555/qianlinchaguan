@@ -1,4 +1,7 @@
 #include "nong_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(nong, huluobo, ROOT_CROP, HERBACEOUS, 6, 2, FORM_SITE_FRUIT | FORM_SITE_SNOW, 0);
 
 void qlcg_plant_nong_huluobo(LpBuilder *b, const PdDef *def, int season, int form) {
     static const struct {

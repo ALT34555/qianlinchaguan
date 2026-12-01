@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, pucao, REED, AQUATIC, 8, 3, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 蒲草：三棱高秆，夏抽蒲棒 */
 void qlcg_plant_shui_pucao(LpBuilder *b, const PdDef *def, int season, int form) {

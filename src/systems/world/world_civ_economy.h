@@ -4,7 +4,7 @@
 #include "world_civ_warehouse.h"
 #include <stdio.h>
 
-enum { QLCG_CIV_ECON_SAVE_VERSION=7 };
+enum { QLCG_CIV_ECON_SAVE_VERSION=8 };
 enum { QLCG_CIV_LEVEL_MAX=9, QLCG_CIV_INITIAL_POPULATION=3, QLCG_CIV_FARMS=100, QLCG_CIV_POP_MAX=QLCG_CORE_RESIDENTS, QLCG_CIV_RESOURCE_MAX=1000000 };
 enum { CIV_BLOCK_NONE,CIV_BLOCK_FLAG,CIV_BLOCK_FOOD,CIV_BLOCK_MATERIALS,
        CIV_BLOCK_POPULATION,CIV_BLOCK_LAND_LIMIT,CIV_BLOCK_LEVEL_LIMIT };
@@ -93,7 +93,6 @@ float qlcg_civ_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f);
 const char *qlcg_civ_economy_block_name(int block);
 bool qlcg_civ_economy_write(FILE *file,const MacroWorld *w);
 bool qlcg_civ_economy_write_retained(FILE *file,const MacroWorld *w,uint32_t *retained);
-bool qlcg_civ_economy_read(FILE *file,long limit,MacroWorld *w,uint32_t max_version);
+bool qlcg_civ_economy_read(FILE *file,long limit,MacroWorld *w);
 bool qlcg_civ_economy_read_mem(const void *data,size_t size,MacroWorld *w);
-bool qlcg_civ_economy_read_mem_ver(const void *data,size_t size,MacroWorld *w,uint32_t version);
 #endif

@@ -1,22 +1,22 @@
 {
   "tent_0001_room_1_patchwork": [
-    ["item_doors_door_71",-0.23,-0.025,1.04750001,0],
-    ["item_tent_tent_13",0.05648257,-0.04723789,-0.20627583,0],
-    ["item_resting_sleeping_mat_1",0.25250339,-0.00519212,-0.28076132,-0.12]
+    ["item_decorating_curvedcurtain_1",-0.23,-0.025,1.04750001,0],
+    ["item_tent_tarpwingtent_1",0.05648257,-0.04723789,-0.20627583,0],
+    ["item_resting_rollmat_1",0.25250339,-0.00519212,-0.28076132,-0.12]
   ],
   "tent_0001_room_1_rush_arch": [
-    ["item_doors_door_72",0,-0.025,1.13749999,0],
-    ["item_tent_tent_14",0.04708333,-0.06410309,-0.07709313,0],
-    ["item_resting_sleeping_mat_2",0.04,0.0005,-0.32,0]
+    ["item_decorating_curvedcurtain_1",0,-0.025,1.13749999,0,1,1.24379771,1],
+    ["item_tent_archdrapetent_1",0.04708333,-0.06410309,-0.07709313,0],
+    ["item_resting_rollmat_1",0.04,0.0005,-0.32,0,1.02702703,0.79941037,1.15882705]
   ],
   "tent_0001_room_1_reed_lean": [
-    ["item_doors_door_80",0,-0.025,1.03749996,0],
-    ["item_tent_tent_15",-0.03325,-0.06702208,0.18580165,0]
+    ["item_decorating_curvedcurtain_1",0,-0.025,1.03749996,0,1,2.13406489,1],
+    ["item_tent_leantoscreen_1",-0.03325,-0.06702208,0.18580165,0]
   ],
   "tent_0001_yard_1_stone_hearth": [
-    ["item_fire_sources_hearth_15",-0.02134684,-0.0718551,-0.09254328,0]
+    ["item_fire_sources_tripodcauldron_1",-0.02134684,-0.0718551,-0.09254328,0]
   ],
   "tent_0001_yard_1_patch_line": [
-    ["item_seating_bench_91",1.02,-0.02,0.72,-0.32]
+    ["item_seating_trestlebench_1",1.02,-0.02,0.72,-0.32]
   ]
 }

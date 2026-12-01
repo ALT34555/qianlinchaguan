@@ -108,7 +108,7 @@ bool qlcg_cave_works_write(FILE *file,const MacroWorld *w) {
             if(!tile.used)continue;
         }else if(!e->route_count && !e->torch_count)continue;
         if(start<0){
-            start=qlcg_section_begin_ver(file,"CAV1",e->torch_count?2:1);if(start<0)return false;
+            start=qlcg_section_begin_ver(file,"CAV1",2);if(start<0)return false;
             qlcg_io_uint(&io,e->route_count,4);counts=ftell(file);qlcg_io_uint(&io,0,4);
             for(int j=0;j<e->route_count;j++){
                 CaveRoute r=e->routes[j];if(!route_fields(&io,&r))return false;
@@ -118,7 +118,7 @@ bool qlcg_cave_works_write(FILE *file,const MacroWorld *w) {
         if(!io.ok)return false;
     }
     if(start<0)return true;
-    if(e->torch_count) {
+    {
         qlcg_io_uint(&io,e->torch_count,4);
         for(int i=0;i<e->torch_count;i++) {
             CaveTorch torch=e->torches[i];
@@ -138,10 +138,10 @@ bool qlcg_cave_works_read(FILE *file,long limit,MacroWorld *w) {
     if(pos==limit || memcmp(tag,"CAV1",4)){if(w)qlcg_cave_works_free(w);return true;}
     long end;
     uint32_t version;
-    if(!qlcg_section_open_ver(file,"CAV1",limit,2,&version,&end))return false;
+    if(!qlcg_section_open_ver(file,"CAV1",limit,2,&version,&end) || version!=2)return false;
     QlCodec io=qlcg_codec(file,true,(uint64_t)(end-ftell(file)));
     unsigned routes=(unsigned)qlcg_io_uint(&io,0,4),tiles=(unsigned)qlcg_io_uint(&io,0,4);
-    if((version==1&&!routes&&!tiles)||routes>CAVE_ROUTE_LIMIT||tiles>CAVE_TILE_LIMIT||
+    if(routes>CAVE_ROUTE_LIMIT||tiles>CAVE_TILE_LIMIT||
        routes*22ull+tiles*16ull>io.limit-io.bytes)return false;
     CaveWorks *e=w?calloc(1,sizeof(*e)):NULL;if(w && !e)return false;
     for(unsigned i=0;i<routes;i++){
@@ -154,9 +154,9 @@ bool qlcg_cave_works_read(FILE *file,long limit,MacroWorld *w) {
         CaveTile t={0};if(!tile_read(&io,&t) || (i && qlcg_cave_key_cmp(last,t.key)>=0))goto failed;
         last=t.key;if(e)e->tiles[e->tile_count++]=t;
     }
-    if(version==2) {
+    {
         unsigned count=(unsigned)qlcg_io_uint(&io,0,4);
-        if(!count || count>CAVE_TORCH_LIMIT || count*16ull!=io.limit-io.bytes)goto failed;
+        if((!routes && !tiles && !count) || count>CAVE_TORCH_LIMIT || count*16ull!=io.limit-io.bytes)goto failed;
         if(e && !qlcg_cave_reserve((void**)&e->torches,&e->torch_cap,(int)count,sizeof(*e->torches)))goto failed;
         for(unsigned i=0;i<count;i++) {
             CaveTorch torch={0};

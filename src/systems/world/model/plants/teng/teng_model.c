@@ -5,32 +5,17 @@
 
 void qlcg_pa_vine_twig(LpBuilder *b, const double from[3], const double to[3],
                        double radius, double taper, LpRgb color) {
-    double direction[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
-    double length = js_hypot3(direction[0], direction[1], direction[2]);
-    if (length < 1e-6) return;
-    for (int axis = 0; axis < 3; axis++) direction[axis] /= length;
-    LpOpts opts = qlcg_lp_opts();
-    opts.sides = 3;
-    opts.cap = 0;
-    opts.tip_ratio = taper;
-    qlcg_lp_limb(b, from, direction, length, radius, color, &opts);
+    qlcg_part_stem(b, STEM_VINE, 0, from, to, radius, taper, 0, color);
 }
 
 void qlcg_pa_vine_ribbon(LpBuilder *b, const double from[3], const double to[3],
                          double bearing, double radius, LpRgb color) {
-    double x = sin(bearing)*radius, z = cos(bearing)*radius;
-    double left[3] = {from[0]+x, from[1], from[2]-z};
-    double right[3] = {from[0]-x, from[1], from[2]+z};
-    double upper[3] = {from[0], from[1]+radius, from[2]};
-    double lower[3] = {from[0], from[1]-radius, from[2]};
-    qlcg_lp_triangle(b, left, to, right, color, LP_MAT_SOLID);
-    qlcg_lp_triangle(b, upper, lower, to, color, LP_MAT_SOLID);
+    qlcg_part_stem(b, STEM_VINE, 7, from, to, radius, 0, bearing, color);
 }
 
 void qlcg_pa_vine_fruit(LpBuilder *b, const double at[3], const double radii[3], LpRgb color) {
-    LpOpts o = qlcg_lp_opts();
-    o.mat = LP_MAT_FRUIT;
-    qlcg_lp_ico(b, at, radii, 5, color, &o);
+    PlantFruitKind kind = radii[1] > 1.7 * radii[0] ? FRUIT_POD : FRUIT_CAPSULE;
+    qlcg_part_fruit(b, kind, 1, at, radii[0], radii[1], radii[2], 0, color, LP_MAT_FRUIT);
     qlcg_lp_socket(b, at, LP_SOCKET_FRUIT);
 }
 
@@ -53,8 +38,9 @@ void qlcg_pa_vine(LpBuilder *b, const PdDef *def, int season, const TengHabit *h
     if (shoot.flowering) shoot.bloom = qlcg_pa_tone(def, "bloom", 1);
     if (shoot.fruiting) shoot.fruit = qlcg_pa_tone(def, "fruit", 1);
     double h = qlcg_pa_pnum(def, "height", .5);
-    int canes = seedling ? 1 : habit->canes;
-    int nodes = seedling ? 3 : habit->nodes;
+    int canes = seedling ? 1 : qlcg_pa_js_round(fmax(1, habit->canes * qlcg_pa_pnum(def, "formulaBranchFactor", 1)));
+    int nodes = seedling ? 3 : qlcg_pa_js_round(fmax(3, habit->nodes * qlcg_pa_pnum(def, "formulaLeafFactor", 1)));
+    double branch_reach = qlcg_pa_pnum(def, "formulaBranchReach", 1);
     LpRng rng;
     qlcg_lp_rng_seed(&rng, def->build_seed);
     double phase = qlcg_lp_rng_next(&rng) * TAU + variant * .82;
@@ -65,7 +51,7 @@ void qlcg_pa_vine(LpBuilder *b, const PdDef *def, int season, const TengHabit *h
         for (int n = 1; n <= nodes; n++) {
             double t = (double)n / nodes;
             double angle = a + form->bend * sin(t * 5.4 + i) + .37 * t;
-            double reach = shoot.span * vigor * t * form->reach;
+            double reach = shoot.span * vigor * t * form->reach * branch_reach;
             double y = h * vigor * (form->arch * sin(PI * t) + form->tip_height * t);
             double outward = 0;
             if (shoot.hanging) {
@@ -74,8 +60,9 @@ void qlcg_pa_vine(LpBuilder *b, const PdDef *def, int season, const TengHabit *h
                 y = shoot.span * vigor * (form->hanging_lift * sin(PI * t) - form->drop * t * t);
             }
             double at[3] = {outward + cos(angle) * reach, y, sin(angle) * reach};
-            qlcg_pa_vine_twig(b, previous, at, radius * (1 - .76 * (n-1) / nodes),
-                                 (1 - .76 * t) / (1 - .76 * (n-1) / nodes), shoot.stem);
+            qlcg_part_stem(b, STEM_VINE, variant + (unsigned)(i % 3), previous, at,
+                           radius * (1 - .76 * (n-1) / nodes),
+                           (1 - .76 * t) / (1 - .76 * (n-1) / nodes), angle, shoot.stem);
             if (i < habit->twined_canes && !seedling) {
                 double turn = 1.9 * n + a, offset = radius * (1.1 - .75*t);
                 double twist[3] = {at[0]+cos(turn)*offset, at[1]+sin(turn)*offset, at[2]-sin(turn)*offset};

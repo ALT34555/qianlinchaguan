@@ -133,10 +133,6 @@ int qlcg_caravan_default_tent(uint32_t seed) {
     return qlcg_lot_style_find(default_tents[(seed>>8)%(sizeof(default_tents)/sizeof(*default_tents))]);
 }
 
-int qlcg_caravan_legacy_tent(uint32_t seed) {
-    return qlcg_lot_style_find(default_tents[(seed>>8)%4]);
-}
-
 bool qlcg_caravan_restore_site(MacroWorld *w,const QlcgDollLifeCamp *camp) {
     const QlcgCaravan *g=&camp->caravan;
     if (!g->members || g->phase!=CARAVAN_CAMPED) return true;

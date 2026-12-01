@@ -8,6 +8,7 @@
 #define CLOUD_SIDE 33
 #define CLOUD_WIND 129
 #define CLOUD_NOISE 256
+static const double CLOUD_STEP[2]={128.0,1024.0};
 typedef struct { int x,z;bool ready;float cover,thickness; } CloudCell;
 typedef struct {
     CloudCell cells[CLOUD_SIDE*CLOUD_SIDE];
@@ -60,8 +61,10 @@ void qlcg_clouds_sample(const MacroWorld *w,const WeatherSystem *ws,double ms,
 static GLuint texture(int size,GLint format,GLenum type,const void *data,bool repeat) {
     GLuint id=0;glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
     glTexImage2D(GL_TEXTURE_2D,0,format,size,size,0,GL_RGBA,type,data);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,(format==GL_RGBA32F&&!qlcg_gl_caps.float_linear)?GL_NEAREST:GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,(format==GL_RGBA32F&&!qlcg_gl_caps.float_linear)?GL_NEAREST:GL_LINEAR);
+    bool linear=format!=GL_RGBA32F||qlcg_gl_caps.float_linear;
+    if(repeat)glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,repeat?GL_LINEAR_MIPMAP_LINEAR:(linear?GL_LINEAR:GL_NEAREST));
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,linear?GL_LINEAR:GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
     return id;
@@ -134,7 +137,7 @@ void qlcg_clouds_update(PaintClouds *c,const MacroWorld *w,const WeatherSystem *
     }
     bool move=false;
     for(int k=0;k<2;k++) {
-        double step=k?512:128;
+        double step=CLOUD_STEP[k];
         int gx=(int)floor(x/step)-CLOUD_SIDE/2,gz=(int)floor(z/step)-CLOUD_SIDE/2;
         move|=gx!=c->grid[k].x||gz!=c->grid[k].z;
     }
@@ -146,7 +149,7 @@ void qlcg_clouds_update(PaintClouds *c,const MacroWorld *w,const WeatherSystem *
     float data[CLOUD_SIDE*CLOUD_SIDE*4];
     glActiveTexture(GL_TEXTURE0+3);
     for(int k=0;k<2;k++) {
-        CloudGrid *g=c->grid+k;double step=k?512:128;
+        CloudGrid *g=c->grid+k;double step=CLOUD_STEP[k];
         g->x=(int)floor(x/step)-CLOUD_SIDE/2;g->z=(int)floor(z/step)-CLOUD_SIDE/2;
         for(int j=0;j<CLOUD_SIDE;j++) {
             int gz=g->z+j;
@@ -176,7 +179,7 @@ void qlcg_clouds_bind(const PaintClouds *c,GLuint p,double x,double z,float y) {
     const char *names[]={"uCloudNoise","uCloudNear","uCloudFar"};
     for(int i=0;i<3;i++){glActiveTexture(GL_TEXTURE0+3+i);glBindTexture(GL_TEXTURE_2D,ids[i]);glUniform1i(qlcg_gl_uniform(p,names[i]),3+i);}
     for(int k=0;k<2;k++) {
-        double step=k?512:128;
+        double step=CLOUD_STEP[k];
         glUniform4f(qlcg_gl_uniform(p,k?"uCloudFarMap":"uCloudNearMap"),
             (float)((x-c->grid[k].x*step)/step+.5),(float)((z-c->grid[k].z*step)/step+.5),
             (float)(1/step),1.0f/CLOUD_SIDE);

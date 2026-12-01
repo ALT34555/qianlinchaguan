@@ -1,6 +1,6 @@
 #include "cave_water_internal.h"
 #include "cave_sites.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_sources.h"
 #include "world_caves_internal.h"
 #include "world_infinite.h"
 #include "core/math_util.h"
@@ -139,7 +139,7 @@ static CaveReachWater reach_water(const MacroWorld *w,RiverStation station,float
         const WaterReach *r=s->reaches+i;
         if(!feeds(w,r,station,true))continue;
         taken+=r->taken;
-        if(same_reach(station,r->station))remaining=r->stored/r->capacity;
+        if(same_reach(station,r->station) && !r->spring)remaining=r->stored/r->capacity;
     }
     if(station.source==QLCG_RIVER_STATION_STILL)return remaining>=0?(CaveReachWater){(float)remaining,(float)remaining}:(CaveReachWater){1,1};
     if(fabs(taken)<.00001)return (CaveReachWater){1,remaining>=0?(float)remaining:1};
@@ -303,11 +303,19 @@ static void pass_sills(WaterGraph *g,double dt) {
 static void flow_step(CaveWaterWorld *s,const MacroWorld *w,double dt,const int *order){
     WaterGraph *g=&s->graph;
     for(int i=0;i<s->reach_count;i++){s->reaches[i].demand=0;s->reaches[i].returned=0;s->reaches[i].taken=0;}
-    for(int i=0;i<g->river_count;i++){g->rivers[i].intake=0;g->rivers[i].outlet=0;}
+    for(int i=0;i<g->river_count;i++){
+        WaterRiver *r=g->rivers+i;
+        r->intake=0;r->outlet=0;
+        if(!r->spring || r->feed_basin<0)continue;
+        WaterBasin *basin=g->basins+r->feed_basin;
+        double volume=fmin(r->supply*dt,fmax(0,qlcg_water_capacity(g,r->feed_basin,r->head)-basin->volume));
+        basin->volume+=volume;r->intake=(float)(volume/dt);
+        qlcg_water_set_level(g,basin);
+    }
     for(int i=0;i<g->port_count;i++){
         WaterPort *p=g->ports+i;WaterBasin *b=g->basins+p->basin;
         p->surface=p->level;
-        if(p->reach>=0){
+        if(p->reach>=0 && !s->reaches[p->reach].spring){
             const WaterReach *r=s->reaches+p->reach;
             float stage=sqrtf(qlcg_clampf(r->stored/r->capacity,0,1));
             p->surface=p->bed+fmaxf((p->level-p->bed)*stage,r->supply>0?fminf(.05f,p->level-p->bed):0);
@@ -334,13 +342,14 @@ static void flow_step(CaveWaterWorld *s,const MacroWorld *w,double dt,const int 
         double incoming=r->supply-r->natural_diversion;
         for(int k=0;k<n;k++)if(feeds(w,s->reaches+order[k],r->station,false))incoming-=s->reaches[order[k]].taken;
         incoming=fmax(0,incoming);
-        double initial=r->stored,available=initial+incoming*dt+r->returned;
+        double natural=r->spring?g->rivers[r->spring-1].supply:0;
+        double initial=r->stored,available=initial+fmax(0,incoming-natural)*dt+r->returned;
         double ratio=r->demand>0?fmin(1,available/r->demand):0,used=0;
         for(int j=0;j<g->port_count;j++){
             WaterPort *p=g->ports+j;
             if(p->reach==i && p->request>0)used+=exchange(g,p,p->request*ratio,dt);
         }
-        r->stored=(float)fmin(r->capacity,fmax(0,available-used));
+        r->stored=r->spring?0:(float)fmin(r->capacity,fmax(0,available-used));
         double downstream=fmax(0,available-used-r->stored)/dt;
         r->taken=(float)(incoming-downstream);
     }

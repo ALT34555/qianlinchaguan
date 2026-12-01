@@ -1,0 +1,469 @@
+{
+  "plants": [
+    {
+      "id": "hua.guanshanghe",
+      "name": "观赏荷",
+      "latin": "Nelumbo nucifera",
+      "climate": "subtropical",
+      "archetype": "floatingPad",
+      "params": {
+        "height": 1.32,
+        "spread": 0.87,
+        "bloomCount": 6,
+        "seedCount": 2
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#EE93B0"
+      },
+      "tags": [
+        "kaihua",
+        "guzhuo",
+        "jieguo"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.guanshangsong",
+      "name": "观赏松",
+      "latin": "Pinus thunbergii",
+      "climate": "temperate",
+      "archetype": "conifer",
+      "params": {
+        "seedCount": 3,
+        "height": 2.25,
+        "spread": 1.32,
+        "flowerless": true,
+        "fruitless": true,
+        "snowOn": [
+          "canopy"
+        ]
+      },
+      "palette": {
+        "foliage": "conifer",
+        "foliageDark": "coniferDark",
+        "barkLight": "barkLight"
+      },
+      "tags": [],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.ju",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "菊",
+      "latin": "ju",
+      "seed": 804,
+      "tags": [
+        "kaihua"
+      ],
+      "params": {
+        "seedCount": 4,
+        "height": 0.8,
+        "canopy": 0.5,
+        "blobs": 5,
+        "petals": 10,
+        "bloomCount": 6,
+        "bloomRadius": 0.18,
+        "stems": 3,
+        "spread": 0.36
+      },
+      "palette": {
+        "foliage": "foliageDeep",
+        "foliageDark": "foliage",
+        "bloom": "chrysBloom"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.ju@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "hua.ju@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "hua.ju@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "hua.ju@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "hua.ju@withered",
+      "state": "withered"
+    },
+    {
+      "id": "hua.lan",
+      "archetype": "orchid",
+      "climate": "subtropical",
+      "name": "兰",
+      "latin": "lan",
+      "seed": 802,
+      "tags": [
+        "kaihua"
+      ],
+      "params": {
+        "seedCount": 3,
+        "height": 0.6,
+        "frondLength": 0.66,
+        "blades": 9,
+        "bloomCount": 5,
+        "spread": 0.22
+      },
+      "palette": {
+        "foliage": "foliageDark",
+        "foliageDeep": "foliageDeep",
+        "bamboo": "bamboo",
+        "bloom": "orchidBloom"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.lan@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "hua.lan@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "hua.lan@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "hua.lan@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "hua.lan@withered",
+      "state": "withered"
+    },
+    {
+      "id": "hua.mei",
+      "archetype": "blossomTree",
+      "climate": "temperate",
+      "name": "梅",
+      "latin": "mei",
+      "seed": 801,
+      "tags": [
+        "kaihua"
+      ],
+      "params": {
+        "seedCount": 3,
+        "height": 3.4,
+        "trunk": 1.2,
+        "trunkRadius": 0.16,
+        "lean": 0.2,
+        "limbCount": 5,
+        "blobs": 4,
+        "bloomCount": 5,
+        "bloomRadius": 0.15,
+        "snow": 0.12,
+        "snowOn": [
+          "canopy"
+        ],
+        "sides": 4
+      },
+      "palette": {
+        "barkDark": "barkDark",
+        "barkLight": "barkLight",
+        "foliage": "foliage",
+        "bloom": "plumBloom"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.mei@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "hua.mei@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "hua.mei@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "hua.mei@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "hua.mei@withered",
+      "state": "withered"
+    },
+    {
+      "id": "hua.mudan",
+      "name": "牡丹",
+      "latin": "Paeonia × suffruticosa",
+      "climate": "temperate",
+      "archetype": "shrub",
+      "params": {
+        "seedCount": 3,
+        "height": 1.28,
+        "spread": 0.72,
+        "bloomCount": 6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#DC2236"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.mujin",
+      "name": "木槿",
+      "latin": "Hibiscus syriacus",
+      "climate": "temperate",
+      "archetype": "shrub",
+      "params": {
+        "seedCount": 4,
+        "height": 1.78,
+        "spread": 0.68,
+        "bloomCount": 6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#B68DCA"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.shancha",
+      "name": "山茶",
+      "latin": "Camellia japonica",
+      "climate": "subtropical",
+      "archetype": "shrub",
+      "params": {
+        "seedCount": 4,
+        "height": 1.52,
+        "spread": 0.82,
+        "bloomCount": 6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#C93E4D"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.shaoyao",
+      "name": "芍药",
+      "latin": "Paeonia lactiflora",
+      "climate": "temperate",
+      "archetype": "grassClump",
+      "params": {
+        "seedCount": 3,
+        "height": 0.86,
+        "spread": 0.52,
+        "bloomCount": 6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#E88AAA"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.tao",
+      "name": "桃",
+      "latin": "Prunus persica",
+      "climate": "temperate",
+      "archetype": "blossomTree",
+      "params": {
+        "seedCount": 4,
+        "height": 3.9,
+        "spread": 2.08,
+        "bloomCount": 6,
+        "fruitless": true
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#E9989F"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.yueji",
+      "name": "月季",
+      "latin": "Rosa chinensis",
+      "climate": "temperate",
+      "archetype": "bramble",
+      "params": {
+        "seedCount": 4,
+        "height": 1.18,
+        "spread": 0.57,
+        "bloomCount": 6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "barkLight": "barkLight",
+        "bloom": "#D32B50"
+      },
+      "tags": [
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.zhu",
+      "archetype": "bamboo",
+      "climate": "subtropical",
+      "name": "庭竹",
+      "latin": "tingzhu",
+      "seed": 803,
+      "tags": [],
+      "params": {
+        "seedCount": 2,
+        "height": 5.4,
+        "trunkRadius": 0.095,
+        "frondLength": 0.9,
+        "culms": 4,
+        "nodeStep": 0.95,
+        "blades": 28,
+        "flowerless": true,
+        "snow": 0.1,
+        "snowOn": [
+          "canopy"
+        ],
+        "spread": 0.85
+      },
+      "palette": {
+        "bamboo": "bamboo",
+        "bambooCulm": "bambooCulm",
+        "foliageDeep": "foliageDeep",
+        "bloom": "bloomWhite"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "hua.zhu@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "hua.zhu@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "hua.zhu@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "hua.zhu@withered",
+      "state": "withered"
+    }
+  ]
+}

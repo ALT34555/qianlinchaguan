@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, micao, REED, AQUATIC, 5, 3, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 盐沼米草：耐寒密丛，夏抽米穗 */
 void qlcg_plant_shui_micao(LpBuilder *b, const PdDef *def, int season, int form) {

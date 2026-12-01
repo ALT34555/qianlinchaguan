@@ -1,47 +1,47 @@
 {
   "tent_0003_room_1_reed_arc": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
-    ["item_doors_door_95",0,-0.025,0.98750001,0],
-    ["item_tent_tent_19",0,-0.0250299,0.03749996,0],
-    ["item_seating_mat_6",0.13,0,0.16,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0],
+    ["item_decorating_curvedcurtain_1",0,-0.025,0.98750001,0,1,1.16221374,1],
+    ["item_tent_ribbedreedshelter_1",0,-0.0250299,0.03749996,0],
+    ["item_seating_boundmat_1",0.13,0,0.16,0,0.92222222,1.30612245,1.08955224]
   ],
   "tent_0003_room_1_grain_lean": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
-    ["item_doors_door_97",0,-0.025,0.92749998,0],
-    ["item_tent_tent_20",-0.03684703,-0.02502656,0.10797454,0],
-    ["item_seating_mat_6",0.2,0,0.14,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0],
+    ["item_decorating_curvedcurtain_1",0,-0.025,0.92749998,0,1,1.30892176,1],
+    ["item_tent_offcentergable_1",-0.03684703,-0.02502656,0.10797454,0],
+    ["item_seating_boundmat_1",0.2,0,0.14,0,0.92222222,1.30612245,1.08955224]
   ],
   "tent_0003_room_1_seed_dome": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
-    ["item_doors_door_150",0,-0.025,0.98750001,0],
-    ["item_tent_tent_21",0,-0.02503199,0.0375,0],
-    ["item_seating_mat_6",0.13,0,0.16,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0],
+    ["item_decorating_curvedcurtain_1",0,-0.025,0.98750001,0,1,1.08540076,1],
+    ["item_tent_ribbedreedshelter_1",0,-0.02503199,0.0375,0,0.92709622,0.86099593,0.74121996],
+    ["item_seating_boundmat_1",0.13,0,0.16,0,0.92222222,1.30612245,1.08955224]
   ],
   "tent_0003_yard_1_seed_baskets": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ],
   "tent_0003_yard_1_sheaf_dry": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ],
   "tent_0003_yard_1_winnowing": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
-    ["item_seating_mat_6",-0.55,0,0.57,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0],
+    ["item_seating_boundmat_1",-0.55,0,0.57,0,0.92222222,1.30612245,1.08955224]
   ],
   "tent_0003_yard_1_gourd_jugs": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ],
   "tent_0003_yard_1_hoe_rail": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ],
   "tent_0003_yard_1_straw_mat": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0],
-    ["item_seating_mat_6",-0.38,0,0.19,0],
-    ["item_seating_mat_6",0.52,0,0.19,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0],
+    ["item_seating_boundmat_1",-0.38,0,0.19,0,0.92222222,1.30612245,1.08955224],
+    ["item_seating_boundmat_1",0.52,0,0.19,0,0.92222222,1.30612245,1.08955224]
   ],
   "tent_0003_yard_1_grain_mortar": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ],
   "tent_0003_yard_1_reed_sledge": [
-    ["item_lighting_oil_lamp_10",1.59,0,1.36,0]
+    ["item_lighting_windshieldlamp_1",1.59,0,1.36,0]
   ]
 }

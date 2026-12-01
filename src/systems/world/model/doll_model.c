@@ -65,7 +65,8 @@ static float pose_frame(float phase) {
 static void sample_bone(QlcgDollAction action, float frame, int bone, float p[3], float q[4]) {
     int a = (int)frame, b = (a + 1) % QLCG_DOLL_FRAME_COUNT;
     float t = frame - a;
-    const float *pa = doll_frames[action][a][bone], *pb = doll_frames[action][b][bone];
+    const float *pa = doll_poses[doll_frames[action][a][bone]];
+    const float *pb = doll_poses[doll_frames[action][b][bone]];
     for (int k = 0; k < 3; k++) p[k] = pa[k] + (pb[k]-pa[k])*t;
     interpolate(pa+3, pb+3, t, q);
 }

@@ -70,7 +70,7 @@ static const char *const BLOOM_ARCHETYPES[] = {
 };
 static const char *const FRUIT_ARCHETYPES[] = {
     "broadleaf", "palm", "acacia", "baobab", "shrub", "succulent", "bramble", "grassClump",
-    "reed", "waterweed", "floatingPad",
+    "reed", "waterweed", "floatingPad", "conifer", "bamboo",
 };
 
 static const char *const APK_CONIFER[]  = { "bark","barkWarm","foliage","foliageDark","pollen","snow" };
@@ -151,11 +151,6 @@ int qlcg_pd_state_of(const char *name) {
     return PD_STATE_NORMAL;
 }
 
-const char *qlcg_pd_season_name(int season) {
-    if (season < 0 || season >= PD_SEASON_COUNT) return "summer";
-    return SEASON_NAMES[season];
-}
-
 /* ---------- 色板 ---------- */
 
 typedef struct {
@@ -213,6 +208,12 @@ static const char *pal_value(const PdPaletteEntry *e, int season) {
     if (!e) return NULL;
     if (season >= 0 && season < PD_SEASON_COUNT && e->season[season]) return e->season[season];
     return e->def;
+}
+
+const char *qlcg_pd_palette_color(const PdDef *def, const char *key) {
+    if (!def || !key) return NULL;
+    const char *local = pd_str(&def->palette, key, NULL);
+    return local ? local : pal_value(pal_find(key), def->season);
 }
 
 /* ---------- 物种表 ---------- */
@@ -421,7 +422,7 @@ static PdSpecies *put_species(const char *id) {
     return sp;
 }
 
-static int load_plant_file(const char *path) {
+static int load_plant_file(const char *path, int category) {
     const char *err = NULL;
     JsVal *root = qlcg_js_load(path, &err);
     if (!root) {
@@ -449,6 +450,10 @@ static int load_plant_file(const char *path) {
                 if (!sp) { variant_free(&v); continue; }
                 variant_free(&sp->base);
                 sp->base = v;
+                int prefix = qlcg_pd_category_from_id(sp->base.id);
+                if (prefix >= 0 && prefix != category)
+                    fprintf(stderr, "[plant] 分类与前缀不符: %s\n", sp->base.id);
+                sp->category = category >= 0 ? category : prefix;
                 /* 记录成株声明的状态清单 */
                 const JsVal *states = qlcg_js_get(p, "states");
                 if (states && states->type == JS_ARR) {
@@ -496,63 +501,6 @@ static int load_plant_file(const char *path) {
     return 1;
 }
 
-/* 从 plants.json 读取文件清单 */
-static char **g_files = NULL;
-static int g_file_count = 0;
-
-static void add_file(const char *rel) {
-    if (!rel) return;
-    for (int i = 0; i < g_file_count; i++) if (strcmp(g_files[i], rel) == 0) return;
-    char **nf = (char **)realloc(g_files, (size_t)(g_file_count + 1) * sizeof(char *));
-    if (!nf) return;
-    g_files = nf;
-    g_files[g_file_count++] = dup_str(rel);
-}
-
-/* 读 categories.json 并写入物种分类 */
-static void load_categories(const char *dir) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/categories.json", dir);
-    const char *err = NULL;
-    JsVal *root = qlcg_js_load(path, &err);
-    if (!root) {
-        fprintf(stderr, "[plant] 分类表缺失 %s\n", path);
-        return;
-    }
-    const JsVal *list = qlcg_js_get(root, "categories");
-    if (list && list->type == JS_ARR) {
-        for (int i = 0; i < list->count; i++) {
-            const JsVal *c = list->items[i];
-            if (!c || c->type != JS_OBJ) continue;
-            const char *key = qlcg_js_str(qlcg_js_get(c, "id"), NULL);
-            int code = qlcg_pd_category_code(key);
-            if (code < 0) {
-                fprintf(stderr, "[plant] 分类未知: %s\n", key ? key : "?");
-                continue;
-            }
-            const JsVal *ids = qlcg_js_get(c, "species");
-            if (!ids || ids->type != JS_ARR) continue;
-            for (int k = 0; k < ids->count; k++) {
-                const char *sid = qlcg_js_str(ids->items[k], NULL);
-                PdSpecies *sp = (PdSpecies *)qlcg_pd_species_by_id(sid);
-                if (!sp) {
-                    fprintf(stderr, "[plant] 分类物种未知: %s\n", sid ? sid : "?");
-                    continue;
-                }
-                sp->category = code;
-            }
-        }
-    }
-    qlcg_js_free(root);
-    for (int i = 0; i < g_species_count; i++) {
-        PdSpecies *sp = &g_species[i];
-        if (sp->category >= 0) continue;
-        int prefix = qlcg_pd_category_from_id(sp->base.id);
-        if (prefix >= 0) sp->category = prefix;
-        fprintf(stderr, "[plant] 分类表缺项: %s\n", sp->base.id);
-    }
-}
-
 int qlcg_pd_load(const char *dir) {
     qlcg_pd_unload();
     char path[512];
@@ -568,34 +516,10 @@ int qlcg_pd_load(const char *dir) {
     pal_add(qlcg_js_get(pal, "greenery"), "greenery");
     qlcg_js_free(pal);
 
-    snprintf(path, sizeof(path), "%s/plants.json", dir);
-    JsVal *index = qlcg_js_load(path, &err);
-    if (index) {
-        const JsVal *list = qlcg_js_get(index, "species");
-        if (list && list->type == JS_ARR) {
-            for (int i = 0; i < list->count; i++) {
-                const char *rel = qlcg_js_str(qlcg_js_get(list->items[i], "file"), NULL);
-                add_file(rel);
-            }
-        }
-        qlcg_js_free(index);
+    for (int cat = 0; cat < PLANT_CAT_COUNT; cat++) {
+        snprintf(path, sizeof(path), "%s/%s.json", dir, CATEGORY_KEYS[cat]);
+        load_plant_file(path, cat);
     }
-    add_file("additional.json");
-    add_file("yao.json");
-    add_file("teng.json");
-    add_file("jun.json");
-    add_file("yao-additional.json");
-    add_file("aquatic.json");
-    /* 旧存档沿用原先的物种序号 */
-    add_file("herbaceous/nong.huanggua.json");
-    add_file("herbaceous/nong.hulu.json");
-    add_file("herbaceous/nong.putao.json");
-
-    for (int i = 0; i < g_file_count; i++) {
-        snprintf(path, sizeof(path), "%s/%s", dir, g_files[i]);
-        load_plant_file(path);
-    }
-    load_categories(dir);
     return g_species_count;
 }
 
@@ -621,10 +545,6 @@ void qlcg_pd_unload(void) {
     g_pal = NULL;
     g_pal_count = 0;
     g_pal_cap = 0;
-    for (int i = 0; i < g_file_count; i++) free(g_files[i]);
-    free(g_files);
-    g_files = NULL;
-    g_file_count = 0;
 }
 
 /* 状态派生 */
@@ -735,7 +655,10 @@ static void resolve_palette(const PdVariant *v, int season, int state, const PdR
     if (apk) for (int i = 0; i < apk->count; i++) ks_add(&keys, apk->keys[i]);
     for (int i = 0; i < v->palette.count; i++) {
         const PdEntry *e = &v->palette.e[i];
-        if (!e->is_num && e->str) ks_add(&keys, e->str);
+        if (!e->is_num && e->str) {
+            if (!strchr(e->key, '.')) ks_add(&keys, e->key);
+            if (e->str[0] != '#') ks_add(&keys, e->str);
+        }
     }
     if (res->bloom) ks_add(&keys, "bloom");
     if (res->fruit) ks_add(&keys, "fruit");
@@ -754,16 +677,8 @@ static void resolve_palette(const PdVariant *v, int season, int state, const PdR
         }
         const char *whole = pd_str(&v->palette, key, NULL);
         const char *value = NULL;
-        if (spot) {
-            const PdPaletteEntry *e = pal_find(spot);
-            value = pal_value(e, season);
-        } else if (whole) {
-            const PdPaletteEntry *e = pal_find(whole);
-            value = pal_value(e, season);
-        } else {
-            const PdPaletteEntry *e = pal_find(key);
-            value = pal_value(e, season);
-        }
+        const char *name = spot ? spot : whole ? whole : key;
+        value = name[0] == '#' ? name : pal_value(pal_find(name), season);
         if (value) pd_set_str(out, key, value);
     }
 }
@@ -850,6 +765,7 @@ int qlcg_pd_build_def_ex(const char *id, int season, int force_normal, PdDef *ou
     out->palette = palette;
     out->category = sp->category;
     out->state = effective;
+    out->season = season;
     out->scale = variant->scale;
     out->tags = variant->tags;
     out->tag_count = variant->tag_count;

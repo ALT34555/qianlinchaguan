@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, wanglian, PAD, AQUATIC, 9, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 王莲：巨型浮叶带立边，夏花 */
 void qlcg_plant_shui_wanglian(LpBuilder *b, const PdDef *def, int season, int form) {

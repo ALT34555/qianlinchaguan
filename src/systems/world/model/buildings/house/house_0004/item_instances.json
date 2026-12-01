@@ -1,38 +1,38 @@
 {
   "house_0004_room_1_tent_fishnet": [
-    ["item_tent_tent_5",0,-0.26050822,0.0795356,0]
+    ["item_tent_nettedconetent_1",0,-0.26050822,0.0795356,0]
   ],
   "house_0004_room_1_tent_driedfish": [
-    ["item_tent_tent_6",0,-0.22523324,0.02502614,0]
+    ["item_tent_ridgeairingtent_1",0,-0.22523324,0.02502614,0]
   ],
   "house_0004_room_1_tent_driftwood": [
-    ["item_tent_tent_7",0,-0.19298818,-0.13688493,0]
+    ["item_tent_boneribtent_1",0,-0.19298818,-0.13688493,0]
   ],
   "house_0004_room_1_harpoon": [
-    ["item_roofs_roof_143",0,2.41820985,0.1,0]
+    ["item_roofs_plankgable_1",0,2.41820985,0.1,0,0.93055705,0.98904445,1.09940377]
   ],
   "house_0004_room_1_oar": [
-    ["item_roofs_roof_143",0,2.41820985,0.1,0]
+    ["item_roofs_plankgable_1",0,2.41820985,0.1,0,0.93055705,0.98904445,1.09940377]
   ],
   "house_0004_room_1_creel": [
-    ["item_roofs_roof_143",0,2.41820985,0.1,0]
+    ["item_roofs_plankgable_1",0,2.41820985,0.1,0,0.93055705,0.98904445,1.09940377]
   ],
   "house_0004_room_1_thatch": [
-    ["item_roofs_roof_143",0,2.41820985,0.1,0]
+    ["item_roofs_plankgable_1",0,2.41820985,0.1,0,0.93055705,0.98904445,1.09940377]
   ],
   "house_0004_yard_1_campfire": [
-    ["item_fire_sources_campfire_4",-0.06102336,-0.24188518,-0.00609911,0]
+    ["item_fire_sources_radialcampfire_1",-0.06102336,-0.24188518,-0.00609911,0]
   ],
   "house_0004_yard_1_fishing_bench": [
-    ["item_workbenches_fishing_bench_1",0,-0.3,0.4125,0]
+    ["item_workbenches_tacklebench_1",0,-0.3,0.4125,0]
   ],
   "house_0004_door_1_woodplank": [
-    ["item_doors_door_13",0,4e-8,0,0]
+    ["item_doors_braceddoor_1",0,4e-8,0,0,0.91818182,0.95421909,0.93890833]
   ],
   "house_0004_door_1_net": [
-    ["item_doors_door_14",0,4e-8,0.03600669,0]
+    ["item_doors_braceddoor_1",0,4e-8,0.03600669,0,0.91818182,0.95421909,1.23896667]
   ],
   "house_0004_door_1_leaf": [
-    ["item_doors_door_15",0,4e-8,0.15950921,0]
+    ["item_doors_braceddoor_1",0,4e-8,0.15950921,0,0.91818182,0.95421909,2.26815833]
   ]
 }

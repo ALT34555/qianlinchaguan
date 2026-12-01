@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, yanjiao, ROSETTE, XERIC, 6, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 盐角草：关节肉质茎，秋转红 */
 void qlcg_plant_cao_yanjiao(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_yanjiao(LpBuilder *b, const PdDef *def, int season, int form
         .habit = HERB_SALICORNIA, .cold = 1, .heat = 3,
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.22,
         .stems = 5, .leaf_len = 1.00, .leaf_width = 0.020,
-        .arch = 1.00, .plump = 1.20, .leaf_form = HERB_LEAF_SCALE,
+        .arch = 1.00, .plump = 1.20,
         .bloom_form = HERB_HEAD_SPIKE, .fruit_form = HERB_HEAD_SPIKE,
         .bloom_size = 0.04, .fruit_size = 0.02,
     };

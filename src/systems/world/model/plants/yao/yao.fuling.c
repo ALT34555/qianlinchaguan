@@ -1,4 +1,8 @@
 #include "../jun/jun_models.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA_TONES(yao, fuling, FUNGUS, FUNGAL, 3, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#e7d7b7", "#ccae82", "#eee0c9");
 
 void qlcg_plant_yao_fuling(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {

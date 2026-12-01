@@ -13,24 +13,6 @@ static double js_round(double v) {
     return floor(v + 0.5);
 }
 
-const char *qlcg_lp_mat_name(int mat) {
-    switch (mat) {
-    case LP_MAT_SOLID: return "solid";
-    case LP_MAT_SNOW:  return "snow";
-    case LP_MAT_BLOOM: return "bloom";
-    case LP_MAT_FRUIT: return "fruit";
-    default:           return "?";
-    }
-}
-
-int qlcg_lp_mat_index(const char *name) {
-    if (!name) return LP_MAT_SOLID;
-    if (strcmp(name, "snow") == 0)  return LP_MAT_SNOW;
-    if (strcmp(name, "bloom") == 0) return LP_MAT_BLOOM;
-    if (strcmp(name, "fruit") == 0) return LP_MAT_FRUIT;
-    return LP_MAT_SOLID;
-}
-
 double qlcg_lp_clamp(double v, double lo, double hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }

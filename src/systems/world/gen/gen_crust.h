@@ -30,6 +30,9 @@ float qlcg_crust_score(const CrustField *cf, float px, float py, float pz,
 float qlcg_crust_continental_xyz(const CrustField *cf, float px, float py, float pz,
                                  const TectonicPlate *plate, float fraction);
 
+/* 球面点所属大陆核序号 */
+int   qlcg_crust_core(const CrustField *cf, float px, float py, float pz);
+
 /* 大陆核数量（供统计） */
 int   qlcg_crust_core_count(const CrustField *cf);
 

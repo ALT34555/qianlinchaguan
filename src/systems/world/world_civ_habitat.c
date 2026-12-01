@@ -1,7 +1,7 @@
 /* 宜居分档与候选水岸 */
 #include "world_civ_habitat.h"
-#include "hydrology_lakes.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_sources.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>

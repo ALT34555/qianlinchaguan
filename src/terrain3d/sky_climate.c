@@ -50,11 +50,14 @@ void qlcg_weather_visual_update(WeatherVisual *visual, const WeatherProfile *tar
                                 float precipitation, double now_ms) {
     if (!target) target = qlcg_get_weather_profile(0);
     precipitation = qlcg_clampf(precipitation, 0.0f, 1.0f);
+    static const float winds[] = {0.0f, .46f, .63f, .78f, .90f, 1.0f};
+    float grass_wind = winds[qlcg_natural_physics_level(target->id)];
     if (!visual->ready) {
         visual->profile = *target;
         for (int k = 0; k < 4; k++)
             visual->color[k] = (float)((target->color >> (24 - 8 * k)) & 255u);
         visual->precipitation = precipitation;
+        visual->grass_wind = grass_wind;
         visual->updated_ms = now_ms;
         visual->ready = true;
         return;
@@ -79,6 +82,7 @@ void qlcg_weather_visual_update(WeatherVisual *visual, const WeatherProfile *tar
     }
     visual->profile = next;
     visual->precipitation = qlcg_lerpf(visual->precipitation, precipitation, blend);
+    visual->grass_wind = qlcg_lerpf(visual->grass_wind, grass_wind, blend);
 }
 
 /* 天气压暗天色（WorldLighting） */

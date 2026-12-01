@@ -159,26 +159,15 @@ bool qlcg_civ_warehouse_change_ore(CivHousehold *h,const char *stock_id,int delt
     return true;
 }
 
-bool qlcg_civ_warehouse_migrate_ore(CivHousehold *h,bool from_stock) {
+bool qlcg_civ_warehouse_rebuild_ore_stock(CivHousehold *h) {
     static const char *const minerals[] = {"ore.copper","ore.iron"};
     for (size_t k=0;k<sizeof(minerals)/sizeof(*minerals);k++) {
         const char *stock_id=minerals[k];
         const char *item_id=qlcg_civ_ore_item_id(stock_id);
-        int recorded=0;
-        for (int i=0;i<h->stock_count;i++) {
-            if (h->stock[i].kind==CIV_RARE_ITEM && !strcmp(h->stock[i].id,stock_id)) {
-                recorded=h->stock[i].amount;
-                break;
-            }
-        }
-        if (from_stock) {
-            if (recorded && !warehouse_insert(h,item_id,(uint32_t)recorded,0,false)) return false;
-        } else {
-            bool found;
-            int at=warehouse_pos(h,item_id,0,&found);
-            int amount=found?(int)h->warehouse[at].count:0;
-            if (!qlcg_civ_stock_change_raw(h,CIV_RARE_ITEM,stock_id,amount-recorded)) return false;
-        }
+        bool found;
+        int at=warehouse_pos(h,item_id,0,&found);
+        int amount=found?(int)h->warehouse[at].count:0;
+        if (!qlcg_civ_stock_change_raw(h,CIV_RARE_ITEM,stock_id,amount)) return false;
     }
     return true;
 }

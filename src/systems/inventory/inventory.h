@@ -2,7 +2,6 @@
 #define QLCG_INVENTORY_H
 
 #include "item_registry.h"
-
 enum {
     INV_GRID_PACK = -2, INV_GRID_POCKET = -1,
     INV_POCKET_W = 5, INV_POCKET_H = 8, INV_DEFAULT_CAPACITY_G = 30000,
@@ -65,7 +64,6 @@ InventoryItem inventory_equipped(const Inventory *inv, InventorySlot slot);
 bool inventory_has_equipped(const Inventory *inv, InventoryItem item);
 InventoryItem inventory_at(const Inventory *inv, InventoryPosition *position);
 bool inventory_validate(const Inventory *inv);
-void inventory_recover_legacy_hook(Inventory *inv);
 bool inventory_add(Inventory *inv, InventoryItem item);
 unsigned inventory_add_count(Inventory *inv, InventoryItem item, unsigned count);
 unsigned inventory_add_worn(Inventory *inv, InventoryItem item, unsigned count, uint16_t wear);

@@ -1,6 +1,4 @@
-/* base 岛形图集：20 套 321×321 */
-/* v=int8/127，高度=v²·300 带符号 */
-/* 来源 island-template-raster */
+/* 20套321²岛形图集(int8缩放) */
 #define ISLAND_ATLAS_SIDE   321
 #define ISLAND_ATLAS_COUNT  20
 

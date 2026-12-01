@@ -197,7 +197,7 @@ static const BuildingCollider *direct_building_colliders(const QlcgBuildingModel
         if(!strcmp(model->id,"stone_tea")) {*count=2;return stone_tea;}
         static const BuildingCollider steps[]={{0,.667f,1,.334f,0,.2f},{0,0,1,.334f,0,.4f},{0,-.667f,1,.334f,0,.6f}};
         if(!strcmp(model->id,"steps")) {*count=3;return steps;}
-        const double *a=model->bounds_min,*b=model->bounds_max;
+        const float *a=model->bounds_min,*b=model->bounds_max;
         *door=(BuildingCollider){(float)(a[0]+b[0])*.5f,(float)(a[2]+b[2])*.5f,
             (float)(b[0]-a[0])*.5f,(float)(b[2]-a[2])*.5f,(float)a[1],(float)b[1]};
         *count=1;return door;
@@ -211,7 +211,7 @@ static const BuildingCollider *direct_building_colliders(const QlcgBuildingModel
         return NULL;
     }
     if(model->kind==QLCG_BUILDING_DOOR) {
-        const double *lo=model->bounds_min,*hi=model->bounds_max;
+        const float *lo=model->bounds_min,*hi=model->bounds_max;
         *door=(BuildingCollider){.x=(float)(lo[0]+hi[0])*.5f,.z=0,
             .half_x=(float)(hi[0]-lo[0])*.5f,.half_z=.14f,
             .bottom=(float)lo[1],.top=(float)hi[1]};
@@ -352,7 +352,7 @@ static bool query_part_seat(const QlcgBuildingModel *model,const QlcgSettlementP
         const QlcgBuildingSocket *socket=model->sockets+i;
         QlcgSeatKind kind=qlcg_settlement_seat_socket(socket->name);
         if (!kind) continue;
-        const double *p=socket->position,*q=socket->quaternion;
+        const float *p=socket->position,*q=socket->quaternion;
         float x=(float)(p[0]*c-p[2]*s)*part->scale,z=(float)(p[0]*s+p[2]*c)*part->scale;
         float floor=base+part->y+x*dx+z*dz+socket->seat_floor*part->scale;
         float top=floor+((float)p[1]-socket->seat_floor)*part->scale;

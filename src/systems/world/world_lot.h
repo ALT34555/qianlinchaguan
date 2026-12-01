@@ -5,8 +5,9 @@
 #include "model/buildings/camp_layout.h"
 #include "model/buildings/items/items.h"
 #include "../civilization/civ_content.h"
+#define QLCG_LOT_SECTION_MAGIC "LOT2"
 
-enum { LOT_MAX_SIDE=16, QLCG_LOT_SECTION_VERSION=11, QLCG_SAVED_MATERIAL_LIMIT=UINT16_MAX };
+enum { LOT_MAX_SIDE=16, QLCG_LOT_SECTION_VERSION=13, QLCG_SAVED_MATERIAL_LIMIT=UINT16_MAX };
 enum { LOT_LAND=QLCG_CHUNK_OWNED, LOT_CUSTOM=9002, LOT_PRESET=9003, LOT_FLAG=QLCG_CHUNK_FLAG };
 typedef enum { QLCG_FLAG_NONE, QLCG_FLAG_BARE, QLCG_FLAG_BUILDING, QLCG_FLAG_READY } QlcgFlagPhase;
 typedef struct {
@@ -20,7 +21,7 @@ enum { QLCG_PARCEL_MIN=8, QLCG_PARCEL_MAX=640, QLCG_PARCELS_PER_CELL=36 };
 typedef enum { LAND_UNASSIGNED,LAND_HOUSING,LAND_FARM,LAND_TRADE,LAND_CRAFT,LAND_PUBLIC,LAND_PURPOSE_COUNT } LandPurpose;
 typedef struct QlcgZone { int cx,cz,faction,purpose; } QlcgZone;
 /* 局部坐标原点为区块中心 */
-typedef struct { int x,z,width,depth,type; } QlcgParcel;
+typedef struct { int x,z,width,depth,type;uint32_t seed;uint8_t pack,turn; } QlcgParcel;
 typedef struct {
     int type,pack,turn,count;
     unsigned parcel_count;
@@ -49,6 +50,8 @@ typedef struct QlcgLotEntry {
     struct QlcgLotEntry *next,*prev;
 } QlcgLotEntry;
 
+uint32_t qlcg_land_purpose_rgb(int purpose);
+QlcgParcel qlcg_lot_footprint(const QlcgLot *lot);
 int qlcg_land_purpose(const MacroWorld *owner,int cx,int cz,int faction);
 bool qlcg_land_zone_group(const MacroWorld *owner,int cx,int cz,const TerritoryFaction *f,QlcgZone **cells,int *count);
 bool qlcg_land_set_purpose(MacroWorld *owner,const TerritoryFaction *f,const QlcgZone *group,int count,int purpose);
@@ -100,6 +103,9 @@ void qlcg_lot_work_day(MacroWorld *owner,const QlcgConstructionCrew *crew);
 int qlcg_lot_part_price(int model,float scale);
 int qlcg_lot_price(const QlcgLot *lot);
 int qlcg_lot_energy_level(int sockets);
+/* 矩形以区块中心为局部原点 */
+int qlcg_lot_parcel_energy(const MacroWorld *owner,int cx,int cz,QlcgParcel rect,int *sockets);
+int qlcg_lot_daily_energy(const MacroWorld *owner,int cx,int cz,const QlcgLot *lot);
 int qlcg_lot_energy(const MacroWorld *owner,int cx,int cz,const QlcgLot *lot,int *sockets);
 bool qlcg_lot_is_seat(int model);
 bool qlcg_lot_is_chair(int model);
@@ -166,5 +172,5 @@ MacroWorld *qlcg_lot_material_world(MacroWorld *world);
 bool qlcg_lot_save_material(MacroWorld *world,QlcgSavedMaterial material);
 bool qlcg_lot_write(FILE *file,const MacroWorld *world);
 bool qlcg_lot_read(FILE *file,long limit,MacroWorld *world);
-bool qlcg_lot_read_payload(FILE *file,long end,uint32_t version,MacroWorld *world);
+bool qlcg_lot_read_payload(FILE *file,long end,MacroWorld *world);
 #endif

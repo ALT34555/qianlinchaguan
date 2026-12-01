@@ -1,4 +1,7 @@
 #include "../hua/hua_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(yao, lanhua, ROSETTE, HERBACEOUS, 6, 1, FORM_SITE_SEED | FORM_SITE_FRUIT, 0);
 
 void qlcg_plant_yao_lanhua(LpBuilder *b, const PdDef *def, int season, int form) {
     static const HuaProfile profile = {

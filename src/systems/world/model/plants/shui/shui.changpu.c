@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, changpu, BLADES, AQUATIC, 24, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 水菖蒲：剑叶挺水，春抽肉穗 */
 void qlcg_plant_shui_changpu(LpBuilder *b, const PdDef *def, int season, int form) {

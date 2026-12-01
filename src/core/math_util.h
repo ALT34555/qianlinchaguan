@@ -20,6 +20,36 @@ static inline double qlcg_smooth01d(double t) {
     return t*t*(3-2*t);
 }
 
+/* 相邻区间共用保形切线 */
+static inline double qlcg_monotone_tangent(double a, double b) {
+    if (a*b <= 0.0) return 0.0;
+    double limit = 1.5*fmin(fabs(a), fabs(b));
+    return copysign(fmin(fabs(2.0*a*b/(a+b)), limit), a);
+}
+
+static inline double qlcg_cubic_segment(double a, double b, double first, double last, double t) {
+    if (t <= 0.0) return a;
+    if (t >= 1.0) return b;
+    double delta = b-a;
+    return a + delta*t + t*(1.0-t)*((1.0-t)*(first-delta) + t*(delta-last));
+}
+
+/* 节点固定切线，混合偏导为零 */
+static inline double qlcg_monotone_bicubic(const double grid[4][4], double x, double z) {
+    double rows[2];
+    for (int row=1;row<=2;row++) {
+        const double *g=grid[row];
+        double first=qlcg_monotone_tangent(g[1]-g[0], g[2]-g[1]);
+        double last=qlcg_monotone_tangent(g[2]-g[1], g[3]-g[2]);
+        rows[row-1]=qlcg_cubic_segment(g[1], g[2], first, last, x);
+    }
+    double first=qlcg_mixd(qlcg_monotone_tangent(grid[1][1]-grid[0][1], grid[2][1]-grid[1][1]),
+                          qlcg_monotone_tangent(grid[1][2]-grid[0][2], grid[2][2]-grid[1][2]), qlcg_smooth01d(x));
+    double last=qlcg_mixd(qlcg_monotone_tangent(grid[2][1]-grid[1][1], grid[3][1]-grid[2][1]),
+                         qlcg_monotone_tangent(grid[2][2]-grid[1][2], grid[3][2]-grid[2][2]), qlcg_smooth01d(x));
+    return qlcg_cubic_segment(rows[0], rows[1], first, last, z);
+}
+
 /* 基础标量与插值内联函数 */
 static inline float qlcg_clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);

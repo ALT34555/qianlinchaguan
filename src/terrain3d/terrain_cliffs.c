@@ -3,8 +3,8 @@
 #include "../systems/world/surface_internal.h"
 #include "../systems/world/surface_stream.h"
 #include "../systems/world/surface_macro.h"
-#include "../systems/world/hydrology_river.h"
-#include "../systems/world/hydrology_archive.h"
+#include "../systems/world/hydrology/hydrology_river.h"
+#include "../systems/world/hydrology/hydrology_archive.h"
 #include "../systems/world/world_caves.h"
 #include "../core/math_util.h"
 #include <math.h>

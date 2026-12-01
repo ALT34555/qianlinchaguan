@@ -18,7 +18,7 @@
 
 enum { SIDE=CHUNK_CELLS, CELLS=SIDE*SIDE, MAX_BLOCKS=MAX_CHUNK_DELTAS, MAX_STROKE_BLOCKS=100 };
 typedef struct { int16_t height,water; uint8_t material; int8_t forest; } Sample;
-enum { PROP_PERMANENT, PROP_HARVESTED, PROP_LEGACY, PROP_CUT_PLANTED };
+enum { PROP_PERMANENT, PROP_HARVESTED, PROP_CUT_PLANTED };
 typedef struct { uint16_t x,z; int32_t kind; uint8_t state,renewal; ChdPlantShape shape; uint32_t expires; } Prop;
 typedef struct {
     int x,z;
@@ -218,12 +218,7 @@ static uint32_t renewal_date(const MacroWorld *w,const Block *b,const Prop *p,in
     return UINT32_MAX-w->terrain_edit_day<delay?UINT32_MAX:w->terrain_edit_day+delay;
 }
 
-static void resolve_renewal(MacroWorld *w,const Block *b,Prop *p,bool claimed) {
-    if(p->renewal==PROP_LEGACY) {
-        qlcg_plant_material_init();
-        bool construction=p->state!=CHD_PROP_WITHERED && (claimed || qlcg_lot_local(w,b->x,b->z));
-        p->renewal=construction?PROP_PERMANENT:PROP_HARVESTED;
-    }
+static void resolve_renewal(MacroWorld *w,const Block *b,Prop *p) {
     if((p->renewal==PROP_HARVESTED || p->renewal==PROP_CUT_PLANTED) && !p->expires) {
         int days=renewal_days(p->kind);
         if(days) p->expires=renewal_date(w,b,p,days);
@@ -234,7 +229,7 @@ static void resolve_renewal(MacroWorld *w,const Block *b,Prop *p,bool claimed) {
 static void mark_harvest(MacroWorld *w,Block *b,Prop *p,uint8_t renewal) {
     p->renewal=renewal;p->expires=0;
     if(w->terrain_edit_day) {
-        resolve_renewal(w,b,p,false);
+        resolve_renewal(w,b,p);
         schedule_block(w->chunk_deltas,b,p->expires);
     } else w->chunk_deltas->dates_pending=true;
 }
@@ -335,7 +330,7 @@ static void expire_blocks(MacroWorld *w) {
             b->workbenches=0;
             for (unsigned i=0;i<b->count;i++) {
                 Prop prop=b->props[i];
-                resolve_renewal(w,b,&prop,claimed);
+                resolve_renewal(w,b,&prop);
                 if (prop.expires && prop.expires<=day) {
                     changed=true;
                     if(!planted_base(&prop))continue;
@@ -843,7 +838,7 @@ static void shape_codec(QlCodec *io,ChdPlantShape *s) {
     if(!shape_valid(s)) io->ok=false;
 }
 bool qlcg_chd_write(FILE *file,const MacroWorld *w) {
-    long begin=qlcg_section_begin_ver(file,"CHD1",4);
+    long begin=qlcg_section_begin_ver(file,"CHD1",5);
     if(begin<0) return false;
     QlCodec io=qlcg_codec(file,false,QLCG_FILE_LIMIT);
     const ChunkDeltaTable *t=w->chunk_deltas;
@@ -912,7 +907,7 @@ static bool merge_props(Block *b,Prop *incoming,unsigned count,bool prefer_incom
     return true;
 }
 
-static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming,uint32_t version,uint32_t common) {
+static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming,uint32_t common) {
     if(!count) return true;
     Prop *props=calloc(count,sizeof(*props));
     if(!props) return false;
@@ -921,21 +916,21 @@ static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming,
         props[i].z=(uint16_t)qlcg_io_uint(io,0,2);
         props[i].kind=qlcg_io_i32(io,0);
         uint8_t flags=(uint8_t)qlcg_io_uint(io,0,1);
-        props[i].state=flags&(version==1?127:version==2?63:15);
+        props[i].state=flags&15;
         if(flags&128) {
             if(props[i].state<CHD_PROP_PLANTED || props[i].kind<CHD_PROP_PLANT_BASE || props[i].kind>=CHD_PROP_ROCK_BASE) io->ok=false;
             shape_codec(io,&props[i].shape);
         }
-        uint32_t date=version>=2 && (flags&64)?(uint32_t)qlcg_io_uint(io,0,4):common;
-        if(version>=3) {
+        uint32_t date=flags&64?(uint32_t)qlcg_io_uint(io,0,4):common;
+        {
             props[i].renewal=(flags>>4)&3;
             props[i].expires=date;
-            bool natural=natural_plant(props+i),planted=version>=4 && planted_base(props+i);
-            if((props[i].renewal==PROP_LEGACY && !natural) ||
+            bool natural=natural_plant(props+i),planted=planted_base(props+i);
+            if(props[i].renewal>PROP_CUT_PLANTED ||
                (props[i].renewal==PROP_HARVESTED && !natural && !planted) ||
                (props[i].renewal==PROP_CUT_PLANTED && !planted) ||
                (date && props[i].renewal!=PROP_HARVESTED && props[i].renewal!=PROP_CUT_PLANTED))io->ok=false;
-        } else if(natural_plant(props+i))props[i].renewal=PROP_LEGACY;
+        }
         if(props[i].x>=3200 || props[i].z>=3200 || props[i].kind<=0 ||
            !props[i].state || props[i].state>CHD_PROP_REPLANTED_WITHERED) io->ok=false;
         if(props[i].kind==CHD_PROP_WORKBENCH) {
@@ -952,11 +947,10 @@ static bool read_props(QlCodec *io,Block *b,unsigned count,bool prefer_incoming,
 bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
     long end;
     uint32_t version;
-    if(!qlcg_section_open_ver(file,"CHD1",limit,4,&version,&end)) return false;
-    bool dated=version>=2;
+    if(!qlcg_section_open_ver(file,"CHD1",limit,5,&version,&end) || version!=5) return false;
     QlCodec io=qlcg_codec(file,true,end-ftell(file));
     unsigned count=(unsigned)qlcg_io_uint(&io,0,4);
-    unsigned sample_bytes=dated?3:7;
+    unsigned sample_bytes=3;
     if(!io.ok || count>MAX_BLOCKS || count>(io.limit-io.bytes)/(12+sample_bytes)) return false;
     ChunkDeltaTable *t=NULL;
     int prev_x=0,prev_z=0;
@@ -964,7 +958,7 @@ bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
         int x=qlcg_io_i32(&io,0),z=qlcg_io_i32(&io,0);
         unsigned n=(unsigned)qlcg_io_uint(&io,0,2),props=(unsigned)qlcg_io_uint(&io,0,2);
         uint32_t common=0;
-        if (dated && (n&0x8000u)) { n&=0x7fffu; common=(uint32_t)qlcg_io_uint(&io,0,4); }
+        if (n&0x8000u) { n&=0x7fffu; common=(uint32_t)qlcg_io_uint(&io,0,4); }
         if((k && (z<prev_z || (z==prev_z && x<=prev_x))) || n>CELLS ||
             (!n && !props) || !io.ok || n*sample_bytes+props*9u>io.limit-io.bytes) { io.ok=false;break; }
         prev_x=x;prev_z=z;
@@ -974,7 +968,7 @@ bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
         int previous=-1;
         for(unsigned j=0;j<n && io.ok;j++) {
             int i=(int)qlcg_io_uint(&io,0,1);
-            unsigned fields=dated?(unsigned)qlcg_io_uint(&io,0,1):15;
+            unsigned fields=(unsigned)qlcg_io_uint(&io,0,1);
             Sample s={0};
             if (fields&1) s.height=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
             if (fields&2) s.water=(int16_t)signed_bits((uint32_t)qlcg_io_uint(&io,0,2),16);
@@ -992,7 +986,7 @@ bool qlcg_chd_read(FILE *file,long limit,MacroWorld *w) {
                 if (date>b->expires[i]) b->expires[i]=date;
             }
         }
-        if(io.ok) io.ok=read_props(&io,b,props,x==key,version,common);
+        if(io.ok) io.ok=read_props(&io,b,props,x==key,common);
     }
     if(!io.ok || io.bytes!=io.limit) { release_table(t);return false; }
     if(w) {

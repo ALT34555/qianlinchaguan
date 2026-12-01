@@ -4,6 +4,7 @@
 #include "equipment_shaders.h"
 #include "cloud_shaders.h"
 #include "lot_grid_shader.h"
+#include "build_zone_shader.h"
 
 #define QLCG_SHADOW_RANGE \
     "uniform vec4 uShadowRange;\n" \
@@ -15,9 +16,35 @@
     "    return 1.0 - smoothstep(inner * inner, r * r, dot(d, d));\n" \
     "}\n"
 
+#define QLCG_TERRAIN_SHADOW \
+    "uniform mat4 uTerrainShadowVP;\n" \
+    "uniform highp sampler2DShadow uTerrainShadowTex;\n" \
+    "uniform int uTerrainShadowOn;\n" \
+    "uniform vec4 uTerrainShadowParams;\n" \
+    "float qlcgTerrainShadow(vec3 wp, vec3 n) {\n" \
+    "    if (uTerrainShadowOn == 0) return 1.0;\n" \
+    "    vec3 sp = wp + n * uTerrainShadowParams.w;\n" \
+    "    vec3 pt = (uTerrainShadowVP * vec4(sp, 1.0)).xyz * .5 + .5;\n" \
+    "    vec2 edge = abs(pt.xy * 2.0 - 1.0);\n" \
+    "    float d = max(edge.x, edge.y);\n" \
+    "    if (d >= 1.0 || pt.z <= 0.0 || pt.z >= 1.0) return 1.0;\n" \
+    "    float stepUv = uTerrainShadowParams.x * 1.15;\n" \
+    "    float bias = .00055 * uTerrainShadowParams.y;\n" \
+    "    float sum = 0.0;\n" \
+    "    for (int i = -1; i <= 1; i++)\n" \
+    "        for (int j = -1; j <= 1; j++)\n" \
+    "            sum += texture(uTerrainShadowTex, vec3(pt.xy + vec2(float(i), float(j)) * stepUv, pt.z - bias));\n" \
+    "    float vis = mix(sum / 9.0, 1.0, smoothstep(.84, 1.0, d));\n" \
+    "    return mix(1.0, vis, uTerrainShadowParams.z);\n" \
+    "}\n" \
+    "float qlcgTerrainShadowPos(vec3 wp) {\n" \
+    "    return qlcgTerrainShadow(wp, vec3(0.0, 1.0, 0.0));\n" \
+    "}\n"
+
 /* 合并相邻的帐篷滤波权重 */
 #define QLCG_SURFACE_SHADOWS \
     QLCG_SHADOW_RANGE \
+    QLCG_TERRAIN_SHADOW \
     "uniform mat4 uShadowVP, uShadowNearVP;\n" \
     "uniform highp sampler2DShadow uShadowTex, uShadowNearTex;\n" \
     "uniform int uShadowOn;\n" \
@@ -42,7 +69,7 @@
     "                        qlcgNearShadowRow(x, mid.y, d, wx),\n" \
     "                        qlcgNearShadowRow(x, hi.y, d, wx)));\n" \
     "}\n" \
-    "float qlcgShadowWithWeight(vec3 wp, float weight) {\n" \
+    "float qlcgDetailShadow(vec3 wp, float weight) {\n" \
     "    if (uShadowOn == 0 || weight <= 0.0) return 1.0;\n" \
     "    vec3 pn = (uShadowNearVP * vec4(wp, 1.0)).xyz * .5 + .5;\n" \
     "    vec2 nearEdge = abs(pn.xy * 2.0 - 1.0);\n" \
@@ -63,6 +90,9 @@
     "    }\n" \
     "    float vis = inNear ? mix(qlcgNearShadow(pn), farVis, smoothstep(.82, 1.0, nearDist)) : farVis;\n" \
     "    return mix(1.0, vis, weight);\n" \
+    "}\n" \
+    "float qlcgShadowWithWeight(vec3 wp, float weight) {\n" \
+    "    return min(qlcgDetailShadow(wp, weight), qlcgTerrainShadowPos(wp));\n" \
     "}\n" \
     "float qlcgShadow(vec3 wp) {\n" \
     "    return qlcgShadowWithWeight(wp, qlcgShadowWeight(wp.xz));\n" \
@@ -132,8 +162,8 @@
 #define QLCG_ENHANCED_HIGHLIGHTS \
     "vec3 qlcgHighlight(vec3 color){\n" \
     "    float peak=max(color.r,max(color.g,color.b));\n" \
-    "    float high=max(peak-0.75,0.0);\n" \
-    "    return color*((0.75+0.25*high/(0.25+high))/max(peak,0.75));\n" \
+    "    float high=max(peak-0.82,0.0);\n" \
+    "    return color*((0.82+0.18*high/(0.18+high))/max(peak,0.82));\n" \
     "}\n"
 #define QLCG_CAVE_LIGHT_FACTORS \
     "float qlcgCaveAmbient(float sv){return mix(0.035,1.0,sv);}\n" \
@@ -158,7 +188,7 @@
     QLCG_ENHANCED_HIGHLIGHTS \
     QLCG_CAVE_LIGHT_FACTORS \
     "uniform int   uEnhanced;\n" \
-    "uniform vec3  uSunColor;\n" \
+    "uniform vec3  uSunColor, uTwilightLight, uTwilightDir;\n" \
     "uniform vec3  uSkyAmb;\n" \
     "uniform vec3  uGroundAmb;\n" \
     "uniform float uWet;\n" \
@@ -167,7 +197,8 @@
     "vec3 qlcgPropLight(vec3 albedo, float normalY, float diff, float vis, float snowCoverage, float sky){\n" \
     "    vec3 ambi = mix(uGroundAmb, uSkyAmb, clamp(normalY * 0.5 + 0.5, 0.0, 1.0)) * qlcgCaveAmbient(sky);\n" \
     "    vis *= qlcgCaveSun(sky);\n" \
-    "    vec3 col = albedo * (ambi * 0.85 + uSunColor * (diff * 1.15 * vis));\n" \
+    "    float tw = max(normalY * uTwilightDir.y + 0.42, 0.0);\n" \
+    "    vec3 col = albedo * (ambi * 0.85 + uSunColor * (diff * 1.15 * vis) + uTwilightLight * (tw * vis));\n" \
     "    col *= (1.0 - 0.16 * uWet * smoothstep(0.15,0.65,sky));\n" \
     "    col = col * uLightScale * uTint;\n" \
     "    float snowMask = snowCoverage * uSnowAmt * 0.55 * smoothstep(0.30,0.80,sky);\n" \

@@ -4,6 +4,7 @@
 
 #include "../../../core/config.h"
 #include "lp_builder.h"
+#include "plants/plant_formula.h"
 
 enum {
     PLANT_MODEL_VARIANT_1 = VEG_FORM_RICH + 1,
@@ -41,8 +42,18 @@ static inline int qlcg_plant_category_has_variants(int category) {
 
 /* 返回1成功；out 由调用方释放 */
 int qlcg_plant_has_release(const char *id);
-int qlcg_plant_read_release(const char *id, int season, int form, LpGeometry *out);
 int qlcg_plant_build_source(const char *id, int season, int form, LpGeometry *out);
+uint32_t qlcg_plant_variant_seed(const char *id, unsigned variant);
+typedef struct {
+    PlantFormula formula;
+    unsigned shape_variant;
+    LpRgb palette[LP_ORGAN_COUNT];
+    LpRgb visible[LP_ORGAN_COUNT];
+    int triangles[LP_ORGAN_COUNT];
+} PlantFormulaSample;
+
+int qlcg_plant_build_formula(const char *id, int stage, int season, uint32_t seed, int form,
+                             LpGeometry *out, PlantFormulaSample *sample);
 int qlcg_plant_build(const char *id, int season, int form, LpGeometry *out);
 int qlcg_plant_build_growth(const char *id, int stage, int form, LpGeometry *out);
 int qlcg_plant_build_farm(const char *id, int stage, int season, int form, LpGeometry *out);

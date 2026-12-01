@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, bamao, BLADES, HERBACEOUS, 7, 2, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 芭茅：高秆丛生，秋抽芒穗 */
 void qlcg_plant_cao_bamao(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_bamao(LpBuilder *b, const PdDef *def, int season, int form) 
         .habit = HERB_TUSSOCK, .cold = 3, .heat = 1,
         .bloom_season = PD_SEASON_AUTUMN, .winter_leaf = 0.35,
         .blades = 36, .leaf_len = 1.15, .leaf_width = 0.055,
-        .arch = 1.20, .plump = 1.00, .leaf_form = HERB_LEAF_LINEAR,
+        .arch = 1.20, .plump = 1.00,
         .bloom_form = HERB_HEAD_PANICLE, .fruit_form = HERB_HEAD_PANICLE,
         .bloom_size = 0.30, .fruit_size = 0.05,
     };

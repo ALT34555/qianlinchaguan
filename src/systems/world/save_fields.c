@@ -4,7 +4,7 @@
 #include <string.h>
 _Static_assert(QLCG_SETTINGS_PREFIX_BINDS==11 && LAYER_ID_COUNT==15 && QLCG_MAX_LOCALES==16,"storage schema counts");
 
-void qlcg_fields_locale(QlCodec *io, char *code, size_t capacity) {
+static void settings_locale_fields(QlCodec *io, char *code, size_t capacity) {
     if (!io->reading && memchr(code, '\0', capacity)) qlcg_i18n_migrate_code(code);
     qlcg_io_string(io,code,capacity);
     if (io->reading && io->ok) qlcg_i18n_migrate_code(code);
@@ -63,7 +63,7 @@ void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
     qlcg_io_string(io,s->font_id,96);
     s->mirror_reflections=qlcg_io_bool(io,s->mirror_reflections);
     qlcg_io_string(io,s->resolution,16);
-    qlcg_fields_locale(io,s->locale,sizeof(s->locale));
+    settings_locale_fields(io,s->locale,sizeof(s->locale));
     s->touch_controls=qlcg_io_bool(io,s->touch_controls);
     s->joystick_style=(int)qlcg_io_i32(io,(int32_t)s->joystick_style);
     s->touch_opacity=qlcg_io_f32(io,s->touch_opacity);
@@ -115,6 +115,10 @@ void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
         s->shadow_distance = qlcg_io_i32(io, s->shadow_distance);
         s->plant_detail_distance = qlcg_io_i32(io, s->plant_detail_distance);
     }
+    if (!io->reading || io->bytes < io->limit)
+        s->ambient_wind = qlcg_io_bool(io, s->ambient_wind);
+    if (!io->reading || io->bytes < io->limit)
+        s->ambient_grass = qlcg_io_bool(io, s->ambient_grass);
 }
 
 void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
@@ -126,7 +130,6 @@ void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
     qlcg_io_string(io,s->seed_str,64);
     s->preset=(WorldPresetId)qlcg_io_i32(io,(int32_t)s->preset);
     s->terrain_recipe=(MacroTerrainRecipe)qlcg_io_i32(io,(int32_t)s->terrain_recipe);
-    s->climate_rule=(MacroClimateRule)qlcg_io_i32(io,(int32_t)s->climate_rule);
     s->macro_size_idx=(int)qlcg_io_i32(io,(int32_t)s->macro_size_idx);
     s->macro_scale_idx=(int)qlcg_io_i32(io,(int32_t)s->macro_scale_idx);
     s->columns=(int)qlcg_io_i32(io,(int32_t)s->columns);
@@ -154,11 +157,11 @@ void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
     s->natural_evolution=qlcg_io_f32(io,s->natural_evolution);
     s->flag_independence=qlcg_io_bool(io,s->flag_independence);
     s->monsoon_direction=(int)qlcg_io_i32(io,(int32_t)s->monsoon_direction);
-    qlcg_fields_locale(io,s->culture,sizeof(s->culture));
+    qlcg_io_string(io,s->culture,sizeof(s->culture));
     s->axial_tilt_deg=qlcg_io_f32(io,s->axial_tilt_deg);
     s->prograde=qlcg_io_bool(io,s->prograde);
     for (int i=0;i<QLCG_MAX_LOCALES;i++) {
-        qlcg_fields_locale(io,s->culture_choices[i],sizeof(s->culture_choices[i]));
+        qlcg_io_string(io,s->culture_choices[i],sizeof(s->culture_choices[i]));
     }
     s->map_mode=(WorldMapMode)qlcg_io_i32(io,(int32_t)s->map_mode);
     s->world_seed=(uint32_t)qlcg_io_uint(io,(uint64_t)s->world_seed,4);
@@ -166,33 +169,17 @@ void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
     s->plane_z=(int32_t)qlcg_io_i32(io,(int32_t)s->plane_z);
 }
 
-void qlcg_fields_civilization(QlCodec *io,WorldCreatorOptions *s,unsigned format) {
-    if (!format) {
-        if (io->reading) qlcg_creator_set_civilization(s,s->artificial_enabled?QLCG_CIV_PRIMITIVE:QLCG_CIV_NONE,1);
-        return;
-    }
-    uint8_t depth=s->polity_depth_max;
-    if (format==1 && s->civ_era==QLCG_CIV_NONE) depth=1;
+void qlcg_fields_civilization(QlCodec *io,WorldCreatorOptions *s) {
     s->civ_era=(uint8_t)qlcg_io_uint(io,s->civ_era,1);
-    depth=(uint8_t)qlcg_io_uint(io,depth,1);
-    if (format==1) {
-        if (s->civ_era>QLCG_CIV_ANCIENT || depth<1 || depth>QLCG_POLITY_DEPTH_MAX ||
-            (s->civ_era<=QLCG_CIV_PRIMITIVE && depth!=1)) io->ok=false;
-        s->civ_degree=s->civ_era;
-    } else {
-        s->civ_degree=(uint8_t)qlcg_io_uint(io,s->civ_degree,1);
-        int limit=s->initial_civ_limit>QLCG_CIV_USE_HABITABILITY && s->civ_era>QLCG_CIV_PRIMITIVE?
-                  QLCG_POLITY_DEPTH_MAX:qlcg_civ_depth_limit(s->civ_degree);
-        if (s->civ_degree>QLCG_CIV_DEGREE_MAX || s->civ_era!=qlcg_civ_degree_era(s->civ_degree) ||
-            depth>limit || (s->civ_degree && !depth)) io->ok=false;
-    }
-    if (format>=3) {
-        s->civ_fraction=(uint16_t)qlcg_io_uint(io,s->civ_fraction,2);
-        s->calendar_linked=qlcg_io_bool(io,s->calendar_linked);
-        if (s->civ_fraction>=10000 || (s->civ_fraction && (!s->civ_degree || s->civ_degree>=9))) io->ok=false;
-    } else if (io->reading) {
-        s->civ_fraction=0;s->calendar_linked=false;
-    }
+    uint8_t depth=(uint8_t)qlcg_io_uint(io,s->polity_depth_max,1);
+    s->civ_degree=(uint8_t)qlcg_io_uint(io,s->civ_degree,1);
+    int limit=s->initial_civ_limit>QLCG_CIV_USE_HABITABILITY && s->civ_era>QLCG_CIV_PRIMITIVE?
+              QLCG_POLITY_DEPTH_MAX:qlcg_civ_depth_limit(s->civ_degree);
+    if (s->civ_degree>QLCG_CIV_DEGREE_MAX || s->civ_era!=qlcg_civ_degree_era(s->civ_degree) ||
+        depth>limit || (s->civ_degree && !depth)) io->ok=false;
+    s->civ_fraction=(uint16_t)qlcg_io_uint(io,s->civ_fraction,2);
+    s->calendar_linked=qlcg_io_bool(io,s->calendar_linked);
+    if (s->civ_fraction>=10000 || (s->civ_fraction && (!s->civ_degree || s->civ_degree>=9))) io->ok=false;
     s->polity_depth_max=s->civ_era?depth:0;
     if (s->artificial_enabled!=(s->civ_era!=QLCG_CIV_NONE)) io->ok=false;
 }
@@ -223,11 +210,8 @@ void qlcg_fields_faction(QlCodec *io, TerritoryFaction *s) {
     s->wx=qlcg_io_f32(io,s->wx);
     s->wz=qlcg_io_f32(io,s->wz);
     s->level=(int)qlcg_io_i32(io,(int32_t)s->level);
-    /* 旧版领地字段保留字节 */
-    qlcg_io_i32(io,s->is_player?2:1);
-    qlcg_io_i32(io,0);
     s->origin_type_id=(int)qlcg_io_i32(io,(int32_t)s->origin_type_id);
-    qlcg_fields_locale(io,s->culture,sizeof(s->culture));
+    qlcg_io_string(io,s->culture,sizeof(s->culture));
     qlcg_io_string(io,s->auto_name,96);
     qlcg_io_bytes(io,s->occupations,3);
     s->leader_id=(uint32_t)qlcg_io_uint(io,s->leader_id,4);
@@ -252,7 +236,7 @@ void qlcg_fields_atlas(QlCodec *io, AtlasDisplayState *s) {
     fields_atlas_count(io,s,LAYER_ID_COUNT);
 }
 
-void qlcg_fields_slot_ver(QlCodec *io, SaveSlotInfo *s, uint32_t version) {
+void qlcg_fields_slot(QlCodec *io, SaveSlotInfo *s) {
     qlcg_io_string(io,s->world_name,240);
     qlcg_io_string(io,s->ren_ming,256);
     s->main_color=(uint32_t)qlcg_io_uint(io,(uint64_t)s->main_color,4);
@@ -269,44 +253,24 @@ void qlcg_fields_slot_ver(QlCodec *io, SaveSlotInfo *s, uint32_t version) {
     s->player_z=qlcg_io_f32(io,s->player_z);
     s->player_yaw=qlcg_io_f32(io,s->player_yaw);
     s->player_pitch=qlcg_io_f32(io,s->player_pitch);
-    if (version>=26u) {
+    {
         enum { ON_FOOT, FLYING, SPIRIT_WALK };
         unsigned mode=s->spirit_walk ? SPIRIT_WALK : (s->flying ? FLYING : ON_FOOT);
         mode=(unsigned)qlcg_io_uint(io,mode,1);
         if (mode>SPIRIT_WALK) io->ok=false;
         s->flying=mode==FLYING || mode==SPIRIT_WALK;
         s->spirit_walk=mode==SPIRIT_WALK;
-    } else {
-        s->flying=qlcg_io_bool(io,s->flying);
-        s->spirit_walk=false;
     }
     qlcg_fields_options(io,&s->opt);
-    if (version>=24u) s->opt.initial_doll=qlcg_io_bool(io,s->opt.initial_doll);
-    if (version>=27u) {
-        uint8_t maximum=version>=33u?QLCG_CAVES_LANDFORMS:version>=30u?QLCG_CAVES_SHELTERS:
-            version>=29u?QLCG_CAVES_WATER:QLCG_CAVES_SKYLIGHTS;
-        uint8_t rule=s->opt.cave_generation;
-        if(!io->reading && rule<=QLCG_CAVES_LANDFORMS && rule>maximum)rule=maximum;
-        rule=(uint8_t)qlcg_io_uint(io,rule,1);
-        if(rule>maximum)io->ok=false;
-        if(io->reading)s->opt.cave_generation=rule;
-    } else if (io->reading) s->opt.cave_generation=QLCG_CAVES_ORIGINAL;
-    if (version>=31u) qlcg_fields_atlas(io,&s->atlas_display);
-    else fields_atlas_count(io,&s->atlas_display,version>=15u?13:12);
+    s->opt.initial_doll=qlcg_io_bool(io,s->opt.initial_doll);
+    s->opt.cave_generation=(uint8_t)qlcg_io_uint(io,s->opt.cave_generation,1);
+    if(s->opt.cave_generation>QLCG_CAVES_LANDFORMS) io->ok=false;
+    qlcg_fields_atlas(io,&s->atlas_display);
     s->mystery_time_speed=qlcg_io_f32(io,s->mystery_time_speed);
     s->mystery_menu_auto_pause=qlcg_io_bool(io,s->mystery_menu_auto_pause);
     s->delta_count=(int)qlcg_io_i32(io,(int32_t)s->delta_count);
-    if (version>=32u) {
-        s->opt.doll_quality=(uint8_t)qlcg_io_uint(io,s->opt.doll_quality,1);
-        if (s->opt.doll_quality>=DOLL_QUALITY_COUNT) io->ok=false;
-    } else if (io->reading) s->opt.doll_quality=DOLL_QUALITY_NORMAL;
-    if (version<20u)
-        for (int i=0;i<QLCG_LEGACY_INLINE_DELTAS;i++) qlcg_fields_delta(io,&s->deltas[i]);
-    qlcg_fields_civilization(io, &s->opt, version>=37u?3:version>=35u?2:version>=34u);
-    if (version>=36u)
-        s->atlas_display.border_depth=(uint8_t)qlcg_io_uint(io,s->atlas_display.border_depth,1);
-}
-
-void qlcg_fields_slot(QlCodec *io, SaveSlotInfo *s) {
-    qlcg_fields_slot_ver(io,s,QLCG_SAVE_VERSION);
+    s->opt.doll_quality=(uint8_t)qlcg_io_uint(io,s->opt.doll_quality,1);
+    if (s->opt.doll_quality>=DOLL_QUALITY_COUNT) io->ok=false;
+    qlcg_fields_civilization(io,&s->opt);
+    s->atlas_display.border_depth=(uint8_t)qlcg_io_uint(io,s->atlas_display.border_depth,1);
 }

@@ -2,25 +2,15 @@
 #include "../../plant_forms.h"
 
 #include <math.h>
-#include <stdio.h>
 
 typedef struct {
     double leaf_size, leaf_density, shoot, droop;
 } ShrubSeason;
 
-static int tolerance(const PdDef *def, const char *prefix, int fallback) {
-    char tag[16];
-    for (int i = 0; i < 4; i++) {
-        snprintf(tag, sizeof(tag), "%s_%d", prefix, i);
-        if (qlcg_pa_tag_has(def, tag)) return i;
-    }
-    return fallback;
-}
-
 static ShrubSeason seasonal_form(const PdDef *def, int season, const ShrubProfile *p) {
     if (def->state == PD_STATE_WITHERED) return (ShrubSeason){ .48, .12, .28, .29 };
-    double heat = tolerance(def, "naire", p->heat) / 4.0;
-    double cold = tolerance(def, "naihan", p->cold) / 4.0;
+    double heat = qlcg_pa_tolerance(def, "naire", p->heat) / 4.0;
+    double cold = qlcg_pa_tolerance(def, "naihan", p->cold) / 4.0;
     switch (season) {
         case PD_SEASON_NONE: return (ShrubSeason){ 1, 1, 1, 0 };
         case PD_SEASON_SPRING:
@@ -36,47 +26,17 @@ static ShrubSeason seasonal_form(const PdDef *def, int season, const ShrubProfil
     }
 }
 
-static double seg_basis(const double a[3], const double z[3],
-                        double dir[3], double u[3], double v[3]) {
+static int seg_axis(const double a[3], const double z[3], double dir[3]) {
     for (int i = 0; i < 3; i++) dir[i] = z[i] - a[i];
-    double len = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-    if (len <= 0) return 0.0;
-    for (int i = 0; i < 3; i++) dir[i] /= len;
-    double up[3] = {0.0, 1.0, 0.0};
-    if (fabs(dir[1]) > 0.99) { up[0] = 1.0; up[1] = 0.0; }
-    u[0] = up[1] * dir[2] - up[2] * dir[1];
-    u[1] = up[2] * dir[0] - up[0] * dir[2];
-    u[2] = up[0] * dir[1] - up[1] * dir[0];
-    double ul = sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-    if (ul <= 1e-12) ul = 1.0;
-    for (int i = 0; i < 3; i++) u[i] /= ul;
-    v[0] = dir[1] * u[2] - dir[2] * u[1];
-    v[1] = dir[2] * u[0] - dir[0] * u[2];
-    v[2] = dir[0] * u[1] - dir[1] * u[0];
-    return len;
+    double length = js_hypot3(dir[0], dir[1], dir[2]);
+    if (length <= 0) return 0;
+    for (int i = 0; i < 3; i++) dir[i] /= length;
+    return 1;
 }
 
-static int seg_normals(const double a[3], const double z[3],
-                       double radius, double taper, int sides,
-                       double rot, double out[][3]) {
-    double dir[3], u[3], v[3];
-    double len = seg_basis(a, z, dir, u, v);
-    if (len <= 0) return 0;
-    int n = sides < 3 ? 3 : (sides > 12 ? 12 : sides);
-    double slope = cos(TAU * .5 / n) * radius * (1.0 - taper) / len;
-    for (int i = 0; i < n; i++) {
-        double mid = rot + ((i + .5) / n) * TAU;
-        double ca = cos(mid), sa = sin(mid);
-        double nx = u[0] * ca + v[0] * sa + dir[0] * slope;
-        double ny = u[1] * ca + v[1] * sa + dir[1] * slope;
-        double nz = u[2] * ca + v[2] * sa + dir[2] * slope;
-        double nl = sqrt(nx * nx + ny * ny + nz * nz);
-        if (nl <= 1e-12) nl = 1.0;
-        out[i][0] = nx / nl;
-        out[i][1] = ny / nl;
-        out[i][2] = nz / nl;
-    }
-    return n;
+static int seg_normals(const double a[3], const double z[3], double radius,
+                       double taper, int sides, double rot, double out[][3]) {
+    return qlcg_part_stem_section(NULL, a, z, radius, taper, sides, rot, (LpRgb){0}, out);
 }
 
 static double best_fork_rot(const double pn[][3], int pcnt,
@@ -108,7 +68,7 @@ static double best_fork_rot(const double pn[][3], int pcnt,
 typedef struct {
     double pos[3];
     double len;
-    double n[13][3];
+    double n[2][3];
 } PlacedLeaf;
 
 typedef struct {
@@ -146,7 +106,7 @@ static void norm3(double v[3]) {
 }
 
 static void leaf_normals(double angle, double pitch, double cup,
-                         double out[13][3]) {
+                         double out[2][3]) {
     double dx = cos(angle), dz = sin(angle), sp = sin(pitch);
     out[0][0] = cup * dz + sp * dx;
     out[0][1] = -1.0;
@@ -168,7 +128,7 @@ static void pick_leaf_pose(const double pos[3], double len,
                            const StemSeg *segs, int scnt,
                            const PlacedLeaf *placed, int pcnt,
                            double *angle, double *pitch, double *cup,
-                           double out_n[13][3]) {
+                           double out_n[2][3]) {
     static const double da[14] = {0, .30, -.32, .62, -.64, .95, -.95,
                                   1.35, -1.35, 1.85, -1.85, 2.50, -2.50, 3.14};
     static const double dp[8] = {0, .24, -.22, .48, -.38, .72, -.46, .95};
@@ -180,7 +140,7 @@ static void pick_leaf_pose(const double pos[3], double len,
             double cc = ip >= 5 ? fmax(.04, c0 * .25)
                       : fmax(.06, ip >= 3 ? c0 * .55 : c0 + (ia % 2 ? -.06 : .06));
             if (ip == 0 && ia == 0) cc = c0;
-            double ln[13][3], pen = 0.0, worst = 0.0;
+            double ln[2][3], pen = 0.0, worst = 0.0;
             leaf_normals(ca, cp, cc, ln);
             for (int s = 0; s < scnt; s++) {
                 double lim = len + segs[s].r + .01;
@@ -238,75 +198,21 @@ static void pick_leaf_pose(const double pos[3], double len,
 static void segment_rot(LpBuilder *b, const double a[3], const double z[3],
                         double radius, double taper, int sides,
                         double rot, LpRgb color) {
-    double dir[3], u[3], v[3];
-    if (seg_basis(a, z, dir, u, v) <= 0) return;
-    int n = sides < 3 ? 3 : sides;
-    double r0[12][3], r1[12][3];
-    if (n > 12) n = 12;
-    for (int i = 0; i < n; i++) {
-        double ang = rot + ((double)i / (double)n) * TAU;
-        double ca = cos(ang), sa = sin(ang);
-        double dx = u[0] * ca + v[0] * sa;
-        double dy = u[1] * ca + v[1] * sa;
-        double dz = u[2] * ca + v[2] * sa;
-        r0[i][0] = a[0] + dx * radius;
-        r0[i][1] = a[1] + dy * radius;
-        r0[i][2] = a[2] + dz * radius;
-        r1[i][0] = z[0] + dx * (radius * taper);
-        r1[i][1] = z[1] + dy * (radius * taper);
-        r1[i][2] = z[2] + dz * (radius * taper);
-    }
-    for (int i = 0; i < n; i++) {
-        int j = (i + 1) % n;
-        qlcg_lp_quad(b, r0[i], r0[j], r1[j], r1[i], color, LP_MAT_SOLID);
-    }
-    for (int i = 1; i < n - 1; i++)
-        qlcg_lp_triangle(b, r1[0], r1[i], r1[i + 1], color, LP_MAT_SOLID);
+    qlcg_part_stem_section(b, a, z, radius, taper, sides, rot, color, NULL);
 }
 
 static void segment(LpBuilder *b, const double a[3], const double z[3],
                     double radius, double taper, int sides, LpRgb color) {
-    segment_rot(b, a, z, radius, taper, sides, 0.0, color);
+    qlcg_part_stem(b, sides >= 5 ? STEM_TRUNK : STEM_HERB, 0, a, z, radius, taper, 0, color);
 }
 
 static void shrub_flower_at(LpBuilder *b, const PdDef *def,
                             const double at[3], double r, LpRng *rng) {
-    LpOpts co = qlcg_lp_opts();
-    co.rings = 1;
-    co.floor_on = 1.0;
-    co.squash = 0.4;
-    co.rot_y = at[0] * 11.7 + at[2] * 7.3;
-    qlcg_lp_dome(b, at, r * .22, r * .36, r * .22, 5,
-                 qlcg_pa_tone(def, "foliageDark", 1), &co);
+    unsigned first = b->plant_instance_count;
+    qlcg_part_center(b, CENTER_DOME, at, r * .22, r * .36,
+                     qlcg_pa_tone(def, "foliageDark", 1), LP_MAT_SOLID);
     qlcg_pa_flower_at(b, def, at, r, rng);
-}
-
-static void rosette_leaf(LpBuilder *b, const double start[3], double a,
-                         double length, double width, double lift, double curl, LpRgb color) {
-    double dx = cos(a), dz = sin(a);
-    double section[3][3][3];
-    for (int i = 0; i < 3; i++) {
-        double t = i == 0 ? 0 : i == 1 ? .30 : .68;
-        double half = width * (i == 0 ? .23 : i == 1 ? .50 : .31);
-        double x = start[0] + dx * length * t, z = start[2] + dz * length * t;
-        double y = start[1] + lift * t * (2 - t) - curl * t * t;
-        double left[3] = {x - dz * half, y, z + dx * half};
-        double ridge[3] = {x, y + half * .36, z};
-        double right[3] = {x + dz * half, y, z - dx * half};
-        for (int axis = 0; axis < 3; axis++) {
-            section[i][0][axis] = left[axis];
-            section[i][1][axis] = ridge[axis];
-            section[i][2][axis] = right[axis];
-        }
-    }
-    double tip[3] = {start[0] + dx * length, start[1] + lift - curl, start[2] + dz * length};
-    for (int side = 0; side < 2; side++) {
-        LpRgb shade = side ? qlcg_pa_deepen(color, .23) : color;
-        for (int i = 0; i < 2; i++)
-            qlcg_lp_quad(b, section[i][side], section[i][side + 1],
-                         section[i + 1][side + 1], section[i + 1][side], shade, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, section[2][side], section[2][side + 1], tip, shade, LP_MAT_SOLID);
-    }
+    qlcg_lp_flower_group(b, first);
 }
 
 static void build_rosette(LpBuilder *b, const PdDef *def, double h, double r,
@@ -314,7 +220,8 @@ static void build_rosette(LpBuilder *b, const PdDef *def, double h, double r,
     double base[3] = {0, 0, 0};
     LpRgb green = qlcg_pa_tone(def, "foliage", 1);
     LpRgb dark = qlcg_pa_tone(def, "foliageDark", 1);
-    qlcg_lp_prism(b, base, r * .16, r * .16, 0, h * .39, 7, dark, NULL);
+    double core[3] = {0, h * .39, 0};
+    qlcg_part_stem_section(b, base, core, r * .16, 1.0, 7, 0.0, dark, NULL);
     leaves = qlcg_pa_js_round(leaves * s->leaf_density);
     for (int i = 0; i < leaves; i++) {
         double layer = (double)i / leaves;
@@ -323,7 +230,7 @@ static void build_rosette(LpBuilder *b, const PdDef *def, double h, double r,
         double length = r * (1.23 - layer * 1.07) * (.74 + .26 * s->shoot);
         double rise = h * (.19 + layer * .55) * (.72 + s->leaf_size * .28);
         double curl = h * (.13 + .11 * s->droop) * (1 - layer);
-        rosette_leaf(b, start, a, length, r * (.30 - layer * .11),
+        qlcg_part_rosette_leaf(b, start, a, length, r * (.30 - layer * .11),
                      rise, curl, i % 2 ? green : qlcg_lp_mix(green, dark, .35));
     }
     if (flowers) {
@@ -338,6 +245,35 @@ static void build_rosette(LpBuilder *b, const PdDef *def, double h, double r,
             shrub_flower_at(b, def, end, r * .065, rng);
         }
     }
+}
+
+static void shrub_fruit(LpBuilder *b, const PdDef *def, const double point[3],
+                        double spread, LpRng *rng, PlantFruitKind kind) {
+    double radius = qlcg_pa_pnum(def, "fruitRadius", 0);
+    radius = radius > 0 ? qlcg_pa_clampd(radius, .02, .5)
+                        : qlcg_pa_clampd(spread * .075, .035, .24);
+    double size[3] = {radius, radius, radius};
+    LpOpts opts = qlcg_lp_opts();
+    opts.mat = LP_MAT_FRUIT;
+    opts.rings = 1;
+    opts.jitter = .15;
+    opts.rand = rng;
+    qlcg_pa_woody_fruit(b, kind, point, size, 5, qlcg_pa_tone(def, "fruit", 1), &opts);
+}
+
+void qlcg_pa_shrub_berry(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng) {
+    shrub_fruit(b, def, point, spread, rng, FRUIT_BERRY);
+}
+
+void qlcg_pa_shrub_capsule(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng) {
+    shrub_fruit(b, def, point, spread, rng, FRUIT_CAPSULE);
+}
+
+void qlcg_pa_shrub_drupe(LpBuilder *b, const PdDef *def, const double point[3],
+                          double spread, LpRng *rng) {
+    shrub_fruit(b, def, point, spread, rng, FRUIT_DRUPE);
 }
 
 static void attach_fruit(LpBuilder *b, const PdDef *def, const ShrubProfile *p,
@@ -362,17 +298,16 @@ static void build_columns(LpBuilder *b, const PdDef *def, const ShrubProfile *p,
             double arm[3] = {start[0], fmin(height * .30, radius * .52), start[2]};
             segment_rot(b, hub, arm, radius * .58, .75, 5, i * .13, green);
         }
-        LpOpts rib = qlcg_lp_opts();
-        rib.rot_y = a;
-        qlcg_lp_prism(b, start, radius, radius, 0, height, 6, green, &rib);
         double top[3] = {start[0], height, start[2]};
-        rib.squash = .35;
-        qlcg_lp_dome(b, top, radius, radius * .57, radius, 6, green, &rib);
+        qlcg_part_stem_section(b, start, top, radius, 1.0, 6, PI * .5 - a, green, NULL);
+        double crown[3] = {top[0], top[1] - radius * .20, top[2]};
+        qlcg_part_crown(b, CROWN_SHRUB, 2, crown, radius, radius * .77, radius, a, green);
         for (int j = 0; j < 6; j++) {
             double angle = a + j * TAU / 6;
             double ridge[3] = {start[0] + cos(angle) * radius * .84, 0,
                                start[2] + sin(angle) * radius * .84};
-            qlcg_lp_prism(b, ridge, radius * .21, radius * .21, 0, height * .96, 3, dark, &rib);
+            double ridge_top[3] = {ridge[0], height * .96, ridge[2]};
+            qlcg_part_stem_section(b, ridge, ridge_top, radius * .21, 1.0, 3, PI * .5 - a, dark, NULL);
         }
         if (i < flowers) shrub_flower_at(b, def, top, r * .19, rng);
         if (i < fruits) attach_fruit(b, def, p, top, r, rng);
@@ -391,19 +326,18 @@ static void branch_bloom(LpBuilder *b, const PdDef *def, const ShrubProfile *p,
             shrub_flower_at(b, def, at, size, rng);
         }
     } else if (p->habit == SHRUB_CATKIN || p->habit == SHRUB_PANICLE) {
+        unsigned first = b->plant_instance_count;
         double axis[3] = {direction[0] * size * 3, size * (p->habit == SHRUB_CATKIN ? -5 : 4),
                           direction[2] * size * 3};
         double end[3] = {tip[0] + axis[0], tip[1] + axis[1], tip[2] + axis[2]};
         LpRgb c = qlcg_pa_tone(def, "bloom", 1);
         segment_rot(b, tip, end, size * .15, .25, 3, brot, c);
-        LpOpts o = qlcg_lp_opts();
-        o.mat = LP_MAT_BLOOM;
         for (int j = 1; j <= 3; j++) {
             double t = j * .32;
             double pos[3] = {tip[0] + t * axis[0], tip[1] + t * axis[1], tip[2] + t * axis[2]};
-            o.rot_y = brot + j * .41;
-            qlcg_lp_dome(b, pos, size * (1.5 - t), size * .8, size * (1.5 - t), 5, c, &o);
+            qlcg_part_center(b, CENTER_DOME, pos, size * (1.5 - t), size * .8, c, LP_MAT_BLOOM);
         }
+        qlcg_lp_flower_group(b, first);
     } else if (p->habit == SHRUB_FEATHER) {
         double axis[3] = {direction[0] * size * 2.75, direction[1] * size * 2.75,
                           direction[2] * size * 2.75};
@@ -422,7 +356,7 @@ static void branch_bloom(LpBuilder *b, const PdDef *def, const ShrubProfile *p,
 
 static void push_placed_leaf(PlacedLeaf *placed, int *cnt, int max_cnt,
                              const double pos[3], double len,
-                             const double ln[13][3]) {
+                             const double ln[2][3]) {
     if (*cnt >= max_cnt) return;
     PlacedLeaf *dst = &placed[(*cnt)++];
     for (int ax = 0; ax < 3; ax++) dst->pos[ax] = pos[ax];
@@ -450,10 +384,10 @@ static void bramble_leaf(LpBuilder *b, const double pos[3], double a,
     segment_rot(b, pos, join, len * .024, .66, 5, jrot, vein);
     push_stem_seg(segs, seg_cnt, max_segs, pos, join, len * .024, .66, 5, jrot);
     LpOpts co = *opts;
-    double ca = a, ln[13][3];
+    double ca = a, ln[2][3];
     pick_leaf_pose(join, len * .77, segs, *seg_cnt, placed, *placed_cnt,
                    &ca, &co.pitch, &co.cup, ln);
-    qlcg_lp_petal(b, join, ca, len * .77, len * width * .65, leaf, &co);
+    qlcg_pa_woody_leaf(b, LEAF_OVATE, join, ca, len * .77, len * width * .65, leaf, &co);
     push_placed_leaf(placed, placed_cnt, max_placed, join, len * .77, ln);
     for (int side = -1; side <= 1; side += 2) {
         LpOpts so = *opts;
@@ -461,7 +395,7 @@ static void bramble_leaf(LpBuilder *b, const double pos[3], double a,
         double sa = a + side * 1.07;
         pick_leaf_pose(join, len * .58, segs, *seg_cnt, placed, *placed_cnt,
                        &sa, &so.pitch, &so.cup, ln);
-        qlcg_lp_petal(b, join, sa, len * .58, len * width * .53, leaf, &so);
+        qlcg_pa_woody_leaf(b, LEAF_OVATE, join, sa, len * .58, len * width * .53, leaf, &so);
         push_placed_leaf(placed, placed_cnt, max_placed, join, len * .58, ln);
     }
 }
@@ -488,25 +422,20 @@ static void build_branches(LpBuilder *b, const PdDef *def, const ShrubProfile *p
     LpRgb bark = qlcg_pa_tone(def, def->state == PD_STATE_WITHERED ? "witheredDark" : "barkLight", 1);
     double origin[3] = {0, 0, 0};
     if (p->habit == SHRUB_CAUDEX) {
-        LpOpts o = qlcg_lp_opts();
-        o.rings = 2;
-        o.floor_on = 1;
-        o.squash = 0.0;
-        qlcg_lp_dome(b, origin, r * .40, h * .48, r * .36, 7, bark, &o);
+        qlcg_part_root(b, ROOT_WOOD, qlcg_pa_shape_variant(def), origin, r * .40, h * .48, 0, bark);
         origin[1] = h * .28;
     } else {
         double col_r = fmax(r * p->reach * .12, fmin(h, r) * .08);
         double col_h = fmin(h * .045, fmin(h, r) * .08);
-        LpOpts co = qlcg_lp_opts();
-        co.rot_y = .22;
-        co.radius_ratio = .55;
-        co.cap = 0.0;
-        qlcg_lp_cone(b, origin, col_r * 1.15, col_r * 1.15, col_h, 7, bark, &co);
+        qlcg_part_root(b, ROOT_BASE, 3, origin, col_r * 1.15, col_h, .22, bark);
     }
     LpRng skeleton = *rng;
-    double phase = qlcg_lp_rng_next(&skeleton) * TAU;
+    double phase = qlcg_lp_rng_next(&skeleton) * TAU + qlcg_pa_pnum(def, "formulaPhase", 0);
+    double branch_reach = qlcg_pa_pnum(def, "formulaBranchReach", 1);
     double crown_height = p->crown_height > 0 ? p->crown_height : .56;
-    int leaf_sites = p->leaf_sites > 0 ? p->leaf_sites : 7;
+    int leaf_sites = qlcg_pa_js_round(fmax(2, (p->leaf_sites > 0 ? p->leaf_sites : 7) *
+                                             qlcg_pa_pnum(def, "formulaLeafFactor", 1)));
+    double bloom_size = p->bloom_size * qlcg_pa_pnum(def, "formulaFlowerFactor", 1);
     PlacedLeaf placed[512];
     int placed_cnt = 0;
     StemSeg segs[256];
@@ -517,7 +446,7 @@ static void build_branches(LpBuilder *b, const PdDef *def, const ShrubProfile *p
         double a = phase + i * GOLDEN + .38 * qlcg_lp_rng_next(&skeleton);
         double dx = cos(a), dz = sin(a);
         double variation = qlcg_lp_rng_next(&skeleton);
-        double reach = r * p->reach * (.57 + variation * .43);
+        double reach = r * p->reach * branch_reach * (.57 + variation * .43);
         double low = p->habit == SHRUB_CAUDEX ? .23 : crown_height;
         double radius = fmin(h, r) * (p->habit == SHRUB_CAUDEX ? .095 : .038);
         double base_r = p->habit == SHRUB_CAUDEX ? reach * .12 : reach * (.042 + .007 * (double)(i % 10));
@@ -588,12 +517,12 @@ static void build_branches(LpBuilder *b, const PdDef *def, const ShrubProfile *p
                 pcnt += seg_normals(base, elbow, radius, .63, ms, srot, pn + pcnt);
                 pcnt += seg_normals(elbow, end, radius * .66, .45, ms,
                                     srot + .6283, pn + pcnt);
-                double d_uv[3], u_tmp[3], v_tmp[3];
-                if (seg_basis(elbow, end, d_uv, u_tmp, v_tmp) > 0) {
+                double d_uv[3];
+                if (seg_axis(elbow, end, d_uv)) {
                     for (int ax = 0; ax < 3; ax++) pn[pcnt][ax] = d_uv[ax];
                     pcnt++;
                 }
-                if (seg_basis(base, elbow, d_uv, u_tmp, v_tmp) > 0) {
+                if (seg_axis(base, elbow, d_uv)) {
                     for (int ax = 0; ax < 3; ax++) pn[pcnt][ax] = d_uv[ax];
                     pcnt++;
                 }
@@ -608,8 +537,8 @@ static void build_branches(LpBuilder *b, const PdDef *def, const ShrubProfile *p
             if (green_stem) {
                 int fcnt = seg_normals(node, tip, nr, ntaper, fs, trot, pn + pcnt);
                 pcnt += fcnt;
-                double d_nt[3], ut[3], vt[3];
-                if (seg_basis(node, tip, d_nt, ut, vt) > 0) {
+                double d_nt[3];
+                if (seg_axis(node, tip, d_nt)) {
                     for (int ax = 0; ax < 3; ax++) pn[pcnt][ax] = d_nt[ax];
                     pcnt++;
                 }
@@ -694,16 +623,16 @@ static void build_branches(LpBuilder *b, const PdDef *def, const ShrubProfile *p
                 bramble_leaf(b, pos, angle, len, p->width, &o, color, dark,
                              segs, &seg_cnt, 256, placed, &placed_cnt, 512);
             } else {
-                double ln[13][3];
+                double ln[2][3];
                 pick_leaf_pose(pos, len, segs, seg_cnt,
                                placed, placed_cnt, &angle, &o.pitch, &o.cup, ln);
                 push_placed_leaf(placed, &placed_cnt, 512, pos, len, ln);
-                qlcg_lp_petal(b, pos, angle, len, len * p->width, color, &o);
+                qlcg_pa_woody_leaf(b, LEAF_ELLIPTIC, pos, angle, len, len * p->width, color, &o);
             }
         }
         double direction[3] = {vx, .115 + p->bend * t, vz};
         if (slot < flowers)
-            branch_bloom(b, def, p, arching ? node : tip, direction, p->bloom_size, rng);
+            branch_bloom(b, def, p, arching ? node : tip, direction, bloom_size, rng);
         if (slot < fruits)
             attach_fruit(b, def, p, tip, r, rng);
         if (snow_canopy && j == forks - 1)
@@ -723,7 +652,11 @@ void qlcg_pa_build_shrub(LpBuilder *b, const PdDef *def, int season, int form,
     r *= p->spread_scale > 0 ? p->spread_scale : 1.0;
     int simple = form == VEG_FORM_SIMPLE;
     int juvenile = def->state == PD_STATE_SEEDLING;
-    int stems = juvenile ? 2 : simple ? (p->stems + 1) / 2 : p->stems;
+    double branch_factor = qlcg_pa_pnum(def, "formulaBranchFactor", 1);
+    double leaf_factor = qlcg_pa_pnum(def, "formulaLeafFactor", 1);
+    int mature_stems = qlcg_pa_js_round(qlcg_pa_clampd(p->stems * branch_factor, 2, 12));
+    int stems = juvenile ? 2 : simple ? (mature_stems + 1) / 2 : mature_stems;
+    s.leaf_size *= leaf_factor;
     int forks = juvenile || simple ? 2 : p->forks;
     if (def->state == PD_STATE_WITHERED) h *= .56;
 
@@ -742,12 +675,26 @@ void qlcg_pa_build_shrub(LpBuilder *b, const PdDef *def, int season, int form,
     LpRng rng;
     qlcg_lp_rng_seed(&rng, def->build_seed);
     if (p->habit == SHRUB_ROSETTE) {
-        int leaves = simple || juvenile ? 8 : p->rosette_leaves;
+        int leaves = qlcg_pa_js_round(fmax(3, (simple || juvenile ? 8 : p->rosette_leaves) * leaf_factor));
         build_rosette(b, def, h, r, &s, leaves, flowers, &rng);
     } else if (p->habit == SHRUB_COLUMN) {
         build_columns(b, def, p, h, r, stems, &s, flowers, fruits, &rng);
     } else {
         int snow_canopy = qlcg_pa_has_snow_target(def, "canopy");
+        if (p->habit != SHRUB_PENCIL && p->habit != SHRUB_JOINTED && p->habit != SHRUB_CAUDEX) {
+            double origin[3] = {0, 0, 0};
+            unsigned variant = (unsigned)p->habit + qlcg_pa_shape_variant(def);
+            qlcg_part_root(b, ROOT_FORK, variant, origin, r * .27, h * .095,
+                           (def->build_seed % 256) * TAU / 256, qlcg_pa_tone(def,
+                           def->state == PD_STATE_WITHERED ? "witheredDark" : "bark", 1));
+        }
+        if (simple && !juvenile && s.leaf_density > .3 &&
+            (p->habit == SHRUB_WOODY || p->habit == SHRUB_THORNY)) {
+            double center[3] = {0, h * .33, 0};
+            qlcg_part_crown(b, CROWN_SHRUB, (unsigned)p->habit * 2 + qlcg_pa_shape_variant(def),
+                            center, r * .47, h * .32 * s.leaf_size, r * .40, 0,
+                            qlcg_pa_tone(def, "foliageDark", 1));
+        }
         build_branches(b, def, p, &s, h, r, stems, forks, flowers, fruits, snow_canopy, &rng);
     }
     if (qlcg_pa_has_snow_target(def, "ground")) {

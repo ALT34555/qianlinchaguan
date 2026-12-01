@@ -5,7 +5,7 @@
 
 enum {
     QLCG_BUILDING_ITEM_BASE = 32768,
-    QLCG_BUILDING_ITEM_HAND_COUNT = 18,
+    QLCG_BUILDING_ITEM_HAND_COUNT = 10,
     QLCG_BUILDING_ITEM_GENERATED_BASE = QLCG_BUILDING_ITEM_BASE + QLCG_BUILDING_ITEM_HAND_COUNT,
     QLCG_BUILDING_ITEM_ID_BYTES = 160
 };
@@ -93,11 +93,8 @@ const char *qlcg_building_item_socket(const QlcgBuildingItem *item);
 bool qlcg_building_item_allows_hearth(int handle);
 bool qlcg_building_item_available(const QlcgBuildingItem *item, int level);
 int qlcg_building_item_card_handle(int handle);
-int qlcg_building_item_next_frame(int handle, int level);
-bool qlcg_building_item_frame_size(int handle, unsigned *width_cm, unsigned *depth_cm);
-int qlcg_building_item_frame_handle(unsigned width_cm, unsigned depth_cm);
+int qlcg_building_item_next_spec(int handle);
 bool qlcg_building_item_frame_beam(int handle,int slot,BuildingCollider *beam);
-bool qlcg_building_item_load_frame(int handle);
 int qlcg_building_item_fitted(int base,unsigned width_cm,unsigned height_cm,unsigned depth_cm);
 /* 已装窗净开口（XY 平面） */
 bool qlcg_building_window_opening(int handle,QlcgWindowOpening *out);
@@ -110,8 +107,6 @@ int qlcg_building_item_wall_corner(int wall_handle,unsigned height_cm);
 bool qlcg_building_item_fit_info(int handle,int *base,unsigned *width_cm,unsigned *height_cm,unsigned *depth_cm);
 bool qlcg_building_item_load_fitted(int handle);
 void qlcg_building_item_fit_clear(void);
-/* 返回当前尺寸的下一档，只有一个尺寸的物件返回 0。 */
-float qlcg_building_item_next_scale(int handle, float current);
 void qlcg_building_items_init(void);
 void qlcg_building_items_free(void);
 

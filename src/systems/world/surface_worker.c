@@ -1,9 +1,9 @@
 #include <stddef.h>
 #include <string.h>
 #include "surface_worker.h"
-#include "hydrology_archive.h"
-#include "hydrology_river.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_archive.h"
+#include "hydrology/hydrology_river.h"
+#include "hydrology/hydrology_sources.h"
 #include "surface_detail.h"
 #include "surface_islands.h"
 #include "world_caves.h"

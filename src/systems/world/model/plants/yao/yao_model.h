@@ -10,8 +10,6 @@ typedef struct {
 } YaoPlant;
 
 YaoPlant qlcg_pa_yao_plant(const PdDef *def, int season, int form, int bloom_season);
-void qlcg_pa_yao_stalk(LpBuilder *b, const double from[3], const double to[3],
-                       double radius, double taper, LpRgb color);
 void qlcg_pa_yao_twig(LpBuilder *b, const double from[3], const double to[3],
                       double radius, LpRgb color);
 void qlcg_pa_yao_berry(LpBuilder *b, const double at[3], double radius,

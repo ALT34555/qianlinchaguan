@@ -22,7 +22,7 @@ static const char *PAINT_PLANT_VS =
     "uniform float uEnable;\n"
     "uniform vec3  uCamPos;\n"
     "out vec3 vPos;\n"
-    "out vec3 vCol;\n"
+    "out vec3 vCol,vBuildNormal;\n"
     "out float vPart;\n"
     "out float vH;\n"
     "flat out float vCaveSky;\n"
@@ -56,7 +56,7 @@ static const char *PAINT_PLANT_VS =
     "    p.xz += dir * uHeight * sway * uEnable;\n"
     "    vec3 rotated = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);\n"
     "    vec3 rp = rotated + iPos;\n"
-    "    vPos = rp;\n"
+    "    vPos = rp;vBuildNormal=vec3(aNorm.x*c-aNorm.z*s,aNorm.y,aNorm.x*s+aNorm.z*c);\n"
     "    vCaveSky = level <= -2.0 ? -level - 2.0 : -1.0;\n"
     "    vCol=vCaveSky>=0.0?aCol:clamp(aCol/unbake_lp_shade(normalize(aNorm)),0.0,1.0);\n"
     "    if(level<0.0 && vCaveSky<0.0) vCol=mix(vCol,vec3(.31,.175,.075),.68);\n"
@@ -65,7 +65,8 @@ static const char *PAINT_PLANT_VS =
     "}\n";
 
 static const char *GB_PLANT_FS_BODY =
-    "in vec3  vPos;\n"
+    QLCG_BUILD_ZONE_SHADER
+    "in vec3 vPos,vBuildNormal;uniform vec3 uSunDir;\n"
     "in vec3  vCol;\n"
     "in float vPart;\n"
     "in float vH;\n"
@@ -76,6 +77,9 @@ static const char *GB_PLANT_FS_BODY =
     "layout(location=0) out vec4 frag;\n"
     QLCG_CAVE_LIGHT_FACTORS
     "void main(){\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,normalize(vBuildNormal),uSunDir),1.0);return;}\n"
     "  vec3 own = vCol;\n"
     "  float dist = length(vPos - uEye);\n"
     "  float sv = vCaveSky < 0.0 ? 1.0 : vCaveSky;\n"
@@ -135,6 +139,7 @@ static const char *GB_PLANT_FS_BODY =
 
 static const char *PAINT_PROP_FS_BODY =
     QLCG_POLISHED_GLASS
+    QLCG_BUILD_ZONE_SHADER
     QLCG_BUILDING_FRAG_INPUTS
 #include "building_surface_shader.inc"
     "in vec3 vPos;\n"
@@ -150,6 +155,9 @@ static const char *PAINT_PROP_FS_BODY =
     "  return own;\n"
     "}\n"
     "void main(){\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,normalize(vNorm),uSunDir),1.0);return;}\n"
     "  if(vSurfaceKind==2){frag=vec4(vCol*clamp(uLightScale,.15,1.0),vSurfaceOpacity);return;}\n"
     "  if(uSurfaceBlend && vSurfaceKind==1 && !gl_FrontFacing)discard;\n"
     "  float air;\n"
@@ -204,18 +212,22 @@ static const char *PAINT_FAR_VS =
 
 static const char *PAINT_FAR_FS_BODY =
     "in vec2 vUV;\n"
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
     "in float vShade;\n"
     "in float vDist;\n"
     "in float vFade;\n"
     "uniform sampler2D uAtlas;\n"
-    "uniform vec3 uEye;\n"
+    "uniform vec3 uEye,uSunDir;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
     "  vec4 t=texture(uAtlas,vUV);\n"
     "  float a=t.a*vFade;\n"
     "  float cut=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));\n"
     "  if(a<=cut) discard;\n"
+    "  int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "  if(zoneMaterial==0)discard;\n"
+    "  if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,vec3(0.0,.7,0.0),uSunDir),1.0);return;}\n"
     "  vec3 own=clamp(t.rgb/max(t.a,0.25),0.0,1.0);\n"
     "  if(uPalette==2) own=gb_ink_ramp(mix(0.28,0.78,1.0-gb_luma(own)));\n"
     "  else if(uPalette==1) own=mix(own,vec3(0.50,0.49,0.28),0.40);\n"

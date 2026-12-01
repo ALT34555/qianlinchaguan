@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, dayezao, BLADES, AQUATIC, 30, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 大叶藻：耐寒宽带状沉水叶 */
 void qlcg_plant_shui_dayezao(LpBuilder *b, const PdDef *def, int season, int form) {

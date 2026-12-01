@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, dixue, ROSETTE, XERIC, 6, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 雪线地衣：贴地裂片，春生子囊盘 */
 void qlcg_plant_cao_dixue(LpBuilder *b, const PdDef *def, int season, int form) {

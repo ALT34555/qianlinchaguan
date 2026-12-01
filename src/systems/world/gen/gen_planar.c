@@ -82,15 +82,22 @@ void qlcg_gen_planar(MacroWorld *w) {
             }
             w->plate_id[i]=(uint16_t)id;
         }
-        for(int i=0;i<n;i++) for(int d=0;d<4;d+=2) {
-            int j=w->neighbors[i*8+d],a=w->plate_id[i],b=w->plate_id[j];
+        float pair_dx[MAX_PLATES][MAX_PLATES],pair_dz[MAX_PLATES][MAX_PLATES];
+        float pair_push[MAX_PLATES][MAX_PLATES],pair_slide[MAX_PLATES][MAX_PLATES];
+        for(int a=0;a<count;a++) for(int b=0;b<count;b++) {
             if(a==b) continue;
             float dx=w->plates[b].center[0]-w->plates[a].center[0];
             float dz=w->plates[b].center[2]-w->plates[a].center[2];
             float len=fmaxf(.001f,hypotf(dx,dz));dx/=len;dz/=len;
             float vx=(plate[a].vx-plate[b].vx)*6*drift.speed;
             float vz=(plate[a].vz-plate[b].vz)*6*drift.speed;
-            float push=vx*dx+vz*dz,slide=fabsf(vx*dz-vz*dx);
+            pair_dx[a][b]=dx;pair_dz[a][b]=dz;
+            pair_push[a][b]=vx*dx+vz*dz;pair_slide[a][b]=fabsf(vx*dz-vz*dx);
+        }
+        for(int i=0;i<n;i++) for(int d=0;d<4;d+=2) {
+            int j=w->neighbors[i*8+d],a=w->plate_id[i],b=w->plate_id[j];
+            if(a==b) continue;
+            float dx=pair_dx[a][b],dz=pair_dz[a][b],push=pair_push[a][b],slide=pair_slide[a][b];
             up[i]=fmaxf(up[i],fmaxf(0,push));up[j]=fmaxf(up[j],fmaxf(0,push));
             rift[i]=fmaxf(rift[i],fmaxf(0,-push));rift[j]=fmaxf(rift[j],fmaxf(0,-push));
             shear[i]=fmaxf(shear[i],slide);shear[j]=fmaxf(shear[j],slide);

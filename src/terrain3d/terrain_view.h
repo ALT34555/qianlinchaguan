@@ -314,6 +314,9 @@ struct TerrainRenderer {
     bool camera_reticle_visible, external_camera, build_camera, camera_reticle_on_flag;
     float build_ortho;
     const TerrainEditArea *build_edit_area;
+    const TerritoryFaction *build_faction;
+    const MacroWorld *build_owner;
+    bool build_zone_grid;
     int lot_grid_x,lot_grid_z,lot_grid_width,lot_grid_depth,lot_grid_detail; /* metres */
     GLuint tool_program, tool_vao, tool_vbo;
     unsigned tool_sprite_mask;
@@ -456,6 +459,8 @@ struct TerrainRenderer {
 
     /* 地面材质纹理：五个气候带各一张 256m 周期图 */
     GLuint ground_tex[QLCG_GROUND_BAND_N];
+    GLuint ground_grain_tex;
+    GLuint water_detail_tex;
     GLuint cave_soil_tex;
     double anchor_x, anchor_z;      /* 宏观格锚点，顶点坐标基准 */
     int    anchor_cell_x, anchor_cell_z;

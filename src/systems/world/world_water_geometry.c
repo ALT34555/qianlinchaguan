@@ -1,8 +1,8 @@
 #include "world_water_claims.h"
-#include "hydrology_lakes.h"
-#include "hydrology_oxbow.h"
-#include "hydrology_river_internal.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_oxbow.h"
+#include "hydrology/hydrology_river_internal.h"
+#include "hydrology/hydrology_sources.h"
 #include "surface_internal.h"
 #include "world_claims.h"
 #include <math.h>

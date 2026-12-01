@@ -1,4 +1,4 @@
-#include "../legacy_items.h"
+#include "../item_geometry.h"
 
 void qlcg_item_lot_stone_steps(QlcgItemBuilder *builder) {
     const LpRgb stone = qlcg_material_lp_rgb(QLCG_BMAT_STONE);

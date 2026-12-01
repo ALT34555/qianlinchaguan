@@ -6,7 +6,7 @@
 #include "model/rocks/rock_def.h"
 #include "world_prop_edit.h"
 #include "world_delta.h"
-#include "hydrology_headwater.h"
+#include "hydrology/hydrology_headwater.h"
 #include "climate_zone.h"
 #include "model/plant_guild.h"
 #include "model/plant_material.h"

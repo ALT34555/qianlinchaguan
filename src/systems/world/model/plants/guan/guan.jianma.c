@@ -1,4 +1,7 @@
 #include "guan_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(guan, jianma, ROSETTE, XERIC, 1, 24, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 void qlcg_plant_guan_jianma(LpBuilder *b, const PdDef *def, int season, int form) {
     ShrubProfile profile = {

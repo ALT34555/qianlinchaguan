@@ -2,7 +2,7 @@
 #define QLCG_WORLD_CIV_HABITAT_H
 
 #include "planet_macro.h"
-#include "hydrology_river.h"
+#include "hydrology/hydrology_river.h"
 
 typedef struct {
     float base,score;

@@ -419,13 +419,6 @@ void inventory_seed_survival(Inventory *inv) {
                      (ItemStack){.item=weapons[i],.quantity=1},&layout);
 }
 
-void inventory_recover_legacy_hook(Inventory *inv) {
-    InventoryPosition old = {.slot=INV_SLOT_BODY_HOOK_2};
-    InventoryItem item = inventory_equipped(inv,INV_SLOT_BODY_HOOK_2);
-    if (item && !inventory_slot_enabled(inv,INV_SLOT_BODY_HOOK_2) && add_stacks(inv,anchor_stack(inv,old,item)))
-        set_stack(inv,old,(ItemStack){0});
-}
-
 bool inventory_sort_grid(Inventory *inv, int grid) {
     int w, h;
     inventory_grid_dimensions(inv, grid, &w, &h);

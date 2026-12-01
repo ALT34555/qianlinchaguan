@@ -1,6 +1,6 @@
 #include "systems/world/world_lot.h"
 #include "systems/world/model/buildings/editor_buildings.h"
-#include "systems/world/model/buildings/items/legacy_items.h"
+#include "systems/world/model/buildings/items/item_geometry.h"
 #include "systems/world/model/items/tools/torch.h"
 #include <limits.h>
 #include "terrain_settlement.h"
@@ -230,7 +230,7 @@ static void append_sockets(SettlementChunk *gpu,SettlementVertex *vertices,Terra
         if(summer->height<=0 || !g->index_count || (socket->plant_model && socket->plant_height<=0)) continue;
         float height=socket->plant_height>0?socket->plant_height:(float)summer->height;
         float scale=part->scale*height/(float)summer->height;
-        const double *q=socket->quaternion;
+        const float *q=socket->quaternion;
         float angle=part->yaw-(float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[0]*q[0]));
         float pc=cosf(angle),ps=sinf(angle);
         const float *root=socket->plant_root;
@@ -1244,7 +1244,7 @@ static void select_fire(FireSearch *search,const SettlementLight *light) {
     struct TerrainSettlementCache *cache=search->tr->settlements;
     const TerrainVisualFrame *frame=search->frame;
     float size=light->flame_height,mid=light->y+.48f*size;
-    if(size<=0 || !qlcg_frustum_sphere(search->frustum,light->x,mid,light->z,.64f*size)) return;
+    if(size<=0 || !qlcg_visual_build_full_color(search->tr,light->x,light->z) || !qlcg_frustum_sphere(search->frustum,light->x,mid,light->z,.64f*size)) return;
     float x=light->x-frame->camera[0],y=mid-frame->camera[1],z=light->z-frame->camera[2];
     float visibility=1-qlcg_smoothf(frame->fog[0],frame->fog[1],sqrtf(x*x+y*y+z*z));
     if(visibility<=0) return;

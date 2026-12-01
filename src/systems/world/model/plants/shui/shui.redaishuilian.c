@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, redaishuilian, PAD, AQUATIC, 10, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 热带睡莲：浮叶星花，畏寒 */
 void qlcg_plant_shui_redaishuilian(LpBuilder *b, const PdDef *def, int season, int form) {

@@ -36,6 +36,7 @@ int qlcg_aquatic_guild_site(const RegionData *reg, float x, float z, int kind,
                            float *bed, float *depth);
 int qlcg_aquatic_guild_grass(RegionData *reg, float x, float z, int kind, int zone,
                             float clearance, uint32_t seed);
+void qlcg_region_grass_cover(const RegionData *reg, const MacroWorld *w, uint8_t *cover);
 
 /* 世界点是否落在任一丛内；pad 为额外边距 */
 int qlcg_guild_inside(const QlcgGuildShape *shapes, int count,

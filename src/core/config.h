@@ -223,17 +223,6 @@ typedef enum {
     TERRAIN_RECIPE_CNT  = 4
 } MacroTerrainRecipe;
 
-/* 旧气候规则 7 档，仅用于 v8 及更早存档迁移 */
-typedef enum {
-    CLIMATE_WIND_FIELD    = 0,
-    CLIMATE_PROGRADE_0    = 1,
-    CLIMATE_PROGRADE_23   = 2,
-    CLIMATE_PROGRADE_60   = 3,
-    CLIMATE_RETROGRADE_0  = 4,
-    CLIMATE_RETROGRADE_23 = 5,
-    CLIMATE_RETROGRADE_60 = 6
-} MacroClimateRule;
-
 /* 舆图全览投影模式 */
 typedef enum {
     PLANET_VIEW_GLOBE      = 0,

@@ -67,39 +67,37 @@ bool qlcg_cave_deposit_take_element(MacroWorld *w,uint32_t id,uint8_t segment,fl
 bool qlcg_cave_deposit_take(MacroWorld *w,uint32_t id,uint8_t segment,float x,float z) {
     return take_mask(w,id,segment,x,z,UINT8_MAX);
 }
-static void fields(QlCodec *io,Deposit *d,bool legacy) {
+static void fields(QlCodec *io,Deposit *d) {
     d->id=(uint32_t)qlcg_io_uint(io,d->id,4);d->segment=(uint8_t)qlcg_io_uint(io,d->segment,1);
     d->cx=qlcg_io_i32(io,d->cx);d->cz=qlcg_io_i32(io,d->cz);
-    d->mask=legacy?UINT8_MAX:(uint8_t)qlcg_io_uint(io,d->mask,1);
+    d->mask=(uint8_t)qlcg_io_uint(io,d->mask,1);
 }
 bool qlcg_cave_deposits_write(FILE *file,const MacroWorld *w) {
     const CaveDeposits *d=w?w->cave_deposits:NULL;
     if(!d || !d->count)return true;
     long start=qlcg_section_begin(file,"MIN3");if(start<0)return false;
     QlCodec io=qlcg_codec(file,false,UINT64_MAX);qlcg_io_uint(&io,d->count,4);
-    for(int i=0;i<d->count;i++){Deposit v=d->entries[i];fields(&io,&v,false);}
+    for(int i=0;i<d->count;i++){Deposit v=d->entries[i];fields(&io,&v);}
     return io.ok && qlcg_section_finish(file,start);
 }
 bool qlcg_cave_deposits_read(FILE *file,long limit,MacroWorld *w) {
     long pos=ftell(file),end;char tag[4]={0};
     if(pos<0 || pos>limit)return false;
     if(pos!=limit && (limit-pos<4 || fread(tag,1,4,file)!=4 || fseek(file,pos,SEEK_SET)))return false;
-    bool legacy=!memcmp(tag,"MIN1",4);
-    bool expanded=!memcmp(tag,"MIN3",4);
-    if(!expanded && !legacy && memcmp(tag,"MIN2",4)) {
+    if(memcmp(tag,"MIN3",4)) {
         if(w && w->cave_deposits){free(w->cave_deposits);w->cave_deposits=NULL;w->cave_deposit_revision++;}
         return true;
     }
     if(!qlcg_section_open(file,tag,limit,&end))return false;
     QlCodec io=qlcg_codec(file,true,(uint64_t)(end-ftell(file)));
     unsigned count=(unsigned)qlcg_io_uint(&io,0,4);
-    if(!io.ok || !count || count>DEPOSIT_LIMIT || io.limit!=4+(legacy?13ull:14ull)*count)return false;
+    if(!io.ok || !count || count>DEPOSIT_LIMIT || io.limit!=4+14ull*count)return false;
     CaveDeposits *fresh=w?malloc(sizeof(*fresh)+(size_t)count*sizeof(Deposit)):NULL;
     if(w && !fresh)return false;
     Deposit prior={0};
     for(unsigned i=0;i<count;i++) {
-        Deposit v={0};fields(&io,&v,legacy);
-        if(!io.ok || !v.mask || v.segment>=(expanded?QLCG_ORE_KEYS:QLCG_CAVE_MAX_SEGS) || llabs((long long)v.cx)>3125001 ||
+        Deposit v={0};fields(&io,&v);
+        if(!io.ok || !v.mask || v.segment>=QLCG_ORE_KEYS || llabs((long long)v.cx)>3125001 ||
            llabs((long long)v.cz)>3125001 || (i && compare(prior,v)>=0)){free(fresh);return false;}
         prior=v;if(fresh)fresh->entries[i]=v;
     }

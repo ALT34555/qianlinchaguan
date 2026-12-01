@@ -1,4 +1,7 @@
 #include "guan_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(guan, xianrenzhu, SUCCULENT, XERIC, 4, 4, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 static void build_fruit(LpBuilder *b, const PdDef *def, const double point[3],
                         double spread, LpRng *rng) {
@@ -11,7 +14,7 @@ static void build_fruit(LpBuilder *b, const PdDef *def, const double point[3],
     opts.rings = 1;
     opts.jitter = .15;
     opts.rand = rng;
-    qlcg_lp_ico(b, point, size, 5, qlcg_pa_tone(def, "fruit", 1), &opts);
+    qlcg_pa_woody_fruit(b, FRUIT_BERRY, point, size, 5, qlcg_pa_tone(def, "fruit", 1), &opts);
 }
 
 void qlcg_plant_guan_xianrenzhu(LpBuilder *b, const PdDef *def, int season, int form) {

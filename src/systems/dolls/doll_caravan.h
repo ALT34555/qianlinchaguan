@@ -3,13 +3,11 @@
 
 #include "doll_life.h"
 #include "../world/world_lot.h"
-
 typedef enum {
     CARAVAN_SENT, CARAVAN_AWAY, CARAVAN_TOO_FEW, CARAVAN_NO_ROUTE, CARAVAN_UNAVAILABLE, CARAVAN_NO_FOOD
 } QlcgCaravanDispatch;
 
 int qlcg_caravan_default_tent(uint32_t seed);
-int qlcg_caravan_legacy_tent(uint32_t seed);
 void qlcg_caravan_issue_legacy_flag(QlcgDollLifeCamp *camp,Inventory *active_bag);
 QlcgCaravanDispatch qlcg_caravan_dispatch(MacroWorld *world,int faction,int tent_style);
 QlcgCaravanDispatch qlcg_caravan_dispatch_with_food(MacroWorld *world,int faction,int tent_style,int food);

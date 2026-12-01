@@ -140,17 +140,28 @@ void qlcg_climate_zone_build(MacroWorld *w) {
     }
     qlcg_civ_content_ready();
     if(!w->climate_type)w->climate_type=malloc(n);
-    for (int i = 0; i < w->cell_count; i++) {
-        w->climate_zone[i] = (uint8_t)qlcg_climate_zone_of(
-            w->temperature ? w->temperature[i] : 15.0f,
-            w->season_amp ? w->season_amp[i] : 0.0f,
-            w->moisture ? w->moisture[i] : 0.5f,
-            w->rainfall ? w->rainfall[i] : 800.0f,
-            w->monsoon_amp ? w->monsoon_amp[i] : 0.0f);
-        if(w->climate_type)w->climate_type[i]=(uint8_t)qlcg_climate_type_match(
-            w->temperature?w->temperature[i]:15,w->season_amp?fabsf(w->season_amp[i]):0,
-            w->moisture?w->moisture[i]:.5f,w->rainfall?w->rainfall[i]:800,
-            w->monsoon_amp?w->monsoon_amp[i]:0,w->climate_zone[i]);
+    if (w->temperature && w->season_amp && w->moisture && w->rainfall && w->monsoon_amp && w->climate_type) {
+        const float *temp = w->temperature, *samp = w->season_amp, *moist = w->moisture;
+        const float *rain = w->rainfall, *mamp = w->monsoon_amp;
+        for (int i = 0; i < w->cell_count; i++) {
+            uint8_t z = (uint8_t)qlcg_climate_zone_of(temp[i], samp[i], moist[i], rain[i], mamp[i]);
+            w->climate_zone[i] = z;
+            w->climate_type[i] = (uint8_t)qlcg_climate_type_match(
+                temp[i], fabsf(samp[i]), moist[i], rain[i], mamp[i], z);
+        }
+    } else {
+        for (int i = 0; i < w->cell_count; i++) {
+            w->climate_zone[i] = (uint8_t)qlcg_climate_zone_of(
+                w->temperature ? w->temperature[i] : 15.0f,
+                w->season_amp ? w->season_amp[i] : 0.0f,
+                w->moisture ? w->moisture[i] : 0.5f,
+                w->rainfall ? w->rainfall[i] : 800.0f,
+                w->monsoon_amp ? w->monsoon_amp[i] : 0.0f);
+            if(w->climate_type)w->climate_type[i]=(uint8_t)qlcg_climate_type_match(
+                w->temperature?w->temperature[i]:15,w->season_amp?fabsf(w->season_amp[i]):0,
+                w->moisture?w->moisture[i]:.5f,w->rainfall?w->rainfall[i]:800,
+                w->monsoon_amp?w->monsoon_amp[i]:0,w->climate_zone[i]);
+        }
     }
 }
 

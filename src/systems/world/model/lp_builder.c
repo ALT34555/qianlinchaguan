@@ -3,7 +3,6 @@
 #pragma fp_contract(off)
 
 #include "lp_builder.h"
-
 #include <math.h>
 #include <float.h>
 #include <stdlib.h>
@@ -30,6 +29,9 @@ void qlcg_lp_init(LpBuilder *b) {
     b->cap = 0;
     b->socket_count = 0;
     b->cling_height = 0;
+    b->plant_instances = NULL;
+    b->plant_instance_count = 0;
+    b->plant_instance_capacity = 0;
 }
 
 void qlcg_lp_clear(LpBuilder *b) {
@@ -37,6 +39,7 @@ void qlcg_lp_clear(LpBuilder *b) {
     b->count = 0;
     b->socket_count = 0;
     b->cling_height = 0;
+    b->plant_instance_count = 0;
 }
 
 void qlcg_lp_socket(LpBuilder *b, const double translation[3], int kind) {
@@ -51,6 +54,42 @@ void qlcg_lp_free(LpBuilder *b) {
     free(b->faces);
     b->faces = NULL;
     b->cap = 0;
+    free(b->plant_instances);
+    b->plant_instances = NULL;
+    b->plant_instance_capacity = 0;
+}
+
+LpPlantInstance *qlcg_lp_plant_part(LpBuilder *b, int first, LpPlantOrgan organ,
+                                   const double at[3], const double end[3], double radius) {
+    int first_untagged = first;
+    while (first_untagged < b->count && b->faces[first_untagged].plant_instance)
+        ++first_untagged;
+    if (first_untagged >= b->count) return NULL;
+    if (b->plant_instance_count == b->plant_instance_capacity) {
+        unsigned capacity = b->plant_instance_capacity ? b->plant_instance_capacity*2 : 32;
+        LpPlantInstance *instances = realloc(b->plant_instances, (size_t)capacity*sizeof(*instances));
+        if (!instances) return NULL;
+        b->plant_instances = instances;
+        b->plant_instance_capacity = capacity;
+    }
+    LpPlantInstance *instance = &b->plant_instances[b->plant_instance_count++];
+    instance->port_count = end ? 2u : 1u;
+    instance->flower = 0;
+    instance->radius = radius;
+    memcpy(instance->ports[0], at, sizeof(instance->ports[0]));
+    if (end) memcpy(instance->ports[1], end, sizeof(instance->ports[1]));
+    for (int i = first_untagged; i < b->count; ++i) {
+        LpFace *face = &b->faces[i];
+        if (face->plant_instance) continue;
+        face->plant_instance = b->plant_instance_count;
+        face->plant_organ = organ;
+    }
+    return instance;
+}
+
+void qlcg_lp_flower_group(LpBuilder *b, unsigned first_instance) {
+    for (unsigned i = first_instance; i < b->plant_instance_count; i++)
+        b->plant_instances[i].flower = first_instance + 1;
 }
 
 static LpFace *grow(LpBuilder *b) {
@@ -79,6 +118,8 @@ void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, const doubl
     f->mat = mat;
     f->wind = (mat == LP_MAT_SNOW) ? LP_WIND_CROWN :
               ((mat == LP_MAT_SOLID) ? col.wind : LP_WIND_SOLID);
+    f->plant_organ = LP_ORGAN_NONE;
+    f->plant_instance = 0;
     b->count++;
 }
 
@@ -337,25 +378,6 @@ void qlcg_lp_box(LpBuilder *b, const double center[3], const double size[3], LpR
         qlcg_lp_quad(b, v[faces[f][0]], v[faces[f][3]], v[faces[f][2]], v[faces[f][1]], color, mat);
 }
 
-void qlcg_lp_cross_quad(LpBuilder *b, const double base[3], double width, double height,
-                        LpRgb color, const LpOpts *o) {
-    double cx = base[0], cy = base[1], cz = base[2];
-    double bend = LP_O(o, bend, 0.0);
-    double rot0 = LP_O(o, rot_y, 0.0);
-    int mat = LP_MAT(o);
-    for (int p = 0; p < 2; p++) {
-        double a = rot0 + ((double)p * 3.14159265358979323846) / 2.0;
-        double dx = cos(a), dz = sin(a);
-        double px = -dz, pz = dx;
-        double tip_x = cx + dx * bend, tip_z = cz + dz * bend;
-        double bl[3] = { cx - (px * width) / 2.0, cy, cz - (pz * width) / 2.0 };
-        double br[3] = { cx + (px * width) / 2.0, cy, cz + (pz * width) / 2.0 };
-        double tr[3] = { tip_x + (px * width * 0.32) / 2.0, cy + height, tip_z + (pz * width * 0.32) / 2.0 };
-        double tl[3] = { tip_x - (px * width * 0.32) / 2.0, cy + height, tip_z - (pz * width * 0.32) / 2.0 };
-        qlcg_lp_quad(b, bl, br, tr, tl, color, mat);
-    }
-}
-
 void qlcg_lp_petal(LpBuilder *b, const double center[3], double bearing, double length, double width,
                    LpRgb color, const LpOpts *o) {
     double cx = center[0], cy = center[1], cz = center[2];
@@ -378,57 +400,6 @@ void qlcg_lp_petal(LpBuilder *b, const double center[3], double bearing, double 
     double right[3] = { mid_x + sx * wid * 0.5, mid_y, mid_z + sz * wid * 0.5 };
     qlcg_lp_quad(b, base_p, left, tip, right, color, mat);
     if (o && !isnan(o->both) && o->both != 0.0) qlcg_lp_quad(b, base_p, right, tip, left, color, mat);
-}
-
-void qlcg_lp_limb(LpBuilder *b, const double start[3], const double dir[3], double length,
-                  double radius, LpRgb color, const LpOpts *o) {
-    double sides_d = LP_O(o, sides, 3.0);
-    int sides = (int)(sides_d < 3.0 ? 3 : js_round(sides_d));
-    if (sides < 3) sides = 3;
-    double tip_ratio = LP_O(o, tip_ratio, 0.35);
-    int mat = LP_MAT(o);
-    double end[3] = {
-        start[0] + dir[0] * length,
-        start[1] + dir[1] * length,
-        start[2] + dir[2] * length,
-    };
-    double up[3] = { 0.0, 1.0, 0.0 };
-    if (fabs(dir[1]) > 0.94) { up[0] = 1.0; up[1] = 0.0; up[2] = 0.0; }
-    double ux = up[1] * dir[2] - up[2] * dir[1];
-    double uy = up[2] * dir[0] - up[0] * dir[2];
-    double uz = up[0] * dir[1] - up[1] * dir[0];
-    double ul = js_hypot3(ux, uy, uz);
-    if (ul == 0.0) ul = 1.0;
-    ux /= ul; uy /= ul; uz /= ul;
-    double vx = dir[1] * uz - dir[2] * uy;
-    double vy = dir[2] * ux - dir[0] * uz;
-    double vz = dir[0] * uy - dir[1] * ux;
-
-    double *r0 = (double *)malloc((size_t)sides * 3 * sizeof(double));
-    double *r1 = (double *)malloc((size_t)sides * 3 * sizeof(double));
-    if (!r0 || !r1) { free(r0); free(r1); return; }
-    for (int pass = 0; pass < 2; pass++) {
-        const double *p = pass ? end : start;
-        double r = pass ? radius * tip_ratio : radius;
-        double *out = pass ? r1 : r0;
-        for (int i = 0; i < sides; i++) {
-            double a = ((double)i / (double)sides) * TAU;
-            double ca = cos(a) * r, sa = sin(a) * r;
-            out[i * 3 + 0] = p[0] + ux * ca + vx * sa;
-            out[i * 3 + 1] = p[1] + uy * ca + vy * sa;
-            out[i * 3 + 2] = p[2] + uz * ca + vz * sa;
-        }
-    }
-    for (int i = 0; i < sides; i++) {
-        int j = (i + 1) % sides;
-        qlcg_lp_quad(b, &r0[i * 3], &r0[j * 3], &r1[j * 3], &r1[i * 3], color, mat);
-    }
-    if (!(o && !isnan(o->cap) && o->cap == 0.0)) {
-        for (int i = 1; i < sides - 1; i++)
-            qlcg_lp_triangle(b, &r1[0], &r1[i * 3], &r1[(i + 1) * 3], color, mat);
-    }
-    free(r0);
-    free(r1);
 }
 
 typedef struct {

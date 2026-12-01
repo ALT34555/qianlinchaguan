@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, gouyagen, BLADES, HERBACEOUS, 7, 2, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 狗牙根：贴地走茎，夏生指状穗 */
 void qlcg_plant_cao_gouyagen(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_gouyagen(LpBuilder *b, const PdDef *def, int season, int for
         .habit = HERB_STOLON, .cold = 3, .heat = 1,
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.30,
         .stems = 5, .leaf_len = 1.00, .leaf_width = 0.035,
-        .arch = 0.90, .plump = 1.00, .leaf_form = HERB_LEAF_LINEAR,
+        .arch = 0.90, .plump = 1.00,
         .bloom_form = HERB_HEAD_DIGITATE, .fruit_form = HERB_HEAD_DIGITATE,
         .bloom_size = 0.10, .fruit_size = 0.04,
     };

@@ -1,18 +1,7 @@
 #include "guan_model.h"
+#include "../plant_formula_data.h"
 
-static void build_fruit(LpBuilder *b, const PdDef *def, const double point[3],
-                        double spread, LpRng *rng) {
-    double radius = qlcg_pa_pnum(def, "fruitRadius", 0);
-    radius = radius > 0 ? qlcg_pa_clampd(radius, .02, .5)
-                        : qlcg_pa_clampd(spread * .075, .035, .24);
-    double size[3] = {radius, radius, radius};
-    LpOpts opts = qlcg_lp_opts();
-    opts.mat = LP_MAT_FRUIT;
-    opts.rings = 1;
-    opts.jitter = .15;
-    opts.rand = rng;
-    qlcg_lp_ico(b, point, size, 5, qlcg_pa_tone(def, "fruit", 1), &opts);
-}
+QLCG_SPECIES_FORMULA(guan, yueju, DENSE_SHRUB, EVERGREEN, 9, 12, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 void qlcg_plant_guan_yueju(LpBuilder *b, const PdDef *def, int season, int form) {
     ShrubProfile profile = {
@@ -21,7 +10,7 @@ void qlcg_plant_guan_yueju(LpBuilder *b, const PdDef *def, int season, int form)
         .winter_leaf = .79, .cold = 1, .heat = 4,
         .bloom_season = PD_SEASON_SPRING, .bloom_size = .045,
         .crown_height = 0.34, .leaf_sites = 12,
-        .build_fruit = build_fruit,
+        .build_fruit = qlcg_pa_shrub_berry,
     };
     switch (qlcg_pa_shape_variant(def)) {
     case 1:

@@ -346,38 +346,17 @@ static bool read_body(FILE *file, const IceSaveHeader *h, IceWorldState *st) {
     return true;
 }
 
-bool qlcg_ice_read_optional_lim(FILE *file, MacroWorld *world, long limit) {
-    if (!file || !world) return false;
-    if (!world->ice_state) {
-        world->ice_state = qlcg_ice_world_create();
-        if (!world->ice_state) return false;
-    }
-    IceSaveHeader h;
-    int r = read_header_lim(file, &h, limit);
-    if (r == 0) return true;    /* 旧档：保留空编辑，按自然基线 */
-    if (r < 0) return false;
-    return read_body(file, &h, world->ice_state);
-}
-
-bool qlcg_ice_tail_valid_lim(FILE *file, long limit) {
+bool qlcg_ice_read(FILE *file, MacroWorld *world, long limit) {
     if (!file) return false;
-    IceSaveHeader h;
-    int r = read_header_lim(file, &h, limit);
-    if (r == 0) return true;
-    if (r < 0) return false;
-    IceWorldState *probe = qlcg_ice_world_create();
-    if (!probe) return false;
-    bool ok = read_body(file, &h, probe);
-    qlcg_ice_world_free(probe);
+    IceSaveHeader header;
+    if (read_header_lim(file,&header,limit)!=1) return false;
+    IceWorldState *state=world?world->ice_state:NULL;
+    if (!state) {
+        state=qlcg_ice_world_create();
+        if (!state) return false;
+        if (world) world->ice_state=state;
+    }
+    bool ok=read_body(file,&header,state);
+    if (!world) qlcg_ice_world_free(state);
     return ok;
-}
-
-long qlcg_ice_tail_end_lim(FILE *file, long limit) {
-    if (!file) return -1;
-    long start = ftell(file);
-    if (start < 0) return -1;
-    IceSaveHeader h;
-    int r = read_header_lim(file, &h, limit);
-    if (r <= 0) return -1;
-    return start + (long)ICE_SAVE_HEADER_BYTES + (long)h.payload_bytes;
 }

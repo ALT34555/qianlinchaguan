@@ -161,8 +161,7 @@ void qlcg_terrain_set_season(TerrainRenderer *tr, int season_idx) {
     tr->plant_season = (season_idx >= 0 && season_idx < 4) ? season_idx : 1;
 }
 
-/* 初始化 3D 山川渲染器 */
-/* Shared edge vertices */
+/* 邻块共享边缘顶点 */
 static int lod_triangle(uint32_t *indices,uint32_t a,uint32_t b,uint32_t c,
                         bool split_ab,bool split_ca) {
     uint32_t ab=(a+b)/2,ca=(c+a)/2;
@@ -194,6 +193,10 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
     const GLuint programs[]={tr->sky_prog,tr->terrain_prog,tr->water_prog,tr->prop_prog,
         tr->flag_prog,tr->plant_prog,tr->weather_prog,tr->spring_prog,tr->far_prog,tr->waterfall_prog};
     for(size_t i=0;i<sizeof(programs)/sizeof(*programs);i++)qlcg_visual_program_init(programs[i]);
+    if (tr->terrain_prog) {
+        glUseProgram(tr->terrain_prog);
+        glUniform1i(qlcg_gl_uniform(tr->terrain_prog, "uGroundGrain"), QLCG_GROUND_GRAIN_UNIT);
+    }
     {
         static const float cross_v[8 * 4] = {
             -0.5f, 0.0f, 1.0f, 0.0f,   0.5f, 0.0f, 1.0f, 0.0f,
@@ -418,26 +421,29 @@ void qlcg_terrain_shutdown(TerrainRenderer *tr) {
     qlcg_reflection_free(tr);
     for (int i = 0; i < QLCG_GROUND_BAND_N; i++)
         if (tr->ground_tex[i]) { qlcg_gl_delete_textures(1, &tr->ground_tex[i]); tr->ground_tex[i] = 0; }
+    if (tr->ground_grain_tex) { qlcg_gl_delete_textures(1, &tr->ground_grain_tex); tr->ground_grain_tex = 0; }
+    if (tr->water_detail_tex) { qlcg_gl_delete_textures(1, &tr->water_detail_tex); tr->water_detail_tex = 0; }
     if (tr->cave_soil_tex) { qlcg_gl_delete_textures(1,&tr->cave_soil_tex); tr->cave_soil_tex=0; }
     free(tr->far_fade);
     tr->far_fade = NULL;
     tr->far_fade_cap = 0;
 }
 
-static void upload_ground_tile(GLuint *texture,int px,const uint8_t *rgb) {
+static void upload_ground_tile(GLuint *texture, int px, bool rgba, bool aniso, const uint8_t *pixels) {
     glGenTextures(1,texture);
     glBindTexture(GL_TEXTURE_2D,*texture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,px,px,0,GL_RGB,GL_UNSIGNED_BYTE,rgb);
+    glTexImage2D(GL_TEXTURE_2D, 0, rgba ? GL_RGBA8 : GL_RGB8, px, px, 0,
+                 rgba ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, pixels);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
-    if(qlcg_gl_caps.max_anisotropy>1)
+    if(aniso && qlcg_gl_caps.max_anisotropy>1)
         glTexParameterf(GL_TEXTURE_2D,0x84FE,fminf(8,qlcg_gl_caps.max_anisotropy));
     glGenerateMipmap(GL_TEXTURE_2D);
 }
 
-/* 地面与洞土共用一次上传缓冲 */
+/* 地表材质共用一次上传缓冲 */
 void qlcg_ground_tex_init(TerrainRenderer *tr) {
     size_t n = (size_t)QLCG_GROUND_TEX_PX * QLCG_GROUND_TEX_PX * 3;
     unsigned char *buf = (unsigned char *)malloc(n);
@@ -445,10 +451,14 @@ void qlcg_ground_tex_init(TerrainRenderer *tr) {
     uint32_t seed = 0x51ab3c7du;
     for (int b = 0; b < QLCG_GROUND_BAND_N; b++) {
         qlcg_ground_tex_build(buf, QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_SPAN, b, seed);
-        upload_ground_tile(&tr->ground_tex[b],QLCG_GROUND_TEX_PX,buf);
+        upload_ground_tile(&tr->ground_tex[b], QLCG_GROUND_TEX_PX, false, true, buf);
     }
     qlcg_cave_soil_build(buf,QLCG_CAVE_SOIL_PX,0x73696c74u);
-    upload_ground_tile(&tr->cave_soil_tex,QLCG_CAVE_SOIL_PX,buf);
+    upload_ground_tile(&tr->cave_soil_tex, QLCG_CAVE_SOIL_PX, false, true, buf);
+    if (qlcg_ground_grain_build(buf, 0x67726169u))
+        upload_ground_tile(&tr->ground_grain_tex, QLCG_GROUND_GRAIN_PX, true, false, buf);
+    if (qlcg_water_detail_build(buf, 0x77617472u))
+        upload_ground_tile(&tr->water_detail_tex, QLCG_WATER_DETAIL_PX, true, true, buf);
     free(buf);
 }
 

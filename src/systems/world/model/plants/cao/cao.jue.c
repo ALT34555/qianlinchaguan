@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, jue, FERN, HERBACEOUS, 6, 8, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 蕨：林下羽状复叶，春卷拳芽 */
 void qlcg_plant_cao_jue(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_jue(LpBuilder *b, const PdDef *def, int season, int form) {
         .habit = HERB_FERN, .cold = 3, .heat = 3,
         .bloom_season = PD_SEASON_SPRING, .winter_leaf = 0.20,
         .leaves = 3, .leaf_len = 1.00, .leaf_width = 0.180,
-        .arch = 1.00, .plump = 1.00, .leaf_form = HERB_LEAF_FERN,
+        .arch = 1.00, .plump = 1.00,
         .bloom_form = HERB_HEAD_NONE, .fruit_form = HERB_HEAD_NONE,
         .bloom_size = 0.08, .fruit_size = 0.03,
     };

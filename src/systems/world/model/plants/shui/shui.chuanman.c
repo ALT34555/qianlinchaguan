@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, chuanman, SUBMERGED, AQUATIC, 16, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 川蔓藻：羽状沉水叶，冬保残叶 */
 void qlcg_plant_shui_chuanman(LpBuilder *b, const PdDef *def, int season, int form) {

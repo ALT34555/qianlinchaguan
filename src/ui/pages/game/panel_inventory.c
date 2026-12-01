@@ -199,6 +199,8 @@ void game_inventory_art_rot(UiContext *ui,InventoryItem item,float rx,float ry,f
     if (wide && !texture) {
         wide=false;
         texture=ui_inventory_art_texture(ui,item,UI_INV_ART_NORMAL);
+    } else if (ghost && !texture) {
+        texture=ui_inventory_art_texture(ui,item,UI_INV_ART_NORMAL);
     }
 
     float size=fminf(rw,rh),cx=rx+rw*.5f,cy=ry+rh*.5f;
@@ -242,12 +244,16 @@ static void register_target(UiContext *ui,const InventoryUi *state,InventoryTarg
     }
     if(point_in((float)state->start_x,(float)state->start_y,r)) targets->origin=position;
 }
-static const InventoryItem slot_art[INV_SLOT_COUNT] = {
-    [INV_SLOT_PACK] = INV_ITEM_SMALL_PACK, [INV_SLOT_HEAD] = INV_ITEM_HEADLAMP,
-    [INV_SLOT_BODY] = INV_ITEM_LIFE_VEST, [INV_SLOT_HANDS] = INV_ITEM_WITHERING_GLOVES,
-    [INV_SLOT_LEGS] = INV_ITEM_SPEED_PANTS, [INV_SLOT_FEET] = INV_ITEM_SPRING_SHOES,
-    [INV_SLOT_ACCESSORY_1] = INV_ITEM_WINGS, [INV_SLOT_ACCESSORY_2] = INV_ITEM_AQUATIC_RING,
-    [INV_SLOT_ACCESSORY_3] = INV_ITEM_STARGAZING_GLASSES
+static const char *const slot_sprite[INV_SLOT_COUNT] = {
+    [INV_SLOT_PACK] = "slot-pack",
+    [INV_SLOT_HEAD] = "slot-head",
+    [INV_SLOT_BODY] = "slot-body",
+    [INV_SLOT_HANDS] = "slot-hands",
+    [INV_SLOT_LEGS] = "slot-legs",
+    [INV_SLOT_FEET] = "slot-feet",
+    [INV_SLOT_ACCESSORY_1] = "slot-accessory",
+    [INV_SLOT_ACCESSORY_2] = "slot-accessory",
+    [INV_SLOT_ACCESSORY_3] = "slot-accessory"
 };
 
 static void hook_mark(UiContext *ui, float cx, float cy, float s, bool locked) {
@@ -301,8 +307,19 @@ static void slot_card(UiContext *ui, const InventoryUi *state, const Inventory *
     float footer=info && r.h-bar>=41*u ? 18*u : 0;
     float inset=fminf(7*u,fminf(r.w,r.h)*.09f);
     UiRect picture={r.x+inset,r.y+inset,r.w-2*inset,r.h-bar-footer-2*inset};
-    if (info || slot_art[slot]) {
-        game_inventory_art(ui,info ? item : slot_art[slot],picture,!info);
+    if (info) {
+        game_inventory_art(ui,item,picture,false);
+    } else if (slot_sprite[slot]) {
+        const SpriteDef *sp=ui_sprite_by_name(slot_sprite[slot]);
+        if (sp && picture.w>=3 && picture.h>=3) {
+            float icon=fminf(picture.w,picture.h);
+            float ix=picture.x+(picture.w-icon)*.5f, iy=picture.y+(picture.h-icon)*.5f;
+            float save_a=ui->global_alpha;
+            ui->global_alpha=save_a*.46f;
+            ui_sprite_icon4(ui,sp,ix,iy,icon,tk_of(ui,QL_SURFACE),
+                            tk_of(ui,QL_ACCENT_TEXT),tk_of(ui,QL_PRIMARY_UI));
+            ui->global_alpha=save_a;
+        }
     } else if (hook) {
         hook_mark(ui,r.x+r.w*.5f,r.y+r.h*.5f,u,!enabled);
     } else {

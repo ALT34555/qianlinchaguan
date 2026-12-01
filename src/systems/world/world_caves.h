@@ -67,11 +67,11 @@ typedef struct {
     uint32_t id;
     uint8_t kind, seg_count, portal_count;
     bool shelter;
-    uint8_t landform, secondary_form, main_count;
+    uint8_t landform, secondary_form, main_count, spring_outlet;
     uint32_t joint_id;
     float river_flow;
     QlcgCaveRiverPort river_intake, river_outlet;
-    float water_level, spring_rate, lip_level, curtain_width;
+    float water_level, spring_rate, lip_level, curtain_width, spring_head;
     float min_x, min_y, min_z;
     float max_x, max_y, max_z;
     float portal_x[2], portal_y[2], portal_z[2], portal_r[2];
@@ -80,6 +80,10 @@ typedef struct {
         struct { float x,y,z; uint8_t cells[128]; bool filter; } hand;
     };
 } QlcgCave;
+
+static inline int qlcg_cave_water_segments(const QlcgCave *c) {
+    return c->seg_count+(c->spring_outlet!=0);
+}
 
 /* 开放式密度与生成阈值 */
 typedef struct {

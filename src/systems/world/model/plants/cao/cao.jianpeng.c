@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, jianpeng, ROSETTE, XERIC, 6, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 碱蓬：肉质分枝，秋红结籽 */
 void qlcg_plant_cao_jianpeng(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_jianpeng(LpBuilder *b, const PdDef *def, int season, int for
         .habit = HERB_SUAEDA, .cold = 2, .heat = 2,
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.10,
         .stems = 6, .leaf_len = 1.00, .leaf_width = 0.020,
-        .arch = 1.00, .plump = 1.20, .leaf_form = HERB_LEAF_SCALE,
+        .arch = 1.00, .plump = 1.20,
         .bloom_form = HERB_HEAD_CYME, .fruit_form = HERB_HEAD_SPIKE,
         .bloom_size = 0.05, .fruit_size = 0.025,
     };

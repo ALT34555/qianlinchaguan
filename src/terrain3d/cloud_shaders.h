@@ -12,10 +12,27 @@
     "    mix(texelFetch(tex,clamp(i+ivec2(0,1),ivec2(0),ivec2(32)),0),texelFetch(tex,clamp(i+ivec2(1,1),ivec2(0),ivec2(32)),0),f.x),f.y);\n" \
     "}\n" \
     "vec3 cloud_paint(vec3 rd,vec3 sky,int palette,float daylight,float flash,float special,float dusk){\n" \
-    "  if(abs(rd.y)<0.0001)return sky;\n" \
-    "  float travel=uCloudHeight/rd.y;if(travel<=0.0)return sky;\n" \
+    "  float cloudH=uCloudHeight;\n" \
+    "  if(abs(cloudH)<0.5)return sky;\n" \
+    "  const float domeR=32000.0;\n" \
+    "  float r0=max(domeR+2400.0-cloudH,1000.0);\n" \
+    "  float rayProj=r0*rd.y;\n" \
+    "  float shellTerm=cloudH*(2.0*r0+cloudH);\n" \
+    "  float shellDisc=rayProj*rayProj+shellTerm;\n" \
+    "  float travel,edgeFade;\n" \
+    "  if(cloudH>0.0){\n" \
+    "    if(rd.y<=-0.015)return sky;\n" \
+    "    float discRoot=sqrt(max(shellDisc,0.0));\n" \
+    "    travel=rayProj>=0.0?shellTerm/(rayProj+discRoot):-rayProj+discRoot;\n" \
+    "    edgeFade=smoothstep(-0.01,0.06,rd.y)*mix(0.68,1.0,smoothstep(0.02,0.22,rd.y));\n" \
+    "  }else{\n" \
+    "    if(rd.y>=0.0||shellDisc<=0.0)return sky;\n" \
+    "    float discRoot=sqrt(shellDisc);\n" \
+    "    travel=(-shellTerm)/(-rayProj+discRoot);\n" \
+    "    edgeFade=smoothstep(0.0,0.06,discRoot/r0);\n" \
+    "  }\n" \
     "  vec2 offset=rd.xz*travel;float distance=length(offset);\n" \
-    "  if(distance>=7400.0)return sky;\n" \
+    "  if(distance>=15500.0)return sky;\n" \
     "  float nearWeight=1.0-smoothstep(1200.0,1750.0,max(abs(offset.x),abs(offset.y)));\n" \
     "  vec4 weather;\n" \
     "  if(nearWeight>=1.0){\n" \
@@ -38,7 +55,7 @@
     "  float pulse=sin(uCloudPulse+uv.x*6.2831853+sin(uv.y*6.2831853))*0.035;\n" \
     "  float cover=clamp(weather.x+pulse*(1.0-smoothstep(2.5,3.6,weather.y))*sin(weather.x*3.14159265),0.0,1.0);\n" \
     "  float density=smoothstep(mix(1.18,-0.18,cover)-0.13,mix(1.18,-0.18,cover)+0.13,field);\n" \
-    "  float alpha=(1.0-exp(-density*weather.y*1.6))*(1.0-smoothstep(5800.0,7400.0,distance));\n" \
+    "  float alpha=(1.0-exp(-density*weather.y*1.6))*edgeFade*(1.0-smoothstep(13800.0,15500.0,distance));\n" \
     "  float storm=smoothstep(1.6,3.7,weather.y);\n" \
     "  vec3 low=mix(vec3(0.77,0.80,0.81),vec3(0.10),storm);\n" \
     "  vec3 high=mix(vec3(1.0),vec3(0.24,0.22,0.25),storm);\n" \

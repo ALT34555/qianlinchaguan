@@ -25,6 +25,7 @@ typedef struct {
 } CampMeshSource;
 
 #include "building_model_data.inc"
+#include "building_shared_tables.inc"
 
 int qlcg_building_model_count(void) {
     return (int)(sizeof(building_models) / sizeof(building_models[0]));

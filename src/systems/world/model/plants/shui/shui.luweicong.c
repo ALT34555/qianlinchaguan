@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, luweicong, REED, AQUATIC, 8, 3, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 芦苇丛：中密，秋穗压低 */
 void qlcg_plant_shui_luweicong(LpBuilder *b, const PdDef *def, int season, int form) {

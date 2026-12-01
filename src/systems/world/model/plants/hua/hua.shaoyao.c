@@ -1,4 +1,7 @@
 #include "hua_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(hua, shaoyao, FORB, HERBACEOUS, 4, 4, FORM_SITE_SNOW | FORM_SITE_SEED, 0);
 
 void qlcg_plant_hua_shaoyao(LpBuilder *b, const PdDef *def, int season, int form) {
     static const HuaProfile profile = {
@@ -6,6 +9,8 @@ void qlcg_plant_hua_shaoyao(LpBuilder *b, const PdDef *def, int season, int form
         .stems = 5, .petals = 9, .rings = 2,
         .crown_base = 0, .rise = 0, .leaf_size = 0.55, .leaf_width = 0.59,
         .winter_leaf = 0, .bloom_size = 0.183,
+        .leaf_shape = LEAF_LANCE, .petal_shape = LEAF_OBOVATE,
+        .leaf_lobes = 3, .center = CENTER_CUP,
         .seed = {HUA_FOLLICLES, 3, .088, 1.05, "#75523C"},
     };
     static const HuaShape shapes[] = {

@@ -15,7 +15,6 @@ typedef struct {
 
 int qlcg_shore_model_form(int plant_form);
 int qlcg_shore_plant_index(const char *id);
-int qlcg_shore_plant_geometry(int index, int form, LpGeometry *out);
 const CoralModel *qlcg_coral_model(int index);
 int qlcg_coral_index(int archetype);
 float qlcg_coral_height(int index);

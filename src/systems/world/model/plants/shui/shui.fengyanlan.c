@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, fengyanlan, PAD, AQUATIC, 32, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 凤眼蓝：浮水莲座，夏抽穗花 */
 void qlcg_plant_shui_fengyanlan(LpBuilder *b, const PdDef *def, int season, int form) {

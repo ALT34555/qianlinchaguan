@@ -33,6 +33,9 @@ typedef struct {
     QlcgCaveRiverPort ports[2];
     float x[2],z[2],radius[2],area[2];
     float supply,intake,outlet;
+    bool spring,seeded;
+    int feed_basin,reach;
+    float feed_x,feed_y,feed_z,head,half_width,dx,dz,feed_distance;
 } WaterRiver;
 typedef struct {
     RiverStation station;
@@ -43,6 +46,7 @@ typedef struct {
     int main_cell;
     float main_arc;
     bool joins_main;
+    int spring;
     float demand,returned,previous;
 } WaterReach;
 typedef struct { WaterPoint p; double volume; bool pocket; } WaterRecord;

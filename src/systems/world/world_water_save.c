@@ -1,6 +1,6 @@
 #include "world_water_claims_internal.h"
-#include "hydrology_types.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_types.h"
+#include "hydrology/hydrology_sources.h"
 #include "world_claims.h"
 #include "core/binary.h"
 #include <math.h>

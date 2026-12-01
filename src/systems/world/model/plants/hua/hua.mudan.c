@@ -1,4 +1,7 @@
 #include "hua_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(hua, mudan, SHRUB, HERBACEOUS, 5, 6, FORM_SITE_SNOW | FORM_SITE_SEED, 0);
 
 void qlcg_plant_hua_mudan(LpBuilder *b, const PdDef *def, int season, int form) {
     static const HuaProfile profile = {
@@ -6,6 +9,8 @@ void qlcg_plant_hua_mudan(LpBuilder *b, const PdDef *def, int season, int form) 
         .stems = 4, .petals = 11, .rings = 3,
         .crown_base = 0.18, .rise = 0.73, .leaf_size = 0.41, .leaf_width = 0.72,
         .winter_leaf = 0, .bloom_size = 0.235,
+        .leaf_shape = LEAF_OVATE, .petal_shape = LEAF_OBOVATE,
+        .leaf_lobes = 3, .center = CENTER_CUP,
         .seed = {HUA_FOLLICLES, 5, .12, .93, "#8B643B"},
     };
     static const HuaShape shapes[] = {

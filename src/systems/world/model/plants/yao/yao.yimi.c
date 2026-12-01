@@ -1,4 +1,7 @@
 #include "../nong/nong_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(yao, yimi, GRAIN, HERBACEOUS, 5, 3, FORM_SITE_CROP, 0);
 
 void qlcg_plant_yao_yimi(LpBuilder *b, const PdDef *def, int season, int form) {
     static const struct {

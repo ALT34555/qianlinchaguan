@@ -151,6 +151,8 @@ static bool stage_graphics(bool device_editable) {
     next->weather_atmosphere = draft->weather_atmosphere;
     next->decorative_clouds = draft->decorative_clouds;
     next->natural_physics = draft->natural_physics;
+    next->ambient_grass = draft->ambient_grass;
+    next->ambient_wind = draft->ambient_wind;
     next->mirror_reflections = draft->mirror_reflections;
     snprintf(next->resolution, sizeof(next->resolution), "%s", draft->resolution);
     next->hidpi_scale = draft->hidpi_scale;
@@ -1064,6 +1066,8 @@ void render_screen_settings(UiContext *ui) {
                     { "settings.weatherAtmosphere",  &s->weather_atmosphere },
                     { "settings.decorativeClouds",   &s->decorative_clouds },
                     { "settings.naturalPhysics",     &s->natural_physics },
+                    { "settings.ambientGrass",       &s->ambient_grass },
+                    { "settings.ambientWind",        &s->ambient_wind },
                 };
                 for (int i = 0; i < (int)(sizeof(flags) / sizeof(flags[0])); i++) {
                     if (ui_layout_checkbox(&L, tr(flags[i].key), flags[i].v)) changed = true;

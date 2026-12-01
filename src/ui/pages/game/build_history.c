@@ -364,6 +364,18 @@ static uint32_t current_work(const BuildTile *tile) {
 static void mark_work(BuildAction *a) {
     for (int i=0;i<a->count;i++) if (a->tiles[i].with_lot) a->tiles[i].work_revision=current_work(a->tiles+i);
 }
+QlcgParcel build_confirmation_parcel(void) {
+    if(build_parcel_selected()) return build.parcel;
+    for(int i=cursor-1;i>=0;i--) {
+        QlcgParcel r=history[i].edited_parcel;
+        if(!r.width) continue;
+        int cx=(int)floor((r.x+r.width*.5)/32.),cz=(int)floor((r.z+r.depth*.5)/32.);
+        QlcgParcel local=qlcg_parcel_local(r,cx,cz);
+        QlcgParcel current=build_parcel_at(cx,cz,local.x+local.width*.5f,local.z+local.depth*.5f);
+        if(qlcg_parcel_equal(current,r)) return current;
+    }
+    return (QlcgParcel){0};
+}
 static void push(BuildAction a) {
     mark_work(&a);
     while(count>cursor) build_discard(history+--count,false);
@@ -375,8 +387,17 @@ void build_stroke_end(void) {
     stroke=(BuildAction){0};build.painting=false;
 }
 void build_remember(BuildAction a) {
+    for(int i=0;build.parcel.width && i<a.count;i++) {
+        const BuildTile *tile=&a.tiles[i];
+        QlcgParcel cell={tile->cx*32,tile->cz*32,32,32};
+        if((tile->with_lot || tile->ground) && qlcg_parcel_intersects(build.parcel,cell)) {
+            a.edited_parcel=build.parcel;
+            break;
+        }
+    }
     if(!build.painting) push(a);
     else {
+        if(a.edited_parcel.width) stroke.edited_parcel=a.edited_parcel;
         int required=stroke.count+a.count;
         if(required>stroke.capacity) {
             int capacity=required*2;
@@ -412,7 +433,7 @@ void build_history(bool redo) {
     cursor+=redo?1:-1;
     if(a->moves_road) build_road_refresh();
     build.road_points=0;
-    build.surface.sources=0;
+    build.surface.sources=0;build.energy_cached=false;
     build.moving=-1;build.moving_plant=false;build.has_start=false;
     if(build.parcel.width && !build_parcel_selected()) build.parcel=build_parcel_at(build.cx,build.cz,0,0);
     if(build.mode && (!build_lot() || build_lot()->type!=LOT_CUSTOM || build.parcel.type!=LOT_CUSTOM)) build_mode(BUILD_MACRO);

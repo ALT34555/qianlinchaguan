@@ -1,64 +1,64 @@
 {
   "tent_1004_room_1_antler": [
-    ["item_tent_tent_58",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0]
   ],
   "tent_1004_room_1_totem": [
-    ["item_tent_tent_59",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,1.11275964,1]
   ],
   "tent_1004_room_1_fur": [
-    ["item_tent_tent_60",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,0.89910979,1]
   ],
   "tent_1004_room_1_flags": [
-    ["item_tent_tent_61",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,1.13353116,1]
   ],
   "tent_1004_room_1_herbs": [
-    ["item_tent_tent_62",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,0.97922849,1]
   ],
   "tent_1004_room_1_bows": [
-    ["item_tent_tent_63",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,0.99406528,1]
   ],
   "tent_1004_room_1_saddles": [
-    ["item_tent_tent_60",0,-0.03,-0.01766689,0,1,1.07920792,1]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,0.97032641,1]
   ],
   "tent_1004_room_1_kumis": [
-    ["item_tent_tent_64",0,-0.03,-0.01766689,0]
+    ["item_tent_radialtent_1",0,-0.03,-0.01766689,0,1,1.0504451,1]
   ],
   "tent_1004_yard_1_campfire": [
-    ["item_fire_sources_campfire_6",0,-0.28000003,0.01630899,0]
+    ["item_fire_sources_spitfire_1",0,-0.28000003,0.01630899,0,0.85813453,0.7571368,0.5319174]
   ],
   "tent_1004_yard_1_campfire_pot": [
-    ["item_fire_sources_campfire_7",0.00484173,-0.29605625,-0.06732803,0]
+    ["item_fire_sources_tripodcauldron_1",0.00484173,-0.29605625,-0.06732803,0,1.15450778,1.53037652,1.21036532]
   ],
   "tent_1004_yard_1_workbench": [
-    ["item_workbenches_workbench_11",0,-0.29999998,0.02175001,0]
+    ["item_workbenches_toolrackbench_1",0,-0.29999998,0.02175001,0,1.33333333,1.86366569,2.13851852]
   ],
   "tent_1004_yard_1_livestock_pen": [
-    ["item_livestock_pen_6",0,-0.30000002,0.00525203,0]
+    ["item_livestock_railstockyard_1",0,-0.30000002,0.00525203,0]
   ],
   "tent_1004_room_2_khans": [
-    ["item_fire_sources_brazier_20",-3.01,-0.13231368,7.10909483,0],
-    ["item_fire_sources_brazier_20",3.01,-0.13231368,7.10909483,0],
-    ["item_tent_tent_65",0,-0.20461694,0.28104735,0]
+    ["item_fire_sources_tripodbrazier_1",-3.01,-0.13231368,7.10909483,0,1.21276596,1.41694288,1.21276596],
+    ["item_fire_sources_tripodbrazier_1",3.01,-0.13231368,7.10909483,0,1.21276596,1.41694288,1.21276596],
+    ["item_tent_radialtent_1",0,-0.20461694,0.28104735,0,1.92991546,1.87080623,2.01627174]
   ],
   "tent_1004_room_2_warrior": [
-    ["item_fire_sources_brazier_20",-3.01,-0.13231368,7.21054674,0],
-    ["item_fire_sources_brazier_20",3.01,-0.13231368,7.21054674,0],
-    ["item_tent_tent_66",0,-0.20374615,0.28149998,0]
+    ["item_fire_sources_tripodbrazier_1",-3.01,-0.13231368,7.21054674,0,1.21276596,1.41694288,1.21276596],
+    ["item_fire_sources_tripodbrazier_1",3.01,-0.13231368,7.21054674,0,1.21276596,1.41694288,1.21276596],
+    ["item_tent_radialtent_1",0,-0.20374615,0.28149998,0,1.95718571,1.6005181,2.04379814]
   ],
   "tent_1004_room_2_shaman": [
-    ["item_fire_sources_hearth_14",-3.53,-0.03334436,6.66,0],
-    ["item_tent_tent_67",0,-0.20353898,0.28029967,0]
+    ["item_fire_sources_stoneringlamp_1",-3.53,-0.03334436,6.66,0,0.92176961,0.90625184,0.78215647],
+    ["item_tent_radialtent_1",0,-0.20353898,0.28029967,0,1.90264521,1.94467033,1.98866478]
   ],
   "tent_1004_door_1_felt": [
-    ["item_doors_door_146",0,-2e-8,0.02,0]
+    ["item_decorating_framedcurtain_1",0,-2e-8,0.02,0]
   ],
   "tent_1004_door_1_wood": [
-    ["item_doors_double_door_1",0,-2e-8,0.02855951,0]
+    ["item_doors_ringleafdoor_1",0,-2e-8,0.02855951,0]
   ],
   "tent_1004_door_2_royal": [
-    ["item_doors_door_147",0,5e-8,0.02855951,0]
+    ["item_doors_ringleafdoor_1",0,5e-8,0.02855951,0,1.84375,1.61643836,1]
   ],
   "tent_1004_door_2_leather": [
-    ["item_doors_door_148",0,-2e-8,0.02855951,0]
+    ["item_doors_ringleafdoor_1",0,-2e-8,0.02855951,0,1.84375,1.51369863,1]
   ]
 }

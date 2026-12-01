@@ -1,13 +1,14 @@
 /* 区域起伏、局部模板与河源低丘 */
 #include "surface_detail.h"
+#include "core/math_util.h"
 #include "surface_coast.h"
 #include "surface_islands.h"
-#include "hydrology_lakes.h"
-#include "hydrology_river.h"
-#include "hydrology_archive.h"
+#include "hydrology/hydrology_lakes.h"
+#include "hydrology/hydrology_river.h"
+#include "hydrology/hydrology_archive.h"
 #include "gen/gen_noise.h"
-#include "gen/hydrology_balance.h"
-#include "gen/hydrology_dimensions.h"
+#include "hydrology/hydrology_balance.h"
+#include "hydrology/hydrology_dimensions.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -43,13 +44,12 @@ struct TerrainDetailCache {
     Index nodes,features,masks,heads;
     int node_buckets[4096],feature_buckets[1024],mask_buckets[8192],head_buckets[8192];
     Key node_keys[2048],feature_keys[512],mask_keys[4096],head_keys[4096];
-    double node_values[2048];
-    ReliefField node_fields[2048],grid_fields[4];
+    ReliefField node_fields[2048],grid_fields[16];
     Feature feature_values[512],nearby[27];
     Mask mask_values[4096];
     MacroCellPlan head_values[4096];
     int last_feature,feature_x,feature_y,feature_z,last_grid,grid_x,grid_z;
-    double grid[4],poles[5][2];
+    double poles[5][2];
     int pole_ready[5];
     unsigned long long node_hits,node_misses,feature_builds;
 };
@@ -206,11 +206,15 @@ static double local_landform_height(const MacroWorld *w,const double p[3],CliffM
     }
     double h=0;
     for (int k=0;k<27;k++) {
-        const Feature *f=&c->nearby[k]; if (!f->amplitude && (!mass || !f->cliff_kind)) continue;
+        const Feature *f=&c->nearby[k];
+        int has_cliff = (mass && f->cliff_kind);
+        if (!f->amplitude && !has_cliff) continue;
         double dx=x-f->x,dy=y-f->y,dz=z-f->z;
+        double d2=dx*dx+dy*dy+dz*dz;
+        if (d2 >= (has_cliff ? 1.06 : 0.91)) continue;
         double e=dx*f->east[0]+dy*f->east[1]+dz*f->east[2];
         double n=dx*f->north[0]+dy*f->north[1]+dz*f->north[2];
-        if(mass && f->cliff_kind) {
+        if (has_cliff) {
             double along=(e*gx-n*gz)*240,across=(e*gz+n*gx)*240+along*f->cliff_skew;
             double width=f->cliff_width*(across<0?1+f->cliff_skew:1-f->cliff_skew);
             double radial=(dx*f->normal[0]+dy*f->normal[1]+dz*f->normal[2])/.78;
@@ -219,10 +223,12 @@ static double local_landform_height(const MacroWorld *w,const double p[3],CliffM
             if(f->cliff_kind==1) { mass->toe+=weight*f->cliff_length;mass->apron+=weight*f->cliff_rise; }
             else mass->spur+=weight*f->cliff_length;
         }
-        double u=(e*f->cosine+n*f->sine)/f->rx;
-        double v=(dx*f->normal[0]+dy*f->normal[1]+dz*f->normal[2])/.95;
-        double a=(-e*f->sine+n*f->cosine)/f->rz,r=u*u+v*v+a*a;
-        if (r<1) {double u=1-r;h+=f->amplitude*u*u*u;}
+        if (f->amplitude && d2 < 0.91) {
+            double u=(e*f->cosine+n*f->sine)/f->rx;
+            double v=(dx*f->normal[0]+dy*f->normal[1]+dz*f->normal[2])/.95;
+            double a=(-e*f->sine+n*f->cosine)/f->rz,r=u*u+v*v+a*a;
+            if (r<1) {double u=1-r;h+=f->amplitude*u*u*u;}
+        }
     }
     return h;
 }
@@ -408,7 +414,6 @@ int qlcg_headwater_landform(const MacroWorld *w,int cell,HeadwaterLandform *out)
 }
 
 const HeadwaterPlan *qlcg_headwater_plan(const MacroWorld *w,int cell) {
-    if(qlcg_river_archive_terrain(w)<5) return NULL;
     MacroCellPlan *macro=(MacroCellPlan *)qlcg_macro_cell_plan(w,cell);
     if(!macro||!macro->head||!macro->source.valid) return NULL;
     HeadwaterPlan *p=&macro->headwater;
@@ -421,19 +426,6 @@ const HeadwaterPlan *qlcg_headwater_plan(const MacroWorld *w,int cell) {
         p=&macro->headwater;*p=built;p->state=ok?2:-1;
     }
     return p->state==2?p:NULL;
-}
-double qlcg_headwater_relief(const MacroWorld *w,double wx,double wz) {
-    if(qlcg_river_archive_terrain(w)>=5) return 0;
-    int cell=qlcg_macro_cell_at(w,wx,wz);
-    const MacroCellPlan *plan=qlcg_macro_cell_plan(w,cell);
-    if (!plan || !plan->source.valid || plan->source.amplitude<=0) return 0;
-    const SourcePlan *f=&plan->source;
-    SurfacePoint p=qlcg_frame_local(&f->frame,wx,wz);
-    double dx=p.x-f->x,dz=p.z-f->z,r=hypot(dx,dz)/f->radius;
-    if (r>=1) return 0;
-    double v=(-dx*f->dz+dz*f->dx)/f->radius;
-    double crown=1-smooth(r),fold=1-.12*smooth(r)*sin(v*5+f->phase);
-    return f->amplitude*crown*crown*fold;
 }
 
 double qlcg_detail_terrace_height(double h,double step,double transition) {
@@ -531,9 +523,8 @@ static ReliefField relief_field(const MacroWorld *w,double wx,double wz,SurfaceM
     if(base>0) {
         double east=qlcg_world_flat(w)?1:fmax(.01,cos(wz/w->radius));
         double slope=hypot(dx/east,dz),gx=slope>1e-8?dx/east/slope:1,gz=slope>1e-8?dz/slope:0;
-        CliffMass *mass=qlcg_river_archive_terrain(w)>=3?&field.mass:NULL;
-        field.detail=local_landform_height(w,p,mass,gx,gz)*fmin(g,1)*coast*pole+
-            qlcg_headwater_relief(w,wx,wz)*g*coast;
+        /* 加 0.0 保 +0.0 符号 */
+        field.detail=local_landform_height(w,p,&field.mass,gx,gz)*fmin(g,1)*coast*pole+0.0;
     }
     return field;
 }
@@ -547,7 +538,7 @@ static double formed_relief(const MacroWorld *w,double wx,double wz,const Relief
     double terrace=cliff_level(f->height,step,transition,&profile)+f->bend;
     double valley=base,gate=drainage_field(w,&c,wz,f->noise,strength,&valley,&profile);
     double detail=1-gate;
-    if(qlcg_river_archive_terrain(w)>=3 && gate>0) {
+    if(gate>0) {
         RiverDetailCandidates rivers;
         RiverValleySample valley;
         if(qlcg_river_detail_candidates(w,qlcg_macro_cell_at(w,wx,wz),&rivers))
@@ -557,46 +548,20 @@ static double formed_relief(const MacroWorld *w,double wx,double wz,const Relief
 }
 double qlcg_regional_relief(const MacroWorld *w,double wx,double wz) {
     SurfaceMacroContext context=qlcg_macro_context(w,wx,wz);
-    if (qlcg_river_archive_terrain(w)>=2) {
-        ReliefField field=relief_field(w,wx,wz,context);
-        return formed_relief(w,wx,wz,&field,context);
-    }
-    double p[3];sphere(w,wx,wz,w->circumference,p);
-    double base=qlcg_read_macro(w,&context,w->height),g=w->height_scale;
-    double uplift=clampd(qlcg_read_macro(w,&context,w->uplift),0,1);
-    double roughness=(base>0?18+uplift*150:12)*g;
-    const double scales[3]={12000,3000,750},weights[3]={.55,.30,.15};
-    const uint32_t seeds[3]={0x72656731u,0x72656732u,0x72656733u};
-    double broad=0,bands[3];
-    for (int k=0;k<3;k++) {
-        bands[k]=qlcg_base_noise_d(p[0]*w->radius/scales[k],p[1]*w->radius/scales[k],p[2]*w->radius/scales[k],w->opt.seed^seeds[k]);
-        broad+=bands[k]*weights[k];
-    }
-    broad*=roughness;
-    double pole=context.pole>=0?context.pole:1;
-    double coast=smooth((base-4)/(40*g));
-    double terrain=base+smooth(fabs(base)/(160*g))*broad;
-    double step=fmin(160,60*g),bend=step*(bands[0]*.04+bands[1]*.025);
-    double phase=terrain/fmax(1,step),transition=.045+.0125*(bands[2]+1);
-    double terrace=(floor(phase)+smooth((phase-floor(phase)-.5)/transition+.5))*step+bend;
-    double strength=smooth((uplift-.18)/.5)*coast*pole;
-    double valley=base,gate=qlcg_river_archive_terrain(w)?drainage_field(w,&context,wz,bands[0],strength,&valley,NULL):0;
-    return mix(mix(terrain,terrace,strength),valley,gate)-base+
-        (base>0&&gate<1?qlcg_local_landform_height(w,p)*fmin(g,1)*coast*pole*(1-gate):0)+
-        (base>0&&gate<1?qlcg_headwater_relief(w,wx,wz)*g*coast*(1-gate):0);
+    ReliefField field=relief_field(w,wx,wz,context);
+    return formed_relief(w,wx,wz,&field,context);
 }
 
-static double relief_node(const MacroWorld *w,struct TerrainDetailCache *c,int x,int z) {
-    double W=w->circumference/32.0; if(!qlcg_world_flat(w)) x=(int)(mod(x+W/2,W)-W/2);
-    int created,k=lookup(&c->nodes,x,0,z,&created);
-    if (created) {
-        c->node_misses++;
-        c->node_values[k]=qlcg_regional_relief(w,x*32.0,clampd(z*32.0,-qlcg_world_depth(w)/2,qlcg_world_depth(w)/2));
-    } else c->node_hits++;
-    return c->node_values[k];
-}
 static ReliefField field_node(const MacroWorld *w,struct TerrainDetailCache *c,int x,int z) {
-    double W=w->circumference/32.0;if(!qlcg_world_flat(w)) x=(int)(mod(x+W/2,W)-W/2);
+    double W=w->circumference/32.0;
+    if(!qlcg_world_flat(w)) {
+        if(z < -W/4 || z > W/4) {
+            z=(int)(mod(z+W/2,W)-W/2);
+            if(z>W/4) { z=(int)(W/2-z);x+=(int)(W/2); }
+            if(z<-W/4) { z=(int)(-W/2-z);x+=(int)(W/2); }
+        }
+        x=(int)(mod(x+W/2,W)-W/2);
+    }
     int created,k=lookup(&c->nodes,x,0,z,&created);
     if(created) {
         c->node_misses++;
@@ -605,10 +570,20 @@ static ReliefField field_node(const MacroWorld *w,struct TerrainDetailCache *c,i
     } else c->node_hits++;
     return c->node_fields[k];
 }
-static ReliefField mix_field(ReliefField a,ReliefField b,double t) {
-    return (ReliefField){mix(a.height,b.height,t),mix(a.detail,b.detail,t),mix(a.bend,b.bend,t),
-        mix(a.shape,b.shape,t),mix(a.noise,b.noise,t),mix(a.grade,b.grade,t),
-        {mix(a.mass.toe,b.mass.toe,t),mix(a.mass.spur,b.mass.spur,t),mix(a.mass.apron,b.mass.apron,t)}};
+static ReliefField cubic_field(const ReliefField nodes[16],double x,double z) {
+    double height[4][4],detail[4][4],bend[4][4],shape[4][4],noise[4][4],grade[4][4];
+    double toe[4][4],spur[4][4],apron[4][4];
+    for(int row=0;row<4;row++) for(int col=0;col<4;col++) {
+        const ReliefField *n=nodes+row*4+col;
+        height[row][col]=n->height;detail[row][col]=n->detail;bend[row][col]=n->bend;
+        shape[row][col]=n->shape;noise[row][col]=n->noise;grade[row][col]=n->grade;
+        toe[row][col]=n->mass.toe;spur[row][col]=n->mass.spur;apron[row][col]=n->mass.apron;
+    }
+    return (ReliefField){
+        qlcg_monotone_bicubic(height,x,z),qlcg_monotone_bicubic(detail,x,z),
+        qlcg_monotone_bicubic(bend,x,z),qlcg_monotone_bicubic(shape,x,z),
+        qlcg_monotone_bicubic(noise,x,z),qlcg_monotone_bicubic(grade,x,z),
+        {qlcg_monotone_bicubic(toe,x,z),qlcg_monotone_bicubic(spur,x,z),qlcg_monotone_bicubic(apron,x,z)}};
 }
 double qlcg_sampled_regional_relief(const MacroWorld *w,double wx,double wz) {
     double C=w->circumference;
@@ -621,22 +596,13 @@ double qlcg_sampled_regional_relief(const MacroWorld *w,double wx,double wz) {
     int ix=(int)floor(wx/32),iz=(int)floor(wz/32);
     double tx=wx/32-ix,tz=wz/32-iz;
     struct TerrainDetailCache *c=cache_at(w); if (!c) return qlcg_regional_relief(w,wx,wz);
-    if(qlcg_river_archive_terrain(w)>=2) {
-        if(!c->last_grid || c->grid_x!=ix || c->grid_z!=iz) {
-            c->grid_fields[0]=field_node(w,c,ix,iz);c->grid_fields[1]=field_node(w,c,ix+1,iz);
-            c->grid_fields[2]=field_node(w,c,ix,iz+1);c->grid_fields[3]=field_node(w,c,ix+1,iz+1);
-            c->grid_x=ix;c->grid_z=iz;c->last_grid=1;
-        }
-        ReliefField field=mix_field(mix_field(c->grid_fields[0],c->grid_fields[1],tx),
-            mix_field(c->grid_fields[2],c->grid_fields[3],tx),tz);
-        return formed_relief(w,wx,wz,&field,qlcg_macro_context(w,wx,wz));
+    if(!c->last_grid || c->grid_x!=ix || c->grid_z!=iz) {
+        for(int row=0;row<4;row++) for(int col=0;col<4;col++)
+            c->grid_fields[row*4+col]=field_node(w,c,ix+col-1,iz+row-1);
+        c->grid_x=ix;c->grid_z=iz;c->last_grid=1;
     }
-    if (!c->last_grid || c->grid_x!=ix || c->grid_z!=iz) {
-        c->grid[0]=relief_node(w,c,ix,iz); c->grid[1]=relief_node(w,c,ix+1,iz);
-        c->grid[2]=relief_node(w,c,ix,iz+1); c->grid[3]=relief_node(w,c,ix+1,iz+1);
-        c->grid_x=ix; c->grid_z=iz; c->last_grid=1;
-    }
-    return mix(mix(c->grid[0],c->grid[1],tx),mix(c->grid[2],c->grid[3],tx),tz);
+    ReliefField field=cubic_field(c->grid_fields,tx,tz);
+    return formed_relief(w,wx,wz,&field,qlcg_macro_context(w,wx,wz));
 }
 static double natural_coast(const MacroWorld *w,double wx,double wz,const SurfaceMacroContext *context,
                             CoastSample *out,int headwater) {
@@ -648,7 +614,7 @@ static double natural_coast(const MacroWorld *w,double wx,double wz,const Surfac
     double p[3];sphere(w,wx,wz,w->circumference,p);
     double base=qlcg_read_macro(w,&c,w->height),g=w->height_scale,r=w->radius;
     double fine=qlcg_base_noise_d(p[0]*r/42,p[1]*r/42,p[2]*r/42,w->opt.seed^0x64657461u)*1.5*g*smooth(fabs(base)/(30*g));
-    if(qlcg_river_archive_terrain(w)) fine*=1-drainage_field(w,&c,wz,0,0,NULL,NULL);
+    fine*=1-drainage_field(w,&c,wz,0,0,NULL,NULL);
     double warp=clampd(fine,-8,8);
     double height=base+qlcg_sampled_regional_relief(w,wx+warp*.8,wz-warp*.6)+fine;
     /* 单格海岛模板在这一层替换，3D、舆图与探针同源 */
@@ -656,7 +622,7 @@ static double natural_coast(const MacroWorld *w,double wx,double wz,const Surfac
     CoastSample coast={.height=island};
     if(!qlcg_island_coast(w,wx,wz,height,&coast.height))
         coast=qlcg_coast_surface(w,&c,wx,wz,base,height);
-    if(headwater&&coast.height>0&&qlcg_river_archive_terrain(w)>=5)
+    if(headwater&&coast.height>0)
         coast.height=qlcg_headwater_height(w,wx,wz,coast.height);
     if(out) *out=coast;
     return coast.height;

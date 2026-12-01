@@ -13,7 +13,8 @@ enum {
 /* 花穗与果穗 */
 enum {
     SHUI_HEAD_NONE = 0, SHUI_HEAD_SPIKE, SHUI_HEAD_PANICLE,
-    SHUI_HEAD_SPADIX, SHUI_HEAD_UMBEL, SHUI_HEAD_POD
+    SHUI_HEAD_SPADIX, SHUI_HEAD_UMBEL, SHUI_HEAD_POD,
+    SHUI_HEAD_VALLISNERIA, SHUI_HEAD_BERRY
 };
 
 /* 水生建模配置 */
@@ -37,5 +38,6 @@ typedef struct {
 
 ShuiSeason qlcg_pa_shui_season(const PdDef *def, int season, const ShuiProfile *p);
 void qlcg_pa_build_shui(LpBuilder *b, const PdDef *def, int season, int form, const ShuiProfile *p);
+void qlcg_pa_lotus_bloom(LpBuilder *b, const PdDef *def, const double at[3], double radius, LpRng *rng);
 
 #endif

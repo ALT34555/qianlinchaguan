@@ -6,7 +6,7 @@
 
 /* 材质基色：冰封/寒带/温带/亚热/热带 */
 static const float BAND_GRASS[QLCG_GROUND_BAND_N][3] = {
-    { 138, 146, 126 }, { 130, 144, 118 }, { 122, 138, 92 }, { 122, 140, 86 }, { 140, 152, 88 }
+    { 138, 146, 126 }, { 129, 145, 118 }, { 120, 140, 93 }, { 120, 142, 87 }, { 138, 153, 89 }
 };
 static const float BAND_SOIL[QLCG_GROUND_BAND_N][3] = {
     { 172, 171, 150 }, { 165, 163, 148 }, { 150, 128, 96 }, { 158, 132, 94 }, { 146, 104, 74 }
@@ -47,22 +47,31 @@ void qlcg_ground_tex_at(float wx, float wz, uint32_t seed, int band, float out[3
     const float *gr = BAND_GRASS[band];
     const float *so = BAND_SOIL[band];
     const float *gv = BAND_GRAVEL[band];
-    /* 32/8/2/0.5m 四层，内为整数格 */
+    const float span = QLCG_GROUND_TEX_SPAN;
+    wx -= floorf(wx / span) * span;
+    wz -= floorf(wz / span) * span;
     float n32 = pnoise(wx / 32.0f, wz / 32.0f, 8, seed ^ 0x11u);
     float n8  = pnoise(wx / 8.0f,  wz / 8.0f,  32, seed ^ 0x22u);
-    float n2  = pnoise(wx / 2.0f,  wz / 2.0f, 128, seed ^ 0x33u);
-    float n05 = pnoise(wx / 0.5f, wz / 0.5f, 512, seed ^ 0x44u);
+    /* 细纹错开格网方向，保持整图周期 */
+    float x = wx + 1.10f * n8 + 0.65f * n32;
+    float z = wz - 0.73f * n8 + 1.03f * n32;
+    float n2 = pnoise((4.0f * x + 3.0f * z) * (26.0f / span),
+                      (4.0f * z - 3.0f * x) * (26.0f / span), 26, seed ^ 0x33u);
+    float n05 = pnoise((4.0f * x - 3.0f * z) * (102.0f / span),
+                       (4.0f * z + 3.0f * x) * (102.0f / span), 102, seed ^ 0x44u);
 
-    float soil_base = qlcg_clampf(0.34f + n32 * 0.30f + n8 * 0.18f, 0.0f, 1.0f);
-    float tuft  = ss(-0.16f, 0.20f, n2);
-    float stone = ss(0.10f, 0.34f, n05 + soil_base * 0.22f) * (0.35f + 0.45f * soil_base);
-    float k = 1.0f + n05 * 0.11f + n2 * 0.07f;
+    float soil_base = qlcg_clampf(0.35f + n32 * 0.25f + n8 * 0.15f, 0.0f, 1.0f);
+    float patch = ss(-0.13f, 0.46f, n8 * 0.66f + n32 * 0.34f);
+    float tuft = ss(-0.25f, 0.30f, n2 * 0.68f + n05 * 0.42f);
+    float stone = ss(0.13f, 0.46f, n05 + soil_base * 0.22f) *
+                  (0.35f + 0.45f * soil_base) * (0.48f + 0.52f * patch);
+    float k = 1.008f + (0.23f + 0.77f * patch) * (n05 * 0.095f + n2 * 0.025f + (tuft - 0.5f) * 0.055f);
 
     for (int ch = 0; ch < 3; ch++) {
         float c = gr[ch];
         c += (so[ch] - c) * soil_base * 0.74f;
         c += (gv[ch] - c) * stone * 0.70f;
-        c *= k * (0.92f + tuft * 0.18f);
+        c *= k;
         out[ch] = qlcg_clampf(c, 0.0f, 255.0f);
     }
 }
@@ -82,6 +91,46 @@ void qlcg_ground_tex_build(uint8_t *rgb, int px, float span, int band, uint32_t 
             rgb[o + 2] = (uint8_t)qlcg_clampi((int)(c[2] + 0.5f), 0, 255);
         }
     }
+}
+
+bool qlcg_ground_grain_build(uint8_t *rgba, uint32_t seed) {
+    const int px = QLCG_GROUND_GRAIN_PX;
+    float (*height)[2] = malloc((size_t)px * px * sizeof(*height));
+    if (!height) return false;
+
+    for (int z = 0; z < px; z++) for (int x = 0; x < px; x++) {
+        float u = (x + 0.5f) / px, v = (z + 0.5f) / px;
+        float patch = ss(-0.26f, 0.39f, 0.70f * pnoise(6*u, 6*v, 6, seed) +
+                                       0.30f * pnoise(14*u, 14*v, 14, seed + 1));
+        float a = u + 0.022f * pnoise(15*u, 15*v, 15, seed + 2);
+        float b = v + 0.022f * pnoise(16*u, 16*v, 16, seed + 3);
+        float clod = fmaxf(0.05f, 0.69f * pnoise(26*a, 26*b, 26, seed + 4) +
+                                  0.31f * pnoise(45*a, 45*b, 45, seed + 5));
+        clod *= 0.55f + 0.45f * clod;
+        size_t at = (size_t)z * px + x;
+        height[at][0] = (0.0021f + 0.0092f * patch) * clod +
+                        (0.0008f + 0.0013f * patch) * pnoise(68*u, 68*v, 68, seed + 6);
+        height[at][1] = (0.0011f + 0.0019f * patch) * pnoise(96*u, 96*v, 96, seed + 7) +
+                         0.00045f * pnoise(112*u, 112*v, 112, seed + 8);
+    }
+
+    /* RG 为土团坡度，BA 为细砂坡度 */
+    const float scale = 255.0f * px / (2.0f * QLCG_GROUND_GRAIN_SPAN);
+    for (int z = 0; z < px; z++) for (int x = 0; x < px; x++) {
+        size_t row = (size_t)z * px;
+        size_t left = row + (x + px - 1) % px, right = row + (x + 1) % px;
+        size_t back = (size_t)((z + px - 1) % px) * px + x;
+        size_t front = (size_t)((z + 1) % px) * px + x;
+        uint8_t *dst = rgba + 4 * (row + x);
+        for (int layer = 0; layer < 2; layer++) {
+            float dx = (height[right][layer] - height[left][layer]) * scale;
+            float dz = (height[front][layer] - height[back][layer]) * scale;
+            dst[2*layer] = (uint8_t)qlcg_clampi((int)lroundf(128.0f + dx), 0, 255);
+            dst[2*layer + 1] = (uint8_t)qlcg_clampi((int)lroundf(128.0f + dz), 0, 255);
+        }
+    }
+    free(height);
+    return true;
 }
 
 /* 单片砾屑跨贴图边缘连续落印 */
@@ -146,4 +195,104 @@ void qlcg_cave_soil_build(uint8_t *rgb, int px, uint32_t seed) {
         }
     }
     bake_cave_grit(rgb, px, seed + 8);
+}
+
+/* 周期细胞距离，供焦散与泡沫 */
+static float pworley(float u, float v, int n, uint32_t s, float *out_edge) {
+    float gu = u * (float)n, gv = v * (float)n;
+    int ix = (int)floorf(gu), iz = (int)floorf(gv);
+    float f1 = 1e9f, f2 = 1e9f;
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int cx = ix + dx, cz = iz + dz;
+            float jx = 0.5f + 0.38f * phash(cx, cz, n, s);
+            float jz = 0.5f + 0.38f * phash(cx, cz, n, s + 101u);
+            float rx = ((float)cx + jx) - gu, rz = ((float)cz + jz) - gv;
+            float d = sqrtf(rx * rx + rz * rz);
+            if (d < f1) { f2 = f1; f1 = d; }
+            else if (d < f2) { f2 = d; }
+        }
+    }
+    if (out_edge) *out_edge = f2 - f1;
+    return f1;
+}
+
+/* 水面细节图：RG法线坡度，B焦散，A泡沫 */
+bool qlcg_water_detail_build(uint8_t *rgba, uint32_t seed) {
+    if (!rgba) return false;
+    const int px = QLCG_WATER_DETAIL_PX;
+    const float tau = 2.0f * QLCG_PI;
+    float *height = malloc((size_t)px * px * sizeof(float));
+    if (!height) return false;
+
+    for (int z = 0; z < px; z++) {
+        for (int x = 0; x < px; x++) {
+            float u = (x + 0.5f) / px, v = (z + 0.5f) / px;
+            float wu = u + 0.045f * pnoise(4.0f * u, 4.0f * v, 4, seed + 1u);
+            float wv = v + 0.045f * pnoise(4.0f * u, 4.0f * v, 4, seed + 2u);
+            static const int kx[4] = { 2, -1, 3, -2 }, kz[4] = { 1, 3, -2, -3 };
+            static const float amp[4] = { 0.34f, 0.27f, 0.20f, 0.16f };
+            static const float ph[4] = { 0.4f, 1.9f, 3.7f, 5.1f };
+            float h = 0.0f;
+            for (int k = 0; k < 4; k++) {
+                float w = sinf(tau * (kx[k] * wu + kz[k] * wv) + ph[k]);
+                h += amp[k] * (w + 0.22f * w * w);
+            }
+            h += 0.30f * pnoise(8.0f * u, 8.0f * v, 8, seed + 3u);
+            h += 0.16f * pnoise(16.0f * u, 16.0f * v, 16, seed + 4u);
+            h += 0.07f * pnoise(32.0f * u, 32.0f * v, 32, seed + 5u);
+            height[(size_t)z * px + x] = h;
+        }
+    }
+
+    float max_grad = 1e-4f;
+    for (int z = 0; z < px; z++) {
+        size_t row = (size_t)z * px;
+        size_t back = (size_t)((z + px - 1) % px) * px;
+        size_t front = (size_t)((z + 1) % px) * px;
+        for (int x = 0; x < px; x++) {
+            int xl = (x + px - 1) % px, xr = (x + 1) % px;
+            float gx = (height[row + xr] - height[row + xl]) * 0.5f;
+            float gz = (height[front + x] - height[back + x]) * 0.5f;
+            max_grad = fmaxf(max_grad, fmaxf(fabsf(gx), fabsf(gz)));
+        }
+    }
+
+    const float gscale = 120.0f / max_grad;
+    for (int z = 0; z < px; z++) {
+        size_t row = (size_t)z * px;
+        size_t back = (size_t)((z + px - 1) % px) * px;
+        size_t front = (size_t)((z + 1) % px) * px;
+        for (int x = 0; x < px; x++) {
+            int xl = (x + px - 1) % px, xr = (x + 1) % px;
+            float gx = (height[row + xr] - height[row + xl]) * 0.5f;
+            float gz = (height[front + x] - height[back + x]) * 0.5f;
+            float u = (x + 0.5f) / px, v = (z + 0.5f) / px;
+            float wu = u + 0.045f * pnoise(4.0f * u, 4.0f * v, 4, seed + 1u);
+            float wv = v + 0.045f * pnoise(4.0f * u, 4.0f * v, 4, seed + 2u);
+            float e0 = 0.0f, e1 = 0.0f;
+            float f0 = pworley(wu, wv, 8, seed + 10u, &e0);
+            float f1 = pworley(u, v, 14, seed + 11u, &e1);
+            float cell0 = powf(qlcg_clampf(f0, 0.0f, 1.0f), 1.55f);
+            float cell1 = powf(qlcg_clampf(f1, 0.0f, 1.0f), 1.45f);
+            float ridge = 0.65f * (1.0f - ss(0.0f, 0.26f, e0)) + 0.35f * (1.0f - ss(0.0f, 0.24f, e1));
+            float caust = qlcg_clampf(0.55f * (0.65f * cell0 + 0.35f * cell1) + 0.55f * ridge, 0.0f, 1.0f);
+
+            float ef = 0.0f;
+            float ff = pworley(wu, wv, 10, seed + 20u, &ef);
+            float lace = 1.0f - ss(0.06f, 0.46f, ff);
+            float fn = 0.5f + 0.26f * pnoise(10.0f * wu, 10.0f * wv, 10, seed + 21u)
+                             + 0.16f * pnoise(22.0f * u, 22.0f * v, 22, seed + 22u)
+                             + 0.10f * pnoise(44.0f * u, 44.0f * v, 44, seed + 23u);
+            float foam = qlcg_clampf(0.58f * lace + 0.46f * fn - 0.08f, 0.0f, 1.0f);
+
+            uint8_t *dst = rgba + 4 * (row + x);
+            dst[0] = (uint8_t)qlcg_clampi((int)lroundf(128.0f + gx * gscale), 0, 255);
+            dst[1] = (uint8_t)qlcg_clampi((int)lroundf(128.0f + gz * gscale), 0, 255);
+            dst[2] = (uint8_t)qlcg_clampi((int)lroundf(255.0f * caust), 0, 255);
+            dst[3] = (uint8_t)qlcg_clampi((int)lroundf(255.0f * foam), 0, 255);
+        }
+    }
+    free(height);
+    return true;
 }

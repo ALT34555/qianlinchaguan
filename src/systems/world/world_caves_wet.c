@@ -1,6 +1,6 @@
 #include "world_caves_internal.h"
-#include "hydrology_river_internal.h"
-#include "hydrology_sources.h"
+#include "hydrology/hydrology_river_internal.h"
+#include "hydrology/hydrology_sources.h"
 #include "surface_coast.h"
 #include "surface_internal.h"
 

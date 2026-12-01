@@ -1,4 +1,7 @@
 #include "nong_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(nong, zhuma, FORB, HERBACEOUS, 4, 4, FORM_SITE_FIBER | FORM_SITE_SNOW, 0);
 
 /* 苎麻：南方传统纤维作物 */
 void qlcg_plant_nong_zhuma(LpBuilder *b, const PdDef *def, int season, int form) {

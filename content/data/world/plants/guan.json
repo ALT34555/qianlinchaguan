@@ -1,0 +1,1264 @@
+{
+  "plants": [
+    {
+      "id": "guan.aili",
+      "archetype": "shrub",
+      "climate": "cold",
+      "name": "矮桦",
+      "latin": "aihua",
+      "seed": 510,
+      "tags": [
+        "naihan_0",
+        "chai"
+      ],
+      "params": {
+        "height": 0.7,
+        "canopy": 0.8,
+        "blobs": 4,
+        "petals": 4,
+        "snow": 0.14,
+        "snowOn": [
+          "canopy",
+          "ground"
+        ],
+        "stems": 4,
+        "spread": 0.5
+      },
+      "palette": {
+        "foliage": "canopy",
+        "foliageDark": "foliageDark"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.aili@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.aili@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.aili@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.aili@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.aili@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.baici",
+      "archetype": "bramble",
+      "climate": "temperate",
+      "name": "白刺",
+      "latin": "Baici",
+      "seed": 38,
+      "params": {
+        "height": 1.15,
+        "spread": 1.15,
+        "stems": 8,
+        "blobs": 5,
+        "thorns": 1,
+        "bloomCount": 5,
+        "petals": 5,
+        "fruitCount": 6,
+        "fruitRadius": 0.08,
+        "snow": 0.14,
+        "snowOn": [
+          "canopy"
+        ],
+        "fruitStyle": "cluster",
+        "twigs": 2
+      },
+      "palette": {
+        "barkLight": "barkPale",
+        "thorn": "barkPale",
+        "foliage": "salineFoliage",
+        "foliageDark": "salineFoliageDark",
+        "bloom": "bloomWhite",
+        "fruit": "fruit"
+      },
+      "tags": [
+        "naire_1",
+        "naiyan_1",
+        "naigan_1",
+        "kaihua",
+        "jieguo",
+        "chai"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.baici@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.28,
+        "spread": 0.28,
+        "trunkRadius": 0.05,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.baici@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 0.63,
+        "spread": 0.63,
+        "snow": 0.08
+      }
+    },
+    {
+      "id": "guan.baici@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 7
+      }
+    },
+    {
+      "id": "guan.baici@fruiting",
+      "state": "fruiting",
+      "params": {
+        "fruitCount": 8,
+        "fruitScale": 1.2
+      }
+    },
+    {
+      "id": "guan.baici@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 0.94,
+        "spread": 0.94,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.chengliu",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "柽柳",
+      "latin": "Chengliu",
+      "seed": 35,
+      "params": {
+        "height": 2.1,
+        "canopy": 1.35,
+        "blobs": 6,
+        "stems": 5,
+        "spread": 0.7,
+        "aspect": 1.25,
+        "leafPetals": 10,
+        "bloomCount": 10,
+        "bloomRadius": 0.14,
+        "petals": 5,
+        "fruitless": true,
+        "snow": 0.14,
+        "snowOn": [
+          "canopy"
+        ],
+        "form": "upright",
+        "leafShape": "needle",
+        "flowerStyle": "spike",
+        "twigs": 1
+      },
+      "palette": {
+        "barkLight": "tamariskBark",
+        "foliage": "salineFoliage",
+        "foliageDark": "salineFoliageDark",
+        "bloom": "bloomPink"
+      },
+      "tags": [
+        "naire_1",
+        "naiyan_1",
+        "naigan_1",
+        "nailao_1",
+        "kaihua",
+        "chai",
+        "guzhuo"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.chengliu@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.5,
+        "canopy": 0.32,
+        "spread": 0.17,
+        "trunkRadius": 0.06,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.chengliu@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 1.16,
+        "canopy": 0.74,
+        "spread": 0.38,
+        "snow": 0.08
+      }
+    },
+    {
+      "id": "guan.chengliu@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 14
+      }
+    },
+    {
+      "id": "guan.chengliu@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.72,
+        "canopy": 1.1,
+        "spread": 0.56,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.dujuan",
+      "archetype": "shrub",
+      "climate": "subtropical",
+      "name": "杜鹃",
+      "latin": "dujuan",
+      "seed": 506,
+      "tags": [
+        "kaihua",
+        "chai"
+      ],
+      "params": {
+        "height": 1.2,
+        "canopy": 0.95,
+        "blobs": 5,
+        "bloomCount": 8,
+        "stems": 3,
+        "spread": 0.6
+      },
+      "palette": {
+        "foliage": "foliageDark",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomPink"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.dujuan@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.dujuan@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.dujuan@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.dujuan@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.dujuan@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.fusang",
+      "archetype": "shrub",
+      "climate": "tropical",
+      "name": "扶桑",
+      "latin": "fusang",
+      "seed": 507,
+      "tags": [
+        "naire_2",
+        "kaihua",
+        "chai"
+      ],
+      "params": {
+        "height": 2.1,
+        "canopy": 1.25,
+        "blobs": 5,
+        "bloomCount": 7,
+        "stems": 3,
+        "spread": 0.7
+      },
+      "palette": {
+        "foliage": "jungle",
+        "foliageDark": "jungleDark",
+        "canopy": "jungle",
+        "bloom": "bloomRed"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.fusang@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.fusang@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.fusang@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.fusang@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.fusang@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.guanggun",
+      "archetype": "shrub",
+      "climate": "tropical",
+      "name": "光棍树",
+      "latin": "Guanggunshu",
+      "seed": 55,
+      "params": {
+        "height": 1.9,
+        "canopy": 1.15,
+        "blobs": 5,
+        "stems": 8,
+        "spread": 0.65,
+        "aspect": 1.1,
+        "leafPetals": 4,
+        "bloomCount": 3,
+        "petals": 4,
+        "fruitless": true,
+        "snow": 0,
+        "form": "sparse",
+        "leafShape": "needle",
+        "twigs": 3
+      },
+      "palette": {
+        "barkLight": "bamboo",
+        "foliage": "bamboo",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomGold"
+      },
+      "tags": [
+        "naire_0",
+        "naigan_0",
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.guanggun@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.45,
+        "canopy": 0.28,
+        "spread": 0.16,
+        "trunkRadius": 0.05,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.guanggun@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 1.05,
+        "canopy": 0.63,
+        "spread": 0.36
+      }
+    },
+    {
+      "id": "guan.guanggun@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 5
+      }
+    },
+    {
+      "id": "guan.guanggun@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.55,
+        "canopy": 0.94,
+        "spread": 0.53,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.heiguo",
+      "archetype": "bramble",
+      "climate": "cold",
+      "name": "黑果枸杞",
+      "latin": "Heiguogouqi",
+      "seed": 37,
+      "params": {
+        "height": 1.25,
+        "spread": 1.05,
+        "stems": 7,
+        "blobs": 5,
+        "thorns": 1,
+        "bloomCount": 5,
+        "petals": 5,
+        "fruitCount": 7,
+        "fruitRadius": 0.08,
+        "snow": 0.16,
+        "snowOn": [
+          "canopy",
+          "ground"
+        ],
+        "fruitStyle": "cluster",
+        "twigs": 2
+      },
+      "palette": {
+        "barkLight": "barkPale",
+        "thorn": "thorn",
+        "foliage": "salineFoliage",
+        "foliageDark": "salineFoliageDark",
+        "bloom": "bloom",
+        "fruit": "berryDark"
+      },
+      "tags": [
+        "naihan_1",
+        "naiyan_1",
+        "naigan_1",
+        "kaihua",
+        "jieguo",
+        "chai"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.heiguo@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.3,
+        "spread": 0.25,
+        "trunkRadius": 0.05,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.heiguo@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 0.69,
+        "spread": 0.58,
+        "snow": 0.09
+      }
+    },
+    {
+      "id": "guan.heiguo@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 7
+      }
+    },
+    {
+      "id": "guan.heiguo@fruiting",
+      "state": "fruiting",
+      "params": {
+        "fruitCount": 9,
+        "fruitScale": 1.22
+      }
+    },
+    {
+      "id": "guan.heiguo@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.02,
+        "spread": 0.86,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.huanglu",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "黄栌",
+      "latin": "huanglu",
+      "seed": 503,
+      "tags": [
+        "chai"
+      ],
+      "params": {
+        "height": 2.4,
+        "canopy": 1.5,
+        "blobs": 6,
+        "bloomCount": 4,
+        "stems": 4,
+        "spread": 0.7
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomWhite"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.huanglu@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.huanglu@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.huanglu@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.huanglu@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.huanglu@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.jianma",
+      "archetype": "succulent",
+      "climate": "tropical",
+      "name": "剑麻",
+      "latin": "Jianma",
+      "seed": 56,
+      "params": {
+        "height": 1.45,
+        "spread": 0.88,
+        "layers": 4,
+        "blobs": 7,
+        "thorns": 1,
+        "bloomCount": 4,
+        "petals": 5,
+        "fruitless": true,
+        "snow": 0,
+        "form": "rosette",
+        "flowerStyle": "spike"
+      },
+      "palette": {
+        "foliage": "salineFoliage",
+        "foliageDark": "salineFoliageDark",
+        "thorn": "barkDark",
+        "bloom": "bloomWhite"
+      },
+      "tags": [
+        "naire_1",
+        "naigan_1",
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.jianma@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.35,
+        "spread": 0.21,
+        "trunkRadius": 0.04,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.jianma@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 0.8,
+        "spread": 0.48
+      }
+    },
+    {
+      "id": "guan.jianma@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 6
+      }
+    },
+    {
+      "id": "guan.jianma@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.18,
+        "spread": 0.72,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.lianqiao",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "连翘",
+      "latin": "lianqiao",
+      "seed": 502,
+      "tags": [
+        "kaihua",
+        "chai"
+      ],
+      "params": {
+        "height": 1.5,
+        "canopy": 1.15,
+        "blobs": 5,
+        "petals": 4,
+        "bloomCount": 6,
+        "stems": 4,
+        "spread": 0.6
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "canopy",
+        "bloom": "bloomGold"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.lianqiao@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.lianqiao@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.lianqiao@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.lianqiao@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.lianqiao@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.moli",
+      "archetype": "shrub",
+      "climate": "subtropical",
+      "name": "茉莉",
+      "latin": "moli",
+      "seed": 505,
+      "tags": [
+        "kaihua",
+        "chai"
+      ],
+      "params": {
+        "height": 1.1,
+        "canopy": 0.8,
+        "blobs": 4,
+        "bloomCount": 7,
+        "stems": 4,
+        "spread": 0.5
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomWhite"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.moli@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.moli@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.moli@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.moli@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.moli@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.shamomeigui",
+      "archetype": "shrub",
+      "climate": "tropical",
+      "name": "沙漠玫瑰",
+      "latin": "Shamomeigui",
+      "seed": 57,
+      "params": {
+        "height": 1.35,
+        "canopy": 0.95,
+        "blobs": 4,
+        "stems": 4,
+        "spread": 0.52,
+        "aspect": 1.15,
+        "bloomCount": 8,
+        "bloomRadius": 0.18,
+        "petals": 5,
+        "fruitless": true,
+        "snow": 0,
+        "form": "sparse",
+        "leafShape": "oval",
+        "twigs": 2,
+        "rootFlare": 0.4
+      },
+      "palette": {
+        "barkLight": "barkPale",
+        "foliage": "jungle",
+        "foliageDark": "jungleDark",
+        "bloom": "bloomRed"
+      },
+      "tags": [
+        "naire_1",
+        "naigan_1",
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.shamomeigui@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.32,
+        "canopy": 0.23,
+        "spread": 0.13,
+        "trunkRadius": 0.04,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.shamomeigui@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 0.74,
+        "canopy": 0.52,
+        "spread": 0.29
+      }
+    },
+    {
+      "id": "guan.shamomeigui@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 11
+      }
+    },
+    {
+      "id": "guan.shamomeigui@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.1,
+        "canopy": 0.78,
+        "spread": 0.42,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.suosuo",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "梭梭",
+      "latin": "Suosuo",
+      "seed": 36,
+      "params": {
+        "height": 2.2,
+        "canopy": 1.28,
+        "blobs": 5,
+        "stems": 6,
+        "spread": 0.65,
+        "aspect": 1.15,
+        "jitter": 0.26,
+        "bloomCount": 5,
+        "petals": 4,
+        "fruitCount": 4,
+        "snow": 0.15,
+        "snowOn": [
+          "canopy",
+          "ground"
+        ],
+        "form": "sparse",
+        "leafShape": "needle",
+        "twigs": 3
+      },
+      "palette": {
+        "barkLight": "barkPale",
+        "foliage": "salineFoliage",
+        "foliageDark": "salineFoliageDark",
+        "bloom": "bloomGold",
+        "fruit": "grainPale"
+      },
+      "tags": [
+        "naihan_1",
+        "naire_1",
+        "naiyan_1",
+        "naigan_1",
+        "kaihua",
+        "chai"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.suosuo@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.52,
+        "canopy": 0.3,
+        "spread": 0.16,
+        "trunkRadius": 0.06,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.suosuo@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 1.2,
+        "canopy": 0.7,
+        "spread": 0.36,
+        "snow": 0.08
+      }
+    },
+    {
+      "id": "guan.suosuo@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 7
+      }
+    },
+    {
+      "id": "guan.suosuo@fruiting",
+      "state": "fruiting",
+      "params": {
+        "fruitCount": 5,
+        "fruitScale": 1.18
+      }
+    },
+    {
+      "id": "guan.suosuo@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.8,
+        "canopy": 1.05,
+        "spread": 0.53,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.xianrenzhu",
+      "archetype": "succulent",
+      "climate": "tropical",
+      "name": "仙人柱",
+      "latin": "Xianrenzhu",
+      "seed": 58,
+      "params": {
+        "height": 2.1,
+        "spread": 0.58,
+        "layers": 5,
+        "blobs": 4,
+        "thorns": 1,
+        "bloomCount": 3,
+        "petals": 6,
+        "fruitCount": 3,
+        "snow": 0,
+        "form": "column"
+      },
+      "palette": {
+        "foliage": "foliageDark",
+        "foliageDark": "jungleDeep",
+        "thorn": "thorn",
+        "bloom": "bloomWhite",
+        "fruit": "fruit"
+      },
+      "tags": [
+        "naire_0",
+        "naigan_0",
+        "kaihua"
+      ],
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.xianrenzhu@seedling",
+      "state": "seedling",
+      "archetype": "sprout",
+      "params": {
+        "height": 0.5,
+        "spread": 0.14,
+        "trunkRadius": 0.05,
+        "blobs": 2,
+        "canopyRatio": 0.55
+      }
+    },
+    {
+      "id": "guan.xianrenzhu@subadult",
+      "state": "subadult",
+      "params": {
+        "height": 1.15,
+        "spread": 0.32
+      }
+    },
+    {
+      "id": "guan.xianrenzhu@flowering",
+      "state": "flowering",
+      "params": {
+        "bloomCount": 5
+      }
+    },
+    {
+      "id": "guan.xianrenzhu@fruiting",
+      "state": "fruiting",
+      "params": {
+        "fruitCount": 4,
+        "fruitScale": 1.18
+      }
+    },
+    {
+      "id": "guan.xianrenzhu@withered",
+      "state": "withered",
+      "archetype": "withered",
+      "params": {
+        "height": 1.72,
+        "spread": 0.47,
+        "snow": 0
+      }
+    },
+    {
+      "id": "guan.xuangouzi",
+      "archetype": "bramble",
+      "climate": "temperate",
+      "name": "悬钩子",
+      "latin": "xuangouzi",
+      "seed": 508,
+      "tags": [
+        "kaihua",
+        "jieguo",
+        "chai"
+      ],
+      "params": {
+        "height": 1.35,
+        "blobs": 5,
+        "fruitCount": 4,
+        "stems": 7,
+        "spread": 1.15,
+        "thorns": 1
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "canopy": "canopy",
+        "fruit": "fruit"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.xuangouzi@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.xuangouzi@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.xuangouzi@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.xuangouzi@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.xuangouzi@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.yueju",
+      "archetype": "shrub",
+      "climate": "cold",
+      "name": "越橘",
+      "latin": "yueju",
+      "seed": 509,
+      "tags": [
+        "naihan_1",
+        "kaihua",
+        "jieguo",
+        "chai"
+      ],
+      "params": {
+        "height": 0.85,
+        "canopy": 0.7,
+        "blobs": 4,
+        "petals": 4,
+        "bloomCount": 6,
+        "fruitCount": 5,
+        "snow": 0.14,
+        "snowOn": [
+          "canopy",
+          "ground"
+        ],
+        "stems": 3
+      },
+      "palette": {
+        "foliage": "foliageDark",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomWhite",
+        "fruit": "fruit"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.yueju@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.yueju@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.yueju@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.yueju@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.yueju@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.zhen",
+      "archetype": "shrub",
+      "climate": "temperate",
+      "name": "榛丛",
+      "latin": "zhencong",
+      "seed": 501,
+      "tags": [
+        "kaihua",
+        "jieguo",
+        "chai"
+      ],
+      "params": {
+        "height": 1.8,
+        "canopy": 1.05,
+        "blobs": 4,
+        "petals": 4,
+        "bloomCount": 6,
+        "fruitCount": 3,
+        "stems": 3
+      },
+      "palette": {
+        "foliage": "foliage",
+        "foliageDark": "foliageDark",
+        "canopy": "canopy",
+        "bloom": "bloomGold",
+        "fruit": "fruit"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.zhen@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.zhen@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.zhen@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.zhen@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.zhen@withered",
+      "state": "withered"
+    },
+    {
+      "id": "guan.zhizi",
+      "archetype": "shrub",
+      "climate": "subtropical",
+      "name": "栀子",
+      "latin": "zhizi",
+      "seed": 504,
+      "tags": [
+        "kaihua",
+        "chai"
+      ],
+      "params": {
+        "height": 1.4,
+        "canopy": 1,
+        "blobs": 5,
+        "bloomCount": 6,
+        "stems": 3,
+        "spread": 0.55
+      },
+      "palette": {
+        "foliage": "foliageDark",
+        "foliageDark": "foliageDeep",
+        "bloom": "bloomWhite"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered"
+      ]
+    },
+    {
+      "id": "guan.zhizi@seedling",
+      "state": "seedling"
+    },
+    {
+      "id": "guan.zhizi@subadult",
+      "state": "subadult"
+    },
+    {
+      "id": "guan.zhizi@flowering",
+      "state": "flowering"
+    },
+    {
+      "id": "guan.zhizi@fruiting",
+      "state": "fruiting"
+    },
+    {
+      "id": "guan.zhizi@withered",
+      "state": "withered"
+    }
+  ]
+}

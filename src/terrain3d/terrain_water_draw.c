@@ -1,6 +1,7 @@
 #include "terrain_water_mesh.h"
 #include "terrain_waterfall_mesh.h"
 #include "terrain_water_mist.h"
+#include "ground_detail.h"
 #include <stdlib.h>
 #include "systems/world/cave_water.h"
 #include "terrain_render_passes.h"
@@ -114,6 +115,7 @@ static void draw_waterfalls(TerrainRenderer *tr,const RegionStream *st,const Ter
     glDepthMask(GL_FALSE);
     glUniformMatrix4fv(qlcg_gl_uniform(prog,"uMVP"),1,GL_FALSE,mvp);
     glUniform3fv(qlcg_gl_uniform(prog,"uCamPos"),1,frame->camera);
+    glUniform3fv(qlcg_gl_uniform(prog,"uSunDir"),1,frame->sky.sun_dir);
     glUniform1f(qlcg_gl_uniform(prog,"uTime"),frame->time);
     glUniform1i(qlcg_gl_uniform(prog,"uPaint"),frame->paint);
     glUniform1i(qlcg_gl_uniform(prog,"uUnderwater"),frame->underwater);
@@ -206,20 +208,36 @@ void qlcg_terrain_draw_water(TerrainRenderer *tr, const RegionData *reg, const T
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     if(frame->paint) glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
+    else if(frame->enhanced) glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     qlcg_visual_bind(tr,water_prog);
     qlcg_terrain_bind_edit_area(water_prog,tr,edit_area,edit_opacity);
     qlcg_reflection_uniforms(tr);
     glUniform1f(qlcg_gl_uniform(water_prog,"uSkyReflection"),s->water_reflections?1.0f:0.0f);
     glUniform1i(qlcg_gl_uniform(water_prog,"uWaterDetail"),s->graphics_preset>=PRESET_HIGH);
     glUniform1i(qlcg_gl_uniform(water_prog,"uUnderwater"),underwater?1:0);
-    glUniform2f(qlcg_gl_uniform(water_prog,"uWorldOrigin"),fmod(reg->center_x,4096.0),fmod(reg->center_z,4096.0));
+    glUniform2f(qlcg_gl_uniform(water_prog,"uWorldOrigin"),(float)fmod(tr->anchor_x,4096.0),(float)fmod(tr->anchor_z,4096.0));
     glUniformMatrix4fv(qlcg_gl_uniform(water_prog, "uMVP"), 1, GL_FALSE, relative_mvp);
     glUniform3f(qlcg_gl_uniform(water_prog, "uCamPos"), cam_pos[0], cam_pos[1], cam_pos[2]);
-    if(!frame->paint) glUniform3f(qlcg_gl_uniform(water_prog, "uSunDir"), sky->sun_dir[0], sky->sun_dir[1], sky->sun_dir[2]);
-    if(!frame->paint) glUniform3f(qlcg_gl_uniform(water_prog, "uFogCol"), sky_bot[0], sky_bot[1], sky_bot[2]);
+    glUniform3f(qlcg_gl_uniform(water_prog, "uSunDir"), sky->sun_dir[0], sky->sun_dir[1], sky->sun_dir[2]);
+    if(!frame->paint) {
+        glUniform3f(qlcg_gl_uniform(water_prog, "uFogCol"), sky_bot[0], sky_bot[1], sky_bot[2]);
+        glUniform1f(qlcg_gl_uniform(water_prog, "uLightScale"), sky->light_scale);
+        glUniform3f(qlcg_gl_uniform(water_prog, "uZenith"), sky_top[0], sky_top[1], sky_top[2]);
+        glUniform3f(qlcg_gl_uniform(water_prog, "uTint"), sky->tint[0], sky->tint[1], sky->tint[2]);
+        glUniform3f(qlcg_gl_uniform(water_prog, "uGlowColor"), sky->glow[0], sky->glow[1], sky->glow[2]);
+        glUniform1f(qlcg_gl_uniform(water_prog, "uGlow"), sky->glow_amt);
+        glUniform3f(qlcg_gl_uniform(water_prog, "uMoonDir"), sky->moon_dir[0], sky->moon_dir[1], sky->moon_dir[2]);
+        glUniform1f(qlcg_gl_uniform(water_prog, "uMoon"), sky->moon);
+        glUniform1f(qlcg_gl_uniform(water_prog, "uWind"), qlcg_clampf(frame->grass_wind, 0.0f, 1.0f));
+        bool has_detail = frame->enhanced && tr->water_detail_tex != 0;
+        glUniform1i(qlcg_gl_uniform(water_prog, "uWaterDetailReady"), has_detail ? 1 : 0);
+        if(has_detail) {
+            glActiveTexture(GL_TEXTURE0 + QLCG_WATER_DETAIL_UNIT);
+            glBindTexture(GL_TEXTURE_2D, tr->water_detail_tex);
+            glActiveTexture(GL_TEXTURE0);
+        }
+    }
     glUniform2f(qlcg_gl_uniform(water_prog, "uFogRange"), fog_near, fog_far);
-    if(!frame->paint) glUniform1f(qlcg_gl_uniform(water_prog, "uLightScale"), sky->light_scale);
-    if(!frame->paint) glUniform3f(qlcg_gl_uniform(water_prog, "uZenith"), sky_top[0], sky_top[1], sky_top[2]);
     glUniform1f(qlcg_gl_uniform(water_prog, "uTime"), frame->time);
     glUniform1f(qlcg_gl_uniform(water_prog, "uWaveAmp"), s->water_waves ? 1.0f : 0.0f);
     GLint cave_pass=qlcg_gl_uniform(water_prog,"uCaveWater");glUniform1i(cave_pass,0);
@@ -325,6 +343,7 @@ void qlcg_terrain_draw_water(TerrainRenderer *tr, const RegionData *reg, const T
             spring_count+=collect_springs(c,ox,oz,cam_pos,springs+spring_count,16-spring_count-fall_count);
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
+    if(frame->enhanced) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     draw_waterfalls(tr,st,frame,relative_mvp,drops,drops_count);
     qlcg_water_mist_draw(tr,frame,relative_mvp,&mist);
     draw_spray(tr,frame,pixel_height,falls,fall_count,true);

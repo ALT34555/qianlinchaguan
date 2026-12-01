@@ -1,52 +1,52 @@
 {
   "house_0003_room_1_grain": [
-    ["item_roofs_roof_140",0,2.10688485,0,0]
+    ["item_roofs_plankgable_1",0,2.10688485,0,0]
   ],
   "house_0003_room_1_tools": [
-    ["item_roofs_roof_140",0,2.10688485,0,0]
+    ["item_roofs_plankgable_1",0,2.10688485,0,0]
   ],
   "house_0003_room_1_gourds": [
-    ["item_roofs_roof_140",0,2.10688485,0,0]
+    ["item_roofs_plankgable_1",0,2.10688485,0,0]
   ],
   "house_0003_room_1_woven": [
-    ["item_roofs_roof_140",0,2.10688485,0,0]
+    ["item_roofs_plankgable_1",0,2.10688485,0,0]
   ],
   "house_0003_room_1_firewood": [
-    ["item_roofs_roof_140",0,2.10688485,0,0]
+    ["item_roofs_plankgable_1",0,2.10688485,0,0]
   ],
   "house_0003_yard_1_campfire": [
-    ["item_fire_sources_campfire_3",-0.05319356,-0.25205226,0.27682424,0]
+    ["item_fire_sources_suspendedspit_1",-0.05319356,-0.25205226,0.27682424,0]
   ],
   "house_0003_yard_1_garden_empty": [
-    ["item_gardening_planter_49",0,0,-2.25,0],
-    ["item_gardening_planter_49",0,0,-0.85,0],
-    ["item_gardening_planter_49",0,0,0.55,0],
-    ["item_gardening_planter_49",0,0,1.95,0]
+    ["item_gardening_earthridge_1",0,0,-2.25,0],
+    ["item_gardening_earthridge_1",0,0,-0.85,0],
+    ["item_gardening_earthridge_1",0,0,0.55,0],
+    ["item_gardening_earthridge_1",0,0,1.95,0]
   ],
   "house_0003_yard_1_garden_simple_1": [
-    ["item_gardening_planter_49",0,0,-2.25,0],
-    ["item_gardening_planter_49",0,0,-0.85,0],
-    ["item_gardening_planter_49",0,0,0.55,0],
-    ["item_gardening_planter_49",0,0,1.95,0]
+    ["item_gardening_earthridge_1",0,0,-2.25,0],
+    ["item_gardening_earthridge_1",0,0,-0.85,0],
+    ["item_gardening_earthridge_1",0,0,0.55,0],
+    ["item_gardening_earthridge_1",0,0,1.95,0]
   ],
   "house_0003_yard_1_garden_simple_2": [
-    ["item_gardening_planter_49",0,0,-2.25,0],
-    ["item_gardening_planter_49",0,0,-0.85,0],
-    ["item_gardening_planter_49",0,0,0.55,0],
-    ["item_gardening_planter_49",0,0,1.95,0]
+    ["item_gardening_earthridge_1",0,0,-2.25,0],
+    ["item_gardening_earthridge_1",0,0,-0.85,0],
+    ["item_gardening_earthridge_1",0,0,0.55,0],
+    ["item_gardening_earthridge_1",0,0,1.95,0]
   ],
   "house_0003_yard_1_garden_simple_3": [
-    ["item_gardening_planter_61",0,-0.06028342,-1.94866083,0],
-    ["item_gardening_planter_61",0,-0.06028342,-0.14866083,0],
-    ["item_gardening_planter_61",0,-0.06028342,1.65133917,0]
+    ["item_gardening_trellisbed_1",0,-0.06028342,-1.94866083,0],
+    ["item_gardening_trellisbed_1",0,-0.06028342,-0.14866083,0],
+    ["item_gardening_trellisbed_1",0,-0.06028342,1.65133917,0]
   ],
   "house_0003_door_1_woodplank": [
-    ["item_doors_door_10",0,-0.24500002,0,0]
+    ["item_doors_paneldoor_1",0,-0.24500002,0,0,1,1.01840293,0.89125949]
   ],
   "house_0003_door_1_woodplank_fabric": [
-    ["item_doors_door_11",0,-0.24500002,0.0025,0]
+    ["item_doors_paneldoor_1",0,-0.24500002,0.0025,0,1,1.01840293,0.90839909]
   ],
   "house_0003_door_1_woodplank_leaves": [
-    ["item_doors_door_12",0,-0.24500002,0.07353623,0]
+    ["item_doors_paneldoor_1",0,-0.24500002,0.07353623,0,1,1.01840293,1.3954107]
   ]
 }

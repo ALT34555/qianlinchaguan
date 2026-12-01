@@ -59,7 +59,7 @@ int qlcg_camp_generate(int index,uint32_t seed,QlcgCampLayout *out) {
             const QlcgBuildingSocket *socket=house->sockets+j;
             if(strcmp(socket->name,"socket_door"))continue;
             int door=growers||fishers?pool[2][pick(&rng,left[2])]:shared;
-            const double *p=socket->position,*q=socket->quaternion;
+            const float *p=socket->position,*q=socket->quaternion;
             float c=cosf(parent->yaw),s=sinf(parent->yaw),scale=parent->scale;
             out->parts[out->count++]=(QlcgSettlementPart){.model=door,.slot=parent->slot,.parent=i,
                 .x=parent->x+(float)(c*p[0]-s*p[2])*scale,.y=(float)p[1]*scale,

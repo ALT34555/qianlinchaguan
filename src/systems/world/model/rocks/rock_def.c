@@ -7,12 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const ROCK_FILES[] = {
-    "rock.boulder.json", "rock.block.json", "rock.ledge.json",
-    "rock.slab.json", "rock.shard.json", "rock.spire.json",
-    "rock.stub.json", "rock.rubble.json", "rock.floe.json",
-};
-
 static const char *const SIZE_KEYS[ROCK_SIZE_COUNT] = {
     "small", "medium", "large", "giant", "mega",
 };
@@ -243,16 +237,13 @@ int qlcg_rock_load(const char *dir) {
     } else {
         fprintf(stderr, "[rock] 色板缺失 %s\n", path);
     }
-    for (int i = 0; i < (int)(sizeof(ROCK_FILES) / sizeof(ROCK_FILES[0])); i++) {
-        snprintf(path, sizeof(path), "%s/%s", dir, ROCK_FILES[i]);
-        load_rock_file(path, ROCK_SIZE_LEGACY);
-    }
+    snprintf(path, sizeof(path), "%s/legacy.json", dir);
+    load_rock_file(path, ROCK_SIZE_LEGACY);
     for (int i = 0; i < ROCK_SIZE_COUNT; i++) {
-        snprintf(path, sizeof(path), "%s/rock.%s.json", dir, SIZE_KEYS[i]);
+        snprintf(path, sizeof(path), "%s/%s.json", dir, SIZE_KEYS[i]);
         load_rock_file(path, i);
     }
-    /* 追加公会专属物，保持已有石珊瑚 ID */
-    snprintf(path, sizeof(path), "%s/rock.deadwood.json", dir);
+    snprintf(path, sizeof(path), "%s/deadwood.json", dir);
     load_rock_file(path, ROCK_SIZE_LEGACY);
     g_loaded = 1;
     return g_defs_count;

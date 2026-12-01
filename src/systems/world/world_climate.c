@@ -2,9 +2,9 @@
 #include "planet_macro.h"
 #include "world_internal.h"
 #include "gen/gen_climate.h"
-#include "gen/hydrology_generate.h"
-#include "gen/hydrology_balance.h"
-#include "gen/hydrology_dimensions.h"
+#include "hydrology/hydrology_generate.h"
+#include "hydrology/hydrology_balance.h"
+#include "hydrology/hydrology_dimensions.h"
 #include "../../core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>

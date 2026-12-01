@@ -6,7 +6,7 @@ import { constants, createReadStream, createWriteStream } from "node:fs";
 import { finished } from "node:stream/promises";
 import { createRequire } from "module";
 import { createInflateRaw } from "node:zlib";
-// platforms/mods/resources.ts
+//#region platforms/mods/resources.ts
 var fontExtensions = /* @__PURE__ */ new Set([
 	".ttf",
 	".otf",
@@ -137,7 +137,8 @@ function renName(value, fallback = "赤") {
 	if (typeof value !== "string" || value.length > 40 || /[\x00-\x1f\x7f]/.test(value)) throw new Error("人名无效（最多 40 个字符）。");
 	return value.trim() || fallback;
 }
-// src/core/math/Color.ts
+//#endregion
+//#region src/core/math/Color.ts
 function normalizeHex(value, options = {}) {
 	if (typeof value !== "string") return null;
 	const hex = value.startsWith("#") ? value.slice(1) : options.allowBare ? value : "";
@@ -145,8 +146,7 @@ function normalizeHex(value, options = {}) {
 	if (options.allowShort !== false && /^[0-9a-fA-F]{3}$/.test(hex)) return "#" + [...hex].map((c) => c + c).join("");
 	return null;
 }
-// src/systems/world/artificial/PlayerFaction.ts
-var DEFAULT_PLAYER_FACTION = Object.freeze({
+Object.freeze({
 	spawnAsFlagLand: true,
 	name: "缀红",
 	mainColor: "#CB3A56",
@@ -157,18 +157,8 @@ function hexColor(value) {
 	if (hex === null) throw new Error("颜色需为 #RGB 或 #RRGGBB。");
 	return hex;
 }
-function playerFactionOptions(value) {
-	if (!value || typeof value !== "object") throw new Error("己方阵营设置无效。");
-	const v = value;
-	if (typeof v.spawnAsFlagLand !== "boolean") throw new Error("己方出生设置无效。");
-	return {
-		spawnAsFlagLand: v.spawnAsFlagLand,
-		name: renName(v.name, DEFAULT_PLAYER_FACTION.name),
-		mainColor: hexColor(v.mainColor),
-		trimColor: hexColor(v.trimColor)
-	};
-}
-// src/entities/PlayerProfile.ts
+//#endregion
+//#region src/entities/PlayerProfile.ts
 var DEFAULT_PLAYER_PROFILE = Object.freeze({
 	name: "赤",
 	heightCm: 170,
@@ -197,7 +187,8 @@ function playerProfile(value = DEFAULT_PLAYER_PROFILE, mode = "leisure") {
 		trimColor: hexColor(profile.trimColor ?? DEFAULT_PLAYER_PROFILE.trimColor)
 	};
 }
-// src/systems/world/artificial/ArtificialSettings.ts
+//#endregion
+//#region src/systems/world/artificial/ArtificialSettings.ts
 var DEFAULT_ARTIFICIAL = Object.freeze({
 	enabled: false,
 	initialCivilizationLimit: 8,
@@ -219,7 +210,8 @@ function normalizeArtificial(value = DEFAULT_ARTIFICIAL) {
 		independence: v.enabled && v.evolution > 0 && v.independence
 	};
 }
-// src/systems/world/planet-macro/Settings.ts
+//#endregion
+//#region src/systems/world/planet-macro/Settings.ts
 var MACRO_TERRAIN_PROFILES = [
 	"balanced",
 	"archipelago",
@@ -227,7 +219,8 @@ var MACRO_TERRAIN_PROFILES = [
 	"rift"
 ];
 var MACRO_CLIMATE_PROFILES = ["wind-field"];
-// src/systems/world/WorldSettings.ts
+//#endregion
+//#region src/systems/world/WorldSettings.ts
 /** 顺序固定为由热到冷 */
 var DEFAULT_CLIMATE_WEIGHTS = [
 	20,
@@ -241,7 +234,7 @@ var DEFAULT_PLANET = {
 	poleTemperature: -25,
 	equatorTemperature: 30,
 	monsoonDirection: 90,
-	equatorChunks: 128e3,
+	equatorChunks: 256e3,
 	tectonicActivity: 5
 };
 /** 宏观星球默认生成参数 */
@@ -268,7 +261,7 @@ function normalizeGeneration(value = DEFAULT_GENERATION) {
 	if (p.map !== "procedural") throw new Error("预制地球规则已退役；当前版本仅支持自然星球。");
 	if (![p.poleTemperature, p.equatorTemperature].every((t) => typeof t === "number" && Number.isFinite(t) && t >= -100 && t <= 100)) throw new Error("极点与赤道温度须在 −100～100 °C 之间。");
 	if (typeof p.monsoonDirection !== "number" || !Number.isFinite(p.monsoonDirection) || p.monsoonDirection < 0 || p.monsoonDirection >= 360) throw new Error("季风方向须在 0～359° 之间（风吹向的方向）。");
-	if (!Number.isInteger(p.equatorChunks) || p.equatorChunks < 256 || p.equatorChunks > 64e4 || p.equatorChunks % 4 !== 0) throw new Error("赤道长度须为 256～640000 区块，且是 4 的倍数。");
+	if (!Number.isInteger(p.equatorChunks) || p.equatorChunks < 512 || p.equatorChunks > 128e4 || p.equatorChunks % 4 !== 0) throw new Error("赤道长度须为 512～1280000 区块，且是 4 的倍数。");
 	const tectonicActivity = p.tectonicActivity === void 0 ? DEFAULT_PLANET.tectonicActivity : p.tectonicActivity;
 	if (!Number.isInteger(tectonicActivity) || tectonicActivity < 0 || tectonicActivity > 9) throw new Error("板块活动度须为 0～9 的整数。");
 	const landRatio = g.landRatio === void 0 ? .3 : g.landRatio;
@@ -277,7 +270,7 @@ function normalizeGeneration(value = DEFAULT_GENERATION) {
 	if (typeof precipitation !== "number" || !Number.isFinite(precipitation) || precipitation < 0 || precipitation > 2 || Math.abs(precipitation * 4 - Math.round(precipitation * 4)) > 1e-8) throw new Error("降水倍率须为0～2，步进0.25。");
 	const macroColumns = g.macroColumns ?? 1024;
 	if (!Number.isInteger(macroColumns) || macroColumns < 64 || macroColumns > 1024 || macroColumns % 4) throw Error("宏观网格须为64～1024列且是4的倍数");
-	if (p.equatorChunks / macroColumns < 64) throw Error("宏观星球最低尺度为64区块/粗格");
+	if (p.equatorChunks * 32 / macroColumns < 4096) throw Error("宏观星球最低尺度为 4096 方块/粗格");
 	const macroTerrain = g.macroTerrain ?? "balanced";
 	if (!MACRO_TERRAIN_PROFILES.includes(macroTerrain)) throw Error("宏观地形配方无效");
 	const macroClimate = g.macroClimate ?? "wind-field";
@@ -303,13 +296,14 @@ function normalizeClimateWeights(value) {
 	if (!Number.isFinite(sum) || sum <= 0) throw new Error("至少一种气候的权重必须大于 0。");
 	return value.map((v) => v / sum);
 }
-// src/core/WorldRule.ts
+//#endregion
+//#region src/core/WorldRule.ts
 /** 宏观星球当前规则身份 */
 var MACRO_RULE_ID = Object.freeze({
 	generator: "planet-macro",
-	skeleton: 4,
-	detail: 4,
-	chunk: 4
+	skeleton: 5,
+	detail: 42,
+	chunk: 18
 });
 var PATTERN = /^([a-z][a-z0-9-]*)\.(\d+)\.(\d+)\.(\d+)$/;
 /** 序列化规则身份 */
@@ -337,8 +331,8 @@ function parseRuleId(value) {
 }
 /** 当前版本的规则身份字符串 */
 var CURRENT_RULE_ID = formatRuleId(MACRO_RULE_ID);
-/** 单次抓取判定，支持按层降级 */
 function checkRuleId(saved) {
+	if (saved === CURRENT_RULE_ID) return { kind: "match" };
 	if (saved === void 0 || saved === null) return {
 		kind: "reject",
 		reason: "此存档来自旧版生成规则（无版本标识），当前版本不再载入。请使用种子新建世界。"
@@ -360,16 +354,14 @@ function checkRuleId(saved) {
 		kind: "reject",
 		reason: `存档由更新的版本生成（${formatRuleId(id)}），请更新游戏后再载入。`
 	};
-	if (id.detail !== MACRO_RULE_ID.detail) return {
-		kind: "detail-stale",
-		saved: id
+	return {
+		kind: "reject",
+		reason: `存档的生成规则版本无法识别：${String(saved)}`
 	};
-	if (id.chunk !== MACRO_RULE_ID.chunk) return {
-		kind: "chunk-stale",
-		saved: id
-	};
-	return { kind: "match" };
 }
+//#endregion
+//#region src/core/version.ts
+var SAVE_FORMAT_VERSION = 4;
 var claimKey = (cx, cz) => `${cx},${cz}`;
 function parseArtificialState(value) {
 	if (value === void 0) return void 0;
@@ -378,12 +370,10 @@ function parseArtificialState(value) {
 	};
 	if (!value || typeof value !== "object") return fail();
 	const s = value;
-	if (s.initialPlacementDone !== void 0 && typeof s.initialPlacementDone !== "boolean") return fail();
+	if (typeof s.initialPlacementDone !== "boolean") return fail();
 	if (!Number.isFinite(s.epochUnixMs) || Math.abs(s.epochUnixMs) > 864e13 || !Number.isSafeInteger(s.lastDay) || !Array.isArray(s.territories) || !Array.isArray(s.claims)) return fail();
 	const coord = (n) => Number.isInteger(n) && Math.abs(n) <= 1e7;
 	const integer = (n) => Number.isSafeInteger(n) && n >= 0;
-	const discoveredTiles = s.discoveredTiles ?? [];
-	if (!Array.isArray(discoveredTiles) || discoveredTiles.length > 1e5 || discoveredTiles.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(coord))) return fail();
 	const ids = /* @__PURE__ */ new Set(), cells = /* @__PURE__ */ new Set();
 	const territories = s.territories.map((t) => {
 		if (!t || !/^[0-9a-f]{16}$/.test(t.id) || ids.has(t.id) || !/^#[0-9a-f]{6}$/i.test(t.mainColor) || !/^#[0-9a-f]{6}$/i.test(t.trimColor) || !coord(t.cx) || !coord(t.cz) || !Number.isFinite(t.bornYear) || t.bornYear < 0 || !integer(t.level) || !integer(t.expandedSteps)) return fail();
@@ -418,8 +408,7 @@ function parseArtificialState(value) {
 	for (const t of territories) if (byCell.get(claimKey(t.cx, t.cz))?.faction !== t.id) return fail();
 	if (s.playerFactionId !== void 0 && !ids.has(s.playerFactionId)) return fail();
 	return {
-		...s.initialPlacementDone !== void 0 ? { initialPlacementDone: s.initialPlacementDone } : {},
-		...s.discoveredTiles ? { discoveredTiles } : {},
+		initialPlacementDone: s.initialPlacementDone,
 		...s.playerFactionId !== void 0 ? { playerFactionId: s.playerFactionId } : {},
 		epochUnixMs: s.epochUnixMs,
 		lastDay: s.lastDay,
@@ -427,7 +416,8 @@ function parseArtificialState(value) {
 		claims
 	};
 }
-// src/entities/PlayerState.ts
+//#endregion
+//#region src/entities/PlayerState.ts
 function parsePlayerState(value) {
 	if (!value || typeof value !== "object") throw new Error("玩家状态无效。");
 	const state = value;
@@ -450,7 +440,8 @@ function parsePlayerState(value) {
 		...state.activeFactionId !== void 0 ? { activeFactionId: state.activeFactionId } : {}
 	};
 }
-// src/core/MysterySettings.ts
+//#endregion
+//#region src/core/MysterySettings.ts
 function defaultMysterySettings() {
 	return {
 		timeSpeed: 72,
@@ -467,9 +458,9 @@ function parseMysterySettings(value) {
 		menuAutoPause: settings.menuAutoPause
 	};
 }
-// src/core/PlayMode.ts
+//#endregion
+//#region src/core/PlayMode.ts
 function parsePlayMode(value) {
-	if (value === void 0) return "leisure";
 	if (value !== "survival" && value !== "leisure") throw new Error("游戏模式无效。");
 	return value;
 }
@@ -477,14 +468,16 @@ function parseCreationTimeSpeed(value = 72) {
 	if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 86400) throw new Error("创建时间流速无效。");
 	return value;
 }
-// src/systems/world/WorldDataStore.ts
+//#endregion
+//#region src/systems/world/WorldDataStore.ts
 function validWorldKey(key) {
 	return /^[A-Za-z0-9_-]{1,80}$/.test(key);
 }
 function validDataKey(key) {
 	return /^(hydrology|spawn|weather[a-z]{8}|chunk_-?\d+_-?\d+|preview_-?\d+_-?\d+|atlas_node_-?\d+_-?\d+|exploration)$/.test(key);
 }
-// src/ui/atlas/layers.mjs
+//#endregion
+//#region src/ui/atlas/layers.mjs
 var LAYER_IDS = [
 	"civilization",
 	"chunks",
@@ -498,190 +491,21 @@ var LAYER_IDS = [
 	"ice",
 	"depth"
 ];
-/** 图层顺序即合成顺序：列表在前 = 画在上层 */
-var LAYER_DEFS = [
-	{
-		id: "civilization",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "chunks",
-		opacity: false,
-		slider: null
-	},
-	{
-		id: "baseline",
-		opacity: false,
-		slider: null
-	},
-	{
-		id: "daylight",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "rain",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "contour",
-		opacity: false,
-		slider: null
-	},
-	{
-		id: "climate",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "temperature",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "height",
-		opacity: true,
-		slider: null
-	},
-	{
-		id: "ice",
-		opacity: false,
-		slider: null
-	},
-	{
-		id: "depth",
-		opacity: false,
-		slider: null
-	}
-];
-var clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
-var byId = (id) => LAYER_DEFS.find((def) => def.id === id);
-/** 默认仅开昼夜光照（50%）与冰层 */
-function defaultLayers() {
-	return [
-		{
-			id: "civilization",
-			on: false,
-			opacity: 1
-		},
-		{
-			id: "chunks",
-			on: false,
-			opacity: 1
-		},
-		{
-			id: "baseline",
-			on: false,
-			opacity: 1
-		},
-		{
-			id: "daylight",
-			on: true,
-			opacity: .5
-		},
-		{
-			id: "rain",
-			on: false,
-			opacity: .55
-		},
-		{
-			id: "contour",
-			on: false,
-			opacity: 1
-		},
-		{
-			id: "climate",
-			on: false,
-			opacity: .5
-		},
-		{
-			id: "temperature",
-			on: false,
-			opacity: .45
-		},
-		{
-			id: "height",
-			on: false,
-			opacity: .5
-		},
-		{
-			id: "ice",
-			on: true,
-			opacity: 1
-		},
-		{
-			id: "depth",
-			on: false,
-			opacity: 1
-		}
-	];
-}
-/** 清理无效项，补齐缺失图层 */
-function normalizeLayers(value) {
-	const source = Array.isArray(value) ? value : null;
-	if (!source) return defaultLayers();
-	const defaults = new Map(defaultLayers().map((l) => [l.id, l]));
-	const seen = /* @__PURE__ */ new Set(), out = [];
-	for (const raw of source) {
-		if (!raw || typeof raw !== "object") continue;
-		const id = raw.id;
-		if (!byId(id) || seen.has(id)) continue;
-		seen.add(id);
-		const fallback = defaults.get(id);
-		out.push({
-			id,
-			on: raw.on === void 0 ? fallback.on : !!raw.on,
-			opacity: clamp01(Number.isFinite(raw.opacity) ? raw.opacity : fallback.opacity)
-		});
-	}
-	for (const [id, fallback] of defaults) if (!seen.has(id)) {
-		if (id === "civilization") out.unshift({ ...fallback });
-		else out.push({ ...fallback });
-	}
-	return out;
-}
-// src/systems/world/WorldSave.ts
+//#endregion
+//#region src/systems/world/WorldSave.ts
 function parseWorldSave(text) {
-	const result = parseWorldSaveDetailed(text);
-	if (!result.save) throw new Error(result.verdict.kind === "reject" ? result.verdict.reason : "存档解析失败。");
-	return result.save;
-}
-/** 解析存档并判定版本降级，不抛错 */
-function parseWorldSaveDetailed(text) {
-	const defaultVerdict = {
-		kind: "reject",
-		reason: "存档不是有效的 JSON 文件。"
-	};
 	let data;
 	try {
 		data = JSON.parse(text);
 	} catch {
-		return {
-			save: null,
-			verdict: defaultVerdict
-		};
+		throw new Error("存档不是有效的 JSON 文件。");
 	}
-	const verdict = checkRuleId(data?.ruleVersion);
-	if (verdict.kind === "reject") return {
-		save: null,
-		verdict
-	};
-	try {
-		return {
-			save: parseBody(data),
-			verdict
-		};
-	} catch (e) {
-		return {
-			save: null,
-			verdict: {
-				kind: "reject",
-				reason: e instanceof Error ? e.message : String(e)
-			}
-		};
-	}
+	if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("存档分区结构无效。");
+	const record = data;
+	if (record.formatVersion !== 4) throw new Error("存档封装版本或元数据无效。");
+	const verdict = checkRuleId(record.ruleVersion);
+	if (verdict.kind === "reject") throw new Error(verdict.reason);
+	return parseBody(record);
 }
 function parseBody(data) {
 	if (!Number.isInteger(data.seed)) throw new Error("存档种子无效。");
@@ -690,27 +514,24 @@ function parseBody(data) {
 	if (data.atlasDisplay !== void 0) {
 		const value = data.atlasDisplay;
 		if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("舆图显示设置无效。");
-		const density = Number.isFinite(value.density) ? Math.max(0, Math.min(4, Math.round(value.density))) : 2;
-		let layers = [];
-		if (value.layers !== void 0) {
-			if (!Array.isArray(value.layers) || value.layers.length > 16) throw new Error("舆图图层设置无效。");
-			const seen = /* @__PURE__ */ new Set();
-			for (const raw of value.layers) {
-				if (!raw || typeof raw !== "object") throw new Error("舆图图层设置无效。");
-				const id = raw.id;
-				if (typeof id !== "string" || !LAYER_IDS.includes(id) || seen.has(id)) throw new Error("舆图图层设置无效。");
-				seen.add(id);
-				const opacity = Number.isFinite(raw.opacity) ? Math.max(0, Math.min(1, raw.opacity)) : 1;
-				layers.push({
-					id,
-					on: !!raw.on,
-					opacity
-				});
-			}
+		const { density } = value;
+		if (!Number.isInteger(density) || density < 0 || density > 4) throw new Error("舆图显示设置无效。");
+		if (!Array.isArray(value.layers) || value.layers.length !== LAYER_IDS.length) throw new Error("舆图图层设置无效。");
+		const layers = [];
+		const seen = /* @__PURE__ */ new Set();
+		for (const raw of value.layers) {
+			if (!raw || typeof raw !== "object") throw new Error("舆图图层设置无效。");
+			const { id, on, opacity } = raw;
+			if (!LAYER_IDS.includes(id) || seen.has(id) || typeof on !== "boolean" || !Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw new Error("舆图图层设置无效。");
+			seen.add(id);
+			layers.push({
+				id,
+				on,
+				opacity
+			});
 		}
-		if (!layers.length) layers = normalizeLayers(null);
 		atlasDisplay = {
-			layers: normalizeLayers(layers),
+			layers,
 			density
 		};
 	}
@@ -730,30 +551,14 @@ function parseBody(data) {
 	if (!data.generation) throw new Error("存档缺少地形生成规则。");
 	const generation = normalizeGeneration(data.generation);
 	const artificialState = parseArtificialState(data.artificialState);
-	if (data.ren !== void 0 && data.ren !== "人") throw new Error("玩家身份无效。");
-	const owned = artificialState?.territories.find((t) => t.id === artificialState.playerFactionId);
-	const playerState = parsePlayerState(data.playerState ?? {
-		name: renName(data.ren_ming),
-		factions: owned ? [{
-			id: owned.id,
-			relationship: "owned",
-			mainColor: owned.mainColor,
-			trimColor: owned.trimColor
-		}] : [],
-		...owned ? { activeFactionId: owned.id } : {}
-	});
+	const playerState = parsePlayerState(data.playerState);
 	const playMode = parsePlayMode(data.playMode);
 	const creationTimeSpeed = parseCreationTimeSpeed(data.creationTimeSpeed);
 	const mystery = playMode === "survival" ? {
 		timeSpeed: creationTimeSpeed,
 		menuAutoPause: false
 	} : parseMysterySettings(data.mystery);
-	const playerFaction = data.playerFaction === void 0 ? void 0 : playerFactionOptions(data.playerFaction);
-	const profile = playerProfile(data.profile ?? {
-		name: playerState.name,
-		mainColor: playerFaction?.mainColor ?? owned?.mainColor,
-		trimColor: playerFaction?.trimColor ?? owned?.trimColor
-	}, playMode);
+	const profile = playerProfile(data.profile ?? { name: playerState.name }, playMode);
 	playerState.name = profile.name;
 	if (artificialState && !generation.artificial?.enabled) throw new Error("无人世界不能包含人类活动信息。");
 	if (playerState.factions.some((f) => !artificialState?.territories.some((t) => t.id === f.id))) throw new Error("玩家阵营在世界中不存在。");
@@ -770,26 +575,26 @@ function parseBody(data) {
 	}
 	if (data.worldName !== void 0 && (typeof data.worldName !== "string" || data.worldName.length > 80)) throw new Error("存档名称无效。");
 	if (data.flying !== void 0 && typeof data.flying !== "boolean") throw new Error("存档中的浮空状态无效。");
+	const circumference = generation.planet.equatorChunks * 32;
+	const maxX = Math.max(1e7, circumference / 2);
 	if (!p || ![
 		"x",
 		"y",
 		"z",
 		"yaw",
 		"pitch"
-	].every((k) => typeof p[k] === "number" && Number.isFinite(p[k])) || Math.abs(p.x) > 1e7 || Math.abs(p.z) > 1e7 || p.y < -4096 || p.y > 20480 || Math.abs(p.pitch) > Math.PI / 2) throw new Error("存档中的玩家位置无效。");
-	if (generation.mode === "planet" && Math.abs(p.z) > generation.planet.equatorChunks * 64 / 4) throw new Error("存档位置超出星球南北极范围。");
+	].every((k) => typeof p[k] === "number" && Number.isFinite(p[k])) || Math.abs(p.x) > maxX || p.y < -4096 || p.y > 20480 || Math.abs(p.pitch) > Math.PI / 2) throw new Error("存档中的玩家位置无效。");
+	if (Math.abs(p.z) > circumference / 4) throw new Error("存档位置超出星球南北极范围。");
 	return {
+		formatVersion: 4,
 		...data.worldKey ? { worldKey: data.worldKey } : {},
 		...exploration ? { exploration } : {},
 		playMode,
 		creationTimeSpeed,
 		...atlasDisplay ? { atlasDisplay } : {},
-		ren: "人",
-		ren_ming: profile.name,
 		profile,
 		playerState,
 		mystery,
-		...playerFaction ? { playerFaction } : {},
 		ruleVersion: CURRENT_RULE_ID,
 		seed: data.seed,
 		climateWeights,
@@ -810,7 +615,8 @@ function parseBody(data) {
 		...playMode === "survival" ? { flying: false } : data.flying !== void 0 ? { flying: data.flying } : {}
 	};
 }
-// node_modules/fflate/esm/index.mjs
+//#endregion
+//#region node_modules/fflate/esm/index.mjs
 var require = createRequire("/");
 var _a;
 try {
@@ -1935,7 +1741,8 @@ function unzipSync(data, opts) {
 	}
 	return files;
 }
-// src/systems/world/SaveArchive.ts
+//#endregion
+//#region src/systems/world/SaveArchive.ts
 var MAX_SAVE_BYTES = 16777216;
 var VALID_SAVE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var PARTS = [
@@ -1949,7 +1756,7 @@ function saveFilename(name, id) {
 }
 function saveArchiveFiles(item) {
 	if (!VALID_SAVE_ID.test(item.id) || !Number.isFinite(item.createdAt) || !Number.isFinite(item.updatedAt)) throw new Error("存档元数据无效。");
-	const { ren, ren_ming, playerFaction, playerState, player, flying, artificialState, ...world } = parseWorldSave(JSON.stringify({
+	const { formatVersion, playerState, player, flying, artificialState, ...world } = parseWorldSave(JSON.stringify({
 		...item.save,
 		worldName: item.name
 	}));
@@ -1958,7 +1765,7 @@ function saveArchiveFiles(item) {
 		"world.json": strToU8(JSON.stringify({
 			...world,
 			_localSave: {
-				version: 3,
+				version: formatVersion,
 				id: item.id,
 				createdAt: item.createdAt,
 				updatedAt: item.updatedAt
@@ -2023,7 +1830,7 @@ function parseSaveArchiveFiles(files) {
 	};
 	const world = read("world.json"), player = read("player.json");
 	const metadata = world?._localSave;
-	if (!metadata || metadata.version !== 3 || !VALID_SAVE_ID.test(metadata.id) || typeof metadata.id !== "string" || !Number.isFinite(metadata.createdAt) || !Number.isFinite(metadata.updatedAt)) throw new Error("存档封装版本或元数据无效。");
+	if (!metadata || metadata.version !== 4 || !VALID_SAVE_ID.test(metadata.id) || typeof metadata.id !== "string" || !Number.isFinite(metadata.createdAt) || !Number.isFinite(metadata.updatedAt)) throw new Error("存档封装版本或元数据无效。");
 	if (!world.mystery || typeof world.worldName !== "string" || !world.generation || !player || typeof player !== "object" || [
 		"player",
 		"playerState",
@@ -2040,6 +1847,7 @@ function parseSaveArchiveFiles(files) {
 	const active = playerState.factions?.find((f) => f.id === playerState.activeFactionId && f.relationship === "owned");
 	const save = parseWorldSave(JSON.stringify({
 		...world,
+		formatVersion: metadata.version,
 		playerState,
 		player: position,
 		flying,
@@ -2170,7 +1978,8 @@ var FileWorldData = class {
 		}
 	}
 };
-// src/systems/world/WorldDataCodec.ts
+//#endregion
+//#region src/systems/world/WorldDataCodec.ts
 var MAX_ENTRY = 67108864;
 var arrays = {
 	Uint8Array,
@@ -2222,7 +2031,8 @@ function decodeWorldData(bytes) {
 	if (at !== raw.length) throw new Error("区块缓存尾部无效");
 	return value;
 }
-// platforms/saves/archive.ts
+//#endregion
+//#region platforms/saves/archive.ts
 async function readSaveMetadata(path) {
 	const stat = await lstat(path);
 	if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 402653184 || stat.size < 22) throw new Error("不可读的存档文件");
@@ -2431,7 +2241,8 @@ async function streamSaveArchive(response, item, data, source) {
 	response.setHeader("Cache-Control", "no-store");
 	await writeSaveArchive(response, item, data, source);
 }
-// platforms/saves/local-saves.ts
+//#endregion
+//#region platforms/saves/local-saves.ts
 /** Node 本地存档服务实现 */
 var MAX_BYTES = MAX_SAVE_BYTES;
 var VALID_ID = VALID_SAVE_ID;
@@ -2480,7 +2291,7 @@ var FileSaveService = class {
 		return {
 			saves: entries.map((entry) => entry.item).sort((a, b) => b.updatedAt - a.updatedAt),
 			unreadable,
-			supportsPlayModes: true
+			formatVersion: 4
 		};
 	}
 	async exportEntry(id) {
@@ -2734,7 +2545,8 @@ function fileSaveMiddleware(service) {
 		});
 	};
 }
-// platforms/windows/server.ts
+//#endregion
+//#region platforms/windows/server.ts
 /** 启动回环本地存档服务 */
 async function startDesktopServer(root, directory) {
 	const service = new FileSaveService(directory);
@@ -2803,4 +2615,5 @@ async function startDesktopServer(root, directory) {
 		}
 	};
 }
-export { CURRENT_RULE_ID, DEFAULT_CLIMATE_WEIGHTS, DEFAULT_GENERATION, FileSaveService, ModResourceService, decodeSaveArchive, fileSaveMiddleware, modResourceMiddleware, startDesktopServer };
+//#endregion
+export { CURRENT_RULE_ID, DEFAULT_CLIMATE_WEIGHTS, DEFAULT_GENERATION, FileSaveService, ModResourceService, SAVE_FORMAT_VERSION, decodeSaveArchive, fileSaveMiddleware, modResourceMiddleware, startDesktopServer };

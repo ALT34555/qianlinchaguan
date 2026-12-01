@@ -36,16 +36,6 @@ static void sphere_point(float lon, float y, float out[3]) {
     out[2] = r * sinf(lon);
 }
 
-static float dot3(const float a[3], const float b[3]) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-static void unit3(float v[3]) {
-    float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (n < 1e-9f) n = 1.0f;
-    v[0] /= n; v[1] /= n; v[2] /= n;
-}
-
 static float noise3(float x, float y, float z, uint32_t seed) {
     return qlcg_base_noise(x, y, z, seed);
 }
@@ -170,6 +160,16 @@ float qlcg_crust_score(const CrustField *cf, float px, float py, float pz,
     if (out_basin) *out_basin = basin;
     if (out_core) *out_core = a;
     return best + coast - basin * 0.16f;
+}
+
+int qlcg_crust_core(const CrustField *cf, float px, float py, float pz) {
+    int count = cf->count, a = 0;
+    float best = -1e9f;
+    for (int k = 0; k < count; k++) {
+        float v = px * cf->cx[k] + py * cf->cy[k] + pz * cf->cz[k] + cf->cb[k];
+        if (v > best) { best = v; a = k; }
+    }
+    return a;
 }
 
 float qlcg_crust_continental_xyz(const CrustField *cf, float px, float py, float pz,

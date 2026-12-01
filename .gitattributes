@@ -1,2 +1,24 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Fix GitHub Linguist language detection for C headers and .inc files
+*.h linguist-language=C
+*.inc linguist-language=C
+
+# Exclude generated / pure-data .inc files and third-party headers from language stats
+src/core/zh_hant.inc linguist-generated=true
+src/core/flag_place_names.inc linguist-generated=true
+src/systems/world/*_atlas*.inc linguist-generated=true
+src/systems/world/model/**/*_data.inc linguist-generated=true
+src/systems/world/model/buildings/building_material_pool.inc linguist-generated=true
+src/systems/world/model/buildings/**/models.inc linguist-generated=true
+src/systems/world/model/buildings/**/rooms.inc linguist-generated=true
+src/systems/world/model/buildings/**/construction*.inc linguist-generated=true
+src/systems/world/model/buildings/items/**/*.inc linguist-generated=true
+src/systems/world/model/buildings/items/adaptive_items.inc linguist-generated=false
+src/systems/world/model/buildings/items/roof_frames.inc linguist-generated=false
+src/systems/world/model/buildings/items/pillars/wall_corners.inc linguist-generated=false
+src/systems/world/model/buildings/items/pillars/wall_styles.inc linguist-generated=false
+src/systems/world/model/buildings/items/windows/fitted_windows.inc linguist-generated=false
+src/systems/world/model/plants/**/species_formulas.inc linguist-generated=true
+src/third_party/** linguist-vendored=true

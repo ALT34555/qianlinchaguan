@@ -84,11 +84,11 @@ void qlcg_cave_river_edge(const QlcgCaveSegment *s,float t,float *x,float *z,flo
     *nx=dz/len;*nz=-dx/len;
 }
 int qlcg_cave_river_section(const QlcgCave *c,float x,float y,float z,float *level) {
-    if(c->landform!=CAVE_FORM_RIVER || x<c->min_x || x>c->max_x || z<c->min_z || z>c->max_z ||
+    if((c->landform!=CAVE_FORM_RIVER && !c->spring_outlet) || x<c->min_x || x>c->max_x || z<c->min_z || z>c->max_z ||
        y<c->min_y || y>c->max_y)return -1;
     float best=INFINITY;
     int section=-1;
-    for(int i=0;i<c->seg_count;i++){
+    for(int i=0;i<qlcg_cave_water_segments(c);i++){
         const QlcgCaveSegment *s=c->segs+i;
         if(!s->water_kind || s->water_kind==CAVE_WATER_FALL)continue;
         float water,floor;
@@ -108,7 +108,7 @@ static float water_baseline(const RegionData *c,float x,float y,float z,const Wa
     float level=-1e9f;
     for(int i=0;i<c->caves->count;i++){
         const QlcgCave *v=c->caves->caves+i;
-        if(v->landform==CAVE_FORM_RIVER){
+        if(v->landform==CAVE_FORM_RIVER || v->spring_outlet){
             float river;
             if((!active || qlcg_water_river_index(active,v->id)<0) &&
                qlcg_cave_river_section(v,x,y,z,&river)>=0 && qlcg_cave_shape_at(v,x,y,z)>0)
@@ -295,7 +295,7 @@ CaveWaterSample qlcg_water_at_xyz(const RegionData *reg,float x,float y,float z)
     if(!c->caves)return out;
     for(int i=0;i<c->caves->count;i++){
         const QlcgCave *v=c->caves->caves+i;
-        if(v->landform==CAVE_FORM_RIVER && y<bed+.02f)river_current(c,v,lx,y,lz,&out);
+        if((v->landform==CAVE_FORM_RIVER || v->spring_outlet) && y<bed+.02f)river_current(c,v,lx,y,lz,&out);
         if(v->kind!=CAVE_KIND_CURTAIN || y<v->water_level-.7f || y>v->lip_level)continue;
         float dx=v->segs[0].ax-v->segs[0].bx,dz=v->segs[0].az-v->segs[0].bz;
         float len=fmaxf(.01f,hypotf(dx,dz));dx/=len;dz/=len;

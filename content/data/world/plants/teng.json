@@ -1,6 +1,40 @@
 {
   "plants": [
     {
+      "id": "teng.ledujuan",
+      "name": "簕杜鹃",
+      "latin": "Bougainvillea spectabilis",
+      "archetype": "bramble",
+      "climate": "subtropical",
+      "seed": 963,
+      "tags": [
+        "kaihua",
+        "jieguo"
+      ],
+      "params": {
+        "height": 1.16,
+        "spread": 1.02,
+        "bloomCount": 5,
+        "fruitCount": 4
+      },
+      "palette": {
+        "foliage": "cropTeaLeaf",
+        "foliageDark": "cropTeaShade",
+        "barkLight": "barkLight",
+        "bloom": "bougainvilleaRose",
+        "fruit": "cropAlliumSeed"
+      },
+      "states": [
+        "normal",
+        "seedling",
+        "subadult",
+        "flowering",
+        "fruiting",
+        "withered",
+        "hanging"
+      ]
+    },
+    {
       "id": "teng.qianniuhua",
       "name": "牵牛花",
       "latin": "Ipomoea nil",
@@ -57,40 +91,6 @@
         "barkLight": "barkLight",
         "bloom": "wisteriaLilac",
         "fruit": "barkLight"
-      },
-      "states": [
-        "normal",
-        "seedling",
-        "subadult",
-        "flowering",
-        "fruiting",
-        "withered",
-        "hanging"
-      ]
-    },
-    {
-      "id": "teng.ledujuan",
-      "name": "簕杜鹃",
-      "latin": "Bougainvillea spectabilis",
-      "archetype": "bramble",
-      "climate": "subtropical",
-      "seed": 963,
-      "tags": [
-        "kaihua",
-        "jieguo"
-      ],
-      "params": {
-        "height": 1.16,
-        "spread": 1.02,
-        "bloomCount": 5,
-        "fruitCount": 4
-      },
-      "palette": {
-        "foliage": "cropTeaLeaf",
-        "foliageDark": "cropTeaShade",
-        "barkLight": "barkLight",
-        "bloom": "bougainvilleaRose",
-        "fruit": "cropAlliumSeed"
       },
       "states": [
         "normal",

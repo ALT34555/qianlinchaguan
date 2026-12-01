@@ -6,7 +6,7 @@
 #include "../terrain3d/ground_detail.h"
 #include "../systems/world/gen/gen_cover.h"
 #include "../systems/world/surface_internal.h"
-#include "../systems/world/hydrology_sources.h"
+#include "../systems/world/hydrology/hydrology_sources.h"
 #include "../systems/world/surface_coast.h"
 #include "../systems/world/surface_worker.h"
 #include <stdlib.h>

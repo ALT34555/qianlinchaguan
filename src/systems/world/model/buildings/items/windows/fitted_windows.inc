@@ -19,7 +19,6 @@ static const WindowProfile *window_profile(const char *id) {
     static const char prefix[]="item_windows_";
     if(strncmp(id,prefix,sizeof(prefix)-1)) return NULL;
     id+=sizeof(prefix)-1;
-    if(!strcmp(id,"lattice_window_2")) id="lattice_window_1";
     for(unsigned i=0;i<COUNT(window_profiles);i++)
         if(!strcmp(id,window_profiles[i].id)) return window_profiles+i;
     return NULL;
@@ -83,9 +82,9 @@ static bool fitted_window_metadata(FittedItem *fit) {
         if(window_flank(profile,bar)) half_depth=fmax(half_depth,casing+.042);
         if(window_shelf(profile,bar)) half_depth=fmax(half_depth,casing+.20);
     }
-    memcpy(model->bounds_min,(double[]){-half_width,bottom,-half_depth},sizeof(model->bounds_min));
-    memcpy(model->bounds_max,(double[]){half_width,top,half_depth},sizeof(model->bounds_max));
-    memcpy(model->plot_size,(double[]){2*half_width,top-bottom,2*half_depth},sizeof(model->plot_size));
+    memcpy(model->bounds_min,(float[]){(float)-half_width,(float)bottom,(float)-half_depth},sizeof(model->bounds_min));
+    memcpy(model->bounds_max,(float[]){(float)half_width,(float)top,(float)half_depth},sizeof(model->bounds_max));
+    memcpy(model->plot_size,(float[]){(float)(2*half_width),(float)(top-bottom),(float)(2*half_depth)},sizeof(model->plot_size));
     fit->item.mount_depth=(float)fit->cm[2]*.01f;
     model->material_spans=NULL;
     model->material_span_count=0;

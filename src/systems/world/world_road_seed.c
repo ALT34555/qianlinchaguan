@@ -3,7 +3,7 @@
 #include "world_lot.h"
 #include "world_civ_internal.h"
 #include "surface_internal.h"
-#include "hydrology_river.h"
+#include "hydrology/hydrology_river.h"
 #include "cave_sites.h"
 #include "core/math_util.h"
 

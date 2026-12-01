@@ -1,4 +1,7 @@
 #include "hua_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(hua, tao, BLOSSOM_TREE, DECIDUOUS, 5, 5, FORM_SITE_SNOW | FORM_SITE_SEED, 0);
 
 void qlcg_plant_hua_tao(LpBuilder *b, const PdDef *def, int season, int form) {
     static const HuaProfile profile = {
@@ -6,6 +9,8 @@ void qlcg_plant_hua_tao(LpBuilder *b, const PdDef *def, int season, int form) {
         .stems = 6, .petals = 5, .rings = 1,
         .crown_base = 0.38, .rise = 0.52, .leaf_size = 0.27, .leaf_width = 0.36,
         .winter_leaf = 0, .bloom_size = 0.205,
+        .leaf_shape = LEAF_LANCE, .petal_shape = LEAF_ELLIPTIC,
+        .leaf_lobes = 0, .center = CENTER_DISC,
         .seed = {HUA_DRUPE, 2, .136, 1.03, "#E19A67"},
     };
     static const HuaShape shapes[] = {

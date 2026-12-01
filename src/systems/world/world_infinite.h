@@ -18,5 +18,4 @@ bool qlcg_infinite_attach(MacroWorld *owner,MacroWorld *tile);
 void qlcg_world_set_inventory_rules(MacroWorld *world, InventoryRules rules);
 MacroWorld *qlcg_infinite_explore(MacroWorld *w,float *wx,float *wz);
 void qlcg_infinite_free_others(MacroWorld *w);
-bool qlcg_infinite_read(FILE *fp,MacroWorld *w,long limit);
 #endif

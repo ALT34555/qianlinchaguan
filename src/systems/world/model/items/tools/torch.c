@@ -1,4 +1,4 @@
-#include "../../buildings/items/legacy_items.h"
+#include "../../buildings/items/item_geometry.h"
 #include "systems/world/cave_works.h"
 #include "torch.h"
 #include <stdlib.h>

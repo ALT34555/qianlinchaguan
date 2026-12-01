@@ -10,7 +10,7 @@ typedef struct {
     float x, y, z, rot, scale;
     uint8_t root[4], tip[4], norm[4];
     float season;
-    float water[4]; /* 水草标记、流速、疏密 */
+    float water[4]; /* 水草参数，末项也供全局草层存疏密 */
 } QlcgGrassInstance;
 
 typedef struct {
@@ -30,6 +30,8 @@ uint8_t qlcg_grass_unorm(float value);
 void qlcg_grass_tip_color(float temp, float arid, float ampl, const QlcgClimateSeason *cs,
                          float mean, float salt, float root_min, float variation,
                          uint32_t seed, float tip[3], float *frost);
+void qlcg_terrain_grass_ground(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
+                               const TerrainVisualFrame *frame, GLuint program);
 void qlcg_terrain_grass_draw(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
                             const TerrainVisualFrame *frame, const float relative_mvp[16],
                             float ground_band, const float fog_color[3]);

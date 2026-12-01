@@ -1,4 +1,8 @@
 #include "../jun/jun_models.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA_TONES(yao, lingzhi, FUNGUS, FUNGAL, 4, 1, FORM_SITE_FIXED_LAYOUT, FORM_HOST_LOG,
+                          "#703b2c", "#823820", "#ddb787");
 
 void qlcg_plant_yao_lingzhi(LpBuilder *b, const PdDef *def, int season, int form) {
     static const MushroomShape shape = {

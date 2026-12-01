@@ -1,6 +1,5 @@
 /* 庄园单元拼装汇总表 */
-static LpGeometry manor_meshes[2388];
-#include "manor_collision_data.inc"
+static LpGeometry manor_meshes[2217];
 #include "house/house_4001/manor/model_data.inc"
 #include "house/house_4002/manor/model_data.inc"
 #include "house/house_4003/manor/model_data.inc"

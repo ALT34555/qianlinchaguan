@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, biaocao, BLADES, AQUATIC, 7, 3, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 海三棱藨草：三棱茎，秋结小穗 */
 void qlcg_plant_shui_biaocao(LpBuilder *b, const PdDef *def, int season, int form) {

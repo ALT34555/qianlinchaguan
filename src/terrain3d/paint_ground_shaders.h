@@ -44,6 +44,7 @@ static const char *PAINT_TERR_VS =
 static const char *GB_SURFACE_FS_BODY =
 #include "terrain_road_shader.inc"
     QLCG_LOT_GRID_SHADER
+    QLCG_BUILD_ZONE_SHADER
     QLCG_TERRAIN_EDIT_SHADER
     QLCG_CAVE_SOIL_SHADER
     "in vec3 vPos,vCol,vNorm;\n"
@@ -59,6 +60,9 @@ static const char *GB_SURFACE_FS_BODY =
     "uniform vec3 uSunDir;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
+    "    float zoneGrid=uBuildZoneMode==0?0.0:qlcgBuildGrid(vPos.xz);\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);vec3 clay;\n"
+    "    if(qlcgBuildGround(zoneMaterial,normalize(vNorm),uSunDir,zoneGrid,clay)){frag=vec4(lotGroundGrid(clay,vPos.xz),1.0);return;}\n"
     "  float sv=clamp(vSkyVis,0.0,1.0);\n"
     "  float snowMask=clamp(max(vSnow,uSnowAmt),0.0,1.0)*smoothstep(0.20,0.75,sv);\n"
     "  vec3 N=normalize(vNorm);\n"
@@ -115,12 +119,13 @@ static const char *GB_SURFACE_FS_BODY =
 static const char *GB_WATER_FS_BODY =
     QLCG_CURTAIN_OPENINGS
     QLCG_TERRAIN_EDIT_SHADER
+    QLCG_BUILD_ZONE_SHADER
     "in vec3  vPos;\n"
     "in float vDepth;\n"
     "in vec2  vFlow;\n"
     "uniform int uCaveWater;\n"
     "in float vFall;\n"
-    "uniform vec3 uEye;\n"
+    "uniform vec3 uEye,uSunDir;\n"
     "layout(location=0) out vec4 frag;\n"
     "in vec4 vSourceEffects,vWaterClass;\n"
     "in float vWaterLevel,vOpenWater;\n"
@@ -148,6 +153,9 @@ static const char *GB_WATER_FS_BODY =
     "}\n"
     "void main(){\n"
     "  if (vDepth <= 0.02 || uWaterForm == 2 || freeFallOpening(vPos)) discard;\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,vec3(0.0,1.0,0.0),uSunDir),.95);return;}\n"
     "  float sp = length(vFlow);\n"
     "  vec2 dir = sp > 0.01 ? vFlow / sp : vec2(0.86, 0.50);\n"
     "  vec2 perp = vec2(-dir.y, dir.x);\n"
@@ -182,11 +190,15 @@ static const char *GB_WATER_FS_BODY =
 
 static const char *GB_ICE_FS_BODY =
     QLCG_TERRAIN_EDIT_SHADER
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
-    "uniform vec3 uEye;\n"
+    "uniform vec3 uEye,uSunDir;\n"
     "uniform int uBottom;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,vec3(0.0,1.0,0.0),uSunDir),1.0);return;}\n"
     "  vec3 iceBase = (uPalette == 2) ? vec3(0.86, 0.87, 0.88) : vec3(0.78, 0.88, 0.91);\n"
     "  vec3 col = mix(iceBase, gb_snow_color(), clamp(uSnowAmt, 0.0, 0.9));\n"
     "  float air = 0.0;\n"
@@ -195,6 +207,7 @@ static const char *GB_ICE_FS_BODY =
     "}\n";
 
 static const char *PAINT_ICE_FLOW_FS_BODY =
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
     "in vec3 vNorm;\n"
     "in float vTop;\n"
@@ -203,6 +216,7 @@ static const char *PAINT_ICE_FLOW_FS_BODY =
     "uniform vec3 uEye;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
+    "    if(qlcgBuildMaterial(vPos.xz)<7)discard;\n"
     "  float air;\n"
     "  vec3 base=uPalette==2 ? vec3(0.86,0.87,0.88) : vec3(0.78,0.88,0.91);\n"
     "  vec3 c=gb_atmosphere(mix(base,gb_snow_color(),0.5),0.7,0.0,vPos,uEye,gl_FragCoord.xy,air);\n"
@@ -210,11 +224,13 @@ static const char *PAINT_ICE_FLOW_FS_BODY =
     "}\n";
 
 static const char *PAINT_CRACK_FS_BODY =
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
     "in float vAlpha;\n"
     "uniform vec3 uEye;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
+    "    if(qlcgBuildMaterial(vPos.xz)<7)discard;\n"
     "  float air;\n"
     "  vec3 c=gb_atmosphere(uPalette==2 ? vec3(0.18,0.17,0.16) : vec3(0.35,0.50,0.52),0.0,0.0,vPos,uEye,gl_FragCoord.xy,air);\n"
     "  frag=vec4(c,vAlpha*0.68*(1.0-air));\n"

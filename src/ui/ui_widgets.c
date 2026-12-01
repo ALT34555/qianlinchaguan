@@ -126,7 +126,6 @@ static bool has_active_ripple(const UiContext *ui) {
     return false;
 }
 
-/* 按钮：主/次/字/险，含悬停与水波 */
 /* 标签逐字推进 0.1em，对齐 button */
 static int wgt_utf8_step(const char *p) {
     unsigned char c = (unsigned char)*p;
@@ -590,8 +589,7 @@ bool ui_fold_header(UiContext *ui, float x, float y, float w, const char *title,
     return false;
 }
 
-/* 绘制 3D 准星（点 / 十字 / 隐去 */
-/* 准心形状：设置页预览与游戏内共用，保证两处一致 */
+/* 绘制 3D 准星（预览与游戏共用） */
 void ui_crosshair_glyph(UiContext *ui, float cx, float cy, float size, int kind, uint32_t solid) {
     if (kind == CROSSHAIR_NONE || size <= 0.0f) return;
     if (kind == CROSSHAIR_DOT) {
@@ -692,7 +690,6 @@ void ui_empty_arc(UiContext *ui, float cx, float cy, float r, uint32_t color) {
     }
 }
 
-/* 下拉选择器：收起态绘制与触发 */
 /* 展开中的下拉弹层矩形；未展开返回 false */
 static bool select_popup_rect(const UiContext *ui, float *ox, float *oy, float *ow, float *oh) {
     if (ui->select_id == 0 || ui->select_count <= 0) return false;

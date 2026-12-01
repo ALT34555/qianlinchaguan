@@ -1,5 +1,5 @@
 #include "terrain_waterfall_mesh.h"
-#include "systems/world/hydrology_sources.h"
+#include "systems/world/hydrology/hydrology_sources.h"
 #include "systems/world/world_infinite.h"
 #include "systems/world/cave_water.h"
 #include "core/math_util.h"
@@ -45,7 +45,13 @@ static float curtain_join(const RegionData *c,float x,float z,float y) {
 static void reach_segment(WaterfallMesh *mesh,const RegionData *c,const StreamReach *r,int index) {
     const RiverVectorPoint *a=r->edge->points+index,*b=a+1;
     double span=b->arc-a->arc;
-    if(span<.01 || a->level-b->level<.02)return;
+    const RiverSource *source=r->network->sources+r->edge->source;
+    bool cave_mouth=source->cave.form && a->arc<source->cave.finish;
+    bool cave_fall=cave_mouth && source->cave.form==CAVE_OUTFLOW_FALL;
+    bool plain=cave_mouth && source->cave.form==CAVE_OUTFLOW_STREAM;
+    const RiverVectorPoint *lip=r->edge->points,*landing=lip+1;
+    double fall_length=cave_fall?hypot(landing->arc,lip->level-landing->level):0;
+    if(span<.01 || (!cave_mouth && a->level-b->level<.02))return;
     double ax=east_delta(r->world,a->wx-r->cx),az=a->wz-r->cz;
     double dx=east_delta(r->world,b->wx-a->wx),dz=b->wz-a->wz;
     double half=fmax(a->width,b->width);
@@ -58,9 +64,9 @@ static void reach_segment(WaterfallMesh *mesh,const RegionData *c,const StreamRe
     int hi=(int)fmin(count,ceil((mid+margin*1.5/len)*count));
     if(hi<=lo)return;
     float nx0,nz0,nx1,nz1;normal_at(r,index,&nx0,&nz0);normal_at(r,index+1,&nx1,&nz1);
-    const RiverSource *source=r->network->sources+r->edge->source;
     float phase=(source->seed&511)*.11f;
     WaterfallRow rows[2];bool previous=false;
+    float air[2][WATERFALL_LANES+1];
     for(int k=lo;k<=hi;k++){
         double t=(double)k/count,arc=a->arc+t*span,grade;
         double level=qlcg_source_profile_value(&r->edge->profile,arc,&grade,NULL);
@@ -76,18 +82,45 @@ static void reach_segment(WaterfallMesh *mesh,const RegionData *c,const StreamRe
         float y=(float)(level-(a->depth+t*(b->depth-a->depth))*(1-stage));
         float nx=qlcg_lerpf(nx0,nx1,(float)t),nz=qlcg_lerpf(nz0,nz1,(float)t);
         float impact=qlcg_smoothf(.14f,.8f,(float)((left-level)/2.5-grade));
+        float air_mix=qlcg_clampf((float)grade,0,1),travel=(float)(arc*.71),style=0;
+        if(cave_mouth){
+            float near=1-qlcg_smoothf(.55f*source->cave.finish,source->cave.finish,(float)arc);
+            if(plain) {
+                style=-2;
+                strength=near*(.40f+.20f*strength);
+                impact*=.25f;
+            }else strength=fmaxf(strength,.40f*near);
+            if(cave_fall){
+                float below=(float)(arc-landing->arc),join=1-qlcg_smoothf(0,4,below);
+                float descent=sqrtf(qlcg_clampf((float)(arc/landing->arc),0,1));
+                strength=qlcg_lerpf(strength,.92f,join);
+                air_mix=qlcg_lerpf(air_mix,.24f+.70f*descent,join);
+                travel=(float)(fall_length*descent)+.71f*fmaxf(0,below);
+                impact=fmaxf(impact,join*qlcg_smoothf(.86f,1,descent));
+            }
+        }
         bool supplied=flow.flow>.009f && width>.05 && isfinite(level) &&
             qlcg_world_cell_at_wxz(r->world,(float)(r->cx+x),(float)(r->cz+z))==station.cell;
         WaterfallVertex *row=rows[k%2];
         for(int j=0;j<=WATERFALL_LANES;j++){
             float side=2.f*j/WATERFALL_LANES-1,across=side*(float)width;
             float px=x+nx*across,pz=z+nz*across;
-            row[j]=(WaterfallVertex){px,y,pz,across+phase,(float)(arc*.71),side,
-                strength*feed*curtain_join(c,px,pz,y),qlcg_clampf((float)grade,0,1),impact,0};
+            row[j]=(WaterfallVertex){px,y,pz,across+phase,travel,side,
+                strength*feed*curtain_join(c,px,pz,y),air_mix,impact,style};
+            if(cave_mouth){
+                float sky=1,bed=qlcg_region_height_at(c,px,pz);
+                float cavity=bed>y?qlcg_cave_cavity_at(c,px,y,pz,&sky):-100;
+                air[k%2][j]=fmaxf(y-bed,cavity)+.018f;
+                row[j].darkness=1-sky;
+                row[j].y+=.028f;
+            }
         }
         if(supplied && previous){
-            qlcg_waterfall_strip(mesh,c,rows[1-k%2],row,true);
+            if(cave_mouth)qlcg_waterfall_cave_strip(mesh,c,rows[1-k%2],row,air[1-k%2],air[k%2]);
+            else qlcg_waterfall_strip(mesh,c,rows[1-k%2],row,true);
             float power=impact*feed*curtain_join(c,x,z,y)*qlcg_smoothf(.24f,.70f,(float)((left-level)/2.5));
+            if(plain)power=0;
+            if(cave_fall && !index)power=k==count?.46f*feed:0;
             if(power>.08f){
                 float across=hypotf(nx,nz);
                 qlcg_waterfall_stream_impact(mesh,c,(TerrainWaterImpact){

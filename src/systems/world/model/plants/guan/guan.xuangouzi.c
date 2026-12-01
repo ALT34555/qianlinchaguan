@@ -1,5 +1,8 @@
 #include "guan_model.h"
+#include "../plant_formula_data.h"
 #include <math.h>
+
+QLCG_SPECIES_FORMULA(guan, xuangouzi, BRAMBLE, HERBACEOUS, 7, 5, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 static void build_fruit(LpBuilder *b, const PdDef *def, const double point[3],
                         double spread, LpRng *rng) {
@@ -19,7 +22,7 @@ static void build_fruit(LpBuilder *b, const PdDef *def, const double point[3],
         double center[3] = {point[0] + cos(angle) * reach, point[1] + radius * y_off,
                             point[2] + sin(angle) * reach};
         opts.rot_y = angle;
-        qlcg_lp_ico(b, center, pip, 5, qlcg_pa_deepen(color, i * .035), &opts);
+        qlcg_pa_woody_fruit(b, FRUIT_BERRY, center, pip, 5, qlcg_pa_deepen(color, i * .035), &opts);
     }
 }
 

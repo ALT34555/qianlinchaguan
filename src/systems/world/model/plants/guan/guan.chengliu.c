@@ -1,4 +1,7 @@
 #include "guan_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(guan, chengliu, ARCHING, HERBACEOUS, 5, 13, FORM_SITE_CLING | FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 void qlcg_plant_guan_chengliu(LpBuilder *b, const PdDef *def, int season, int form) {
     ShrubProfile profile = {

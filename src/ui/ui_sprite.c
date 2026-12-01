@@ -18,9 +18,10 @@ static const char *const SP_DIRS[] = {
     "content/assets/ui/icons",
     "content/assets/ui/decor",
     "content/assets/ui/control_pad",
-    "content/assets/ui/build"
+    "content/assets/ui/build",
+    "content/assets/inventory/ghost"
 };
-enum { SP_DIR_COUNT = (int)(sizeof(SP_DIRS) / sizeof(SP_DIRS[0])) };
+enum { SP_DIR_COUNT = (int)(sizeof(SP_DIRS) / sizeof(SP_DIRS[0])), SP_DIR_GHOST = 5 };
 
 typedef struct { int a, b; } SpRun;
 
@@ -223,10 +224,12 @@ static int sp_cmp_wname(const void *a, const void *b) {
     return qlcg_stricmp((const char *)a, (const char *)b);
 }
 
-static bool sp_png(const QlDirectoryEntry *e) {
+static bool sp_png(int dir_idx, const QlDirectoryEntry *e) {
     size_t n = strlen(e->name);
-    return !e->directory && n > 4 && qlcg_stricmp(e->name + n - 4, ".png") == 0 &&
-        qlcg_stricmp(e->name, "qianlin_teacup.png") != 0;
+    if (e->directory || n <= 4 || qlcg_stricmp(e->name + n - 4, ".png") != 0) return false;
+    if (qlcg_stricmp(e->name, "qianlin_teacup.png") == 0) return false;
+    if (dir_idx == SP_DIR_GHOST && strncmp(e->name, "slot-", 5) != 0) return false;
+    return true;
 }
 
 /* 计算源图目录状态签名，供热重载比对 */
@@ -236,7 +239,7 @@ static uint64_t sp_calc_signature(void) {
         QlDirectory *dir = qlcg_platform_dir_open(SP_DIRS[d]);
         QlDirectoryEntry e;
         while (qlcg_platform_dir_next(dir, &e)) {
-            if (!sp_png(&e)) continue;
+            if (!sp_png(d, &e)) continue;
             for (const unsigned char *p = (const unsigned char *)e.name; *p; ++p) h = (h ^ *p) * 1099511628211ULL;
             h = (h ^ e.modified) * 1099511628211ULL;
             h = (h ^ e.size) * 1099511628211ULL;
@@ -267,7 +270,7 @@ bool ui_sprite_load_all(UiContext *ui) {
         QlDirectoryEntry e;
         int n = 0;
         while (qlcg_platform_dir_next(dir, &e)) {
-            if (sp_png(&e) && n < SP_MAX_ITEMS) snprintf(names[n++], 1024, "%s", e.name);
+            if (sp_png(d, &e) && n < SP_MAX_ITEMS) snprintf(names[n++], 1024, "%s", e.name);
         }
         qlcg_platform_dir_close(dir);
         qsort(names, (size_t)n, sizeof(*names), sp_cmp_wname);

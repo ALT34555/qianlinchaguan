@@ -30,9 +30,9 @@ static void bind_prop_program(TerrainRenderer *tr, GLuint program, const Terrain
     glUniform3f(qlcg_gl_uniform(program,"uCamPos"),frame->camera[0],frame->camera[1],frame->camera[2]);
     glUniform2f(qlcg_gl_uniform(program,"uFogRange"),frame->fog[0],frame->fog[1]);
     glUniform1f(qlcg_gl_uniform(program,"uTime"),frame->time);
+    glUniform3fv(qlcg_gl_uniform(program,"uSunDir"),1,frame->sky.sun_dir);
     if (!frame->paint) {
         const SkyClimate *sky=&frame->sky;
-        glUniform3f(qlcg_gl_uniform(program,"uSunDir"),sky->sun_dir[0],sky->sun_dir[1],sky->sun_dir[2]);
         glUniform3f(qlcg_gl_uniform(program,"uTint"),sky->tint[0],sky->tint[1],sky->tint[2]);
         glUniform3f(qlcg_gl_uniform(program,"uFogCol"),fog_color[0],fog_color[1],fog_color[2]);
     }
@@ -44,7 +44,6 @@ GLuint qlcg_terrain_bind_settlement_program(TerrainRenderer *tr,const TerrainVis
     bind_prop_program(tr,program,frame,frame->vp,fog_color);
     glUniform3fv(qlcg_gl_uniform(program,"uGlassHorizon"),1,frame->sky.horizon);
     glUniform3fv(qlcg_gl_uniform(program,"uGlassZenith"),1,frame->sky.zenith);
-    if(frame->paint) glUniform3fv(qlcg_gl_uniform(program,"uSunDir"),1,frame->sky.sun_dir);
     return program;
 }
 
@@ -85,7 +84,6 @@ void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const M
         bind_prop_program(tr,flag_prog,frame,frame->vp,fog_color);
         glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassHorizon"),1,frame->sky.horizon);
         glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassZenith"),1,frame->sky.zenith);
-        if(frame->paint) glUniform3fv(qlcg_gl_uniform(flag_prog,"uSunDir"),1,frame->sky.sun_dir);
         QlcgMaterialControls pole=qlcg_surface_controls(0,QLCG_BMAT_WOOD,0);
         QlcgMaterialControls cloth=qlcg_surface_controls(0,QLCG_BMAT_CLOTH,0);
         float unit=1.f/QLCG_MATERIAL_CONTROL_MAX;

@@ -1,26 +1,26 @@
 {
   "house_0001_room_1_antler": [
-    ["item_roofs_roof_138",0,0.10000002,-0.17220747,0]
+    ["item_roofs_nestedconeroof_1",0,0.10000002,-0.17220747,0]
   ],
   "house_0001_room_1_totem": [
-    ["item_roofs_roof_138",0,0.10000002,-0.17220747,0]
+    ["item_roofs_nestedconeroof_1",0,0.10000002,-0.17220747,0]
   ],
   "house_0001_room_1_pelts": [
-    ["item_roofs_roof_138",0,0.10000002,-0.17220747,0]
+    ["item_roofs_nestedconeroof_1",0,0.10000002,-0.17220747,0]
   ],
   "house_0001_room_1_herbs": [
-    ["item_roofs_roof_138",0,0.10000002,-0.17220747,0]
+    ["item_roofs_nestedconeroof_1",0,0.10000002,-0.17220747,0]
   ],
   "house_0001_room_1_firepot": [
-    ["item_roofs_roof_138",0,0.10000002,-0.17220747,0]
+    ["item_roofs_nestedconeroof_1",0,0.10000002,-0.17220747,0]
   ],
   "house_0001_yard_1_campfire": [
-    ["item_fire_sources_campfire_1",-0.10026049,-0.29999999,0.48331343,0]
+    ["item_fire_sources_spitfire_1",-0.10026049,-0.29999999,0.48331343,0,0.95724271,0.73610523,0.83269162]
   ],
   "house_0001_door_1_grass": [
-    ["item_doors_door_5",0,-0.20000005,0.01205373,0]
+    ["item_doors_paneldoor_1",0,-0.20000005,0.01205373,0,1,1.01011629,0.97389981]
   ],
   "house_0001_door_1_woodplank": [
-    ["item_doors_door_6",0,-0.20000005,0.01972547,0]
+    ["item_doors_paneldoor_1",0,-0.20000005,0.01972547,0]
   ]
 }

@@ -88,6 +88,7 @@ static const char *PROP_VS_SRC =
 static const char *PROP_FS_SRC =
     "#version 330 core\n"
     QLCG_EQUIPMENT_VISION
+    QLCG_BUILD_ZONE_SHADER
     QLCG_POLISHED_GLASS
     QLCG_BUILDING_FRAG_INPUTS
 #include "building_surface_shader.inc"
@@ -107,6 +108,7 @@ static const char *PROP_FS_SRC =
     "uniform highp sampler2DShadow uShadowNearTex;\n"
     "uniform int uShadowOn;uniform vec2 uShadowTexel;\n"
     QLCG_SHADOW_RANGE
+    QLCG_TERRAIN_SHADOW
     "uniform bool uSurfaceRefraction;uniform sampler2D uSurfaceSceneColor;\n"
     "uniform mat4 uMVP;uniform vec4 uSurfaceSceneViewport;\n"
     "out vec4 FragColor;\n"
@@ -129,12 +131,13 @@ static const char *PROP_FS_SRC =
     "    return true;\n"
     "}\n"
     "float qlcgBuildingShadow(float diffuse){\n"
-    "    if(uShadowOn==0)return 1.0;\n"
+    "    if(diffuse<.025)return 1.0;\n"
+    "    float macroVis=qlcgTerrainShadow(vPos,normalize(vNorm));\n"
     "    vec3 scNear=vShadowNearPos,scFar=vShadowPos;\n"
     "    vec3 dxNear=dFdx(scNear),dyNear=dFdy(scNear);\n"
     "    vec3 dxFar=dFdx(scFar),dyFar=dFdy(scFar);\n"
     "    float weight=qlcgShadowWeight(vPos.xz);\n"
-    "    if(diffuse<.025||weight<=0.0)return 1.0;\n"
+    "    if(uShadowOn==0||weight<=0.0)return macroVis;\n"
     "    vec2 edgeNear=abs(scNear.xy*2.0-1.0);\n"
     "    float nearDist=max(edgeNear.x,edgeNear.y);\n"
     "    bool inNear=nearDist<1.0 && scNear.z>0.0 && scNear.z<1.0;\n"
@@ -151,14 +154,14 @@ static const char *PROP_FS_SRC =
     "            }\n"
     "        }\n"
     "    }\n"
-    "    if(!inNear)return mix(1.0,farVis,weight);\n"
+    "    if(!inNear)return min(mix(1.0,farVis,weight),macroVis);\n"
     "    float nearVis=1.0;\n"
     "    vec2 uv0,dStep;float d0;vec4 wx,wy;\n"
     "    if(qlcgBuildingShadowSetup(scNear,dxNear,dyNear,.00003,uv0,dStep,d0,wx,wy)){\n"
     QLCG_BLD_SAMPLE(uShadowNearTex,uv0,dStep,d0,wx,wy)
     "        nearVis=wy.x*row0+wy.y*row1+wy.z*row2+wy.w*row3;\n"
     "    }\n"
-    "    return mix(1.0,mix(nearVis,farVis,smoothstep(.82,1.0,nearDist)),weight);\n"
+    "    return min(mix(1.0,mix(nearVis,farVis,smoothstep(.82,1.0,nearDist)),weight),macroVis);\n"
     "}\n"
     "vec3 qlcgTransmit(vec3 surface,vec3 n,vec3 view,float opacity,float fog,float rim){\n"
     "    vec2 pixel=1.0/uSurfaceSceneViewport.zw;\n"
@@ -173,6 +176,9 @@ static const char *PROP_FS_SRC =
     "    return mix(through*tint,surface,clamp(opacity+rim*vMaterialResponse.y*.30,0.0,1.0));\n"
     "}\n"
     "void main() {\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,normalize(vNorm),uSunDir),1.0);return;}\n"
     "    if(vSurfaceKind==2 && uEnhanced==0){\n"
     "        FragColor=vec4(vCol*clamp(uLightScale,.15,1.0),vSurfaceOpacity);return;\n"
     "    }\n"
@@ -349,6 +355,7 @@ static const char *PLANT_VS_SRC =
 static const char *PLANT_FS_SRC =
     "#version 330 core\n"
     QLCG_EQUIPMENT_VISION
+    QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
     "in vec3 vNorm;\n"
     "in vec3 vCol;\n"
@@ -365,6 +372,9 @@ static const char *PLANT_FS_SRC =
     "out vec4 FragColor;\n"
     QLCG_ENHANCED_PROP_LIGHTING
     "void main() {\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,normalize(vNorm),uSunDir),1.0);return;}\n"
     "    vec3 N = normalize(vNorm);\n"
     "    float diff = max(dot(N, uSunDir), 0.0);\n"
     "    float dayK = clamp(uSunDir.y * 1.4 + 0.45, 0.20, 1.05);\n"
@@ -403,7 +413,8 @@ static const char *FAR_VS_SRC =
     "uniform vec3 uCamRight;\n"
     "uniform int  uMode;\n"
     "uniform float uNow;\n"
-    "out vec2  vUV;\n"
+    "out vec2  vUV,vBuildPosition;\n"
+    "out vec3  vPos;\n"
     "out float vShade;\n"
     "out float vDist;\n"
     "out float vFade;\n"
@@ -414,8 +425,9 @@ static const char *FAR_VS_SRC =
     "    float lateral = aCorner.x * iSize.x;\n"
     "    vec3 rel = vec3(r.x * lateral, aCorner.y * iSize.y, r.y * lateral);\n"
     "    vec3 p = iPos - uCamPos + rel;\n"
+    "    vPos = iPos + rel;\n"
     "    vUV = vec2(mix(iUV.x, iUV.z, aCorner.x + 0.5), mix(iUV.y, iUV.w, aCorner.y));\n"
-    "    vShade = iShade;\n"
+    "    vShade = iShade;vBuildPosition=iPos.xz+rel.xz;\n"
     "    vDist = length(p);\n"
     "    float f = clamp((uNow - iBirth) / 0.25, 0.0, 1.0);\n"
     "    vFade = f * f * (3.0 - 2.0 * f);\n"
@@ -425,7 +437,9 @@ static const char *FAR_VS_SRC =
 static const char *FAR_FS_SRC =
     "#version 330 core\n"
     QLCG_EQUIPMENT_VISION
-    "in vec2  vUV;\n"
+    QLCG_BUILD_ZONE_SHADER
+    "in vec2  vUV,vBuildPosition;\n"
+    "in vec3  vPos;\n"
     "in float vShade;\n"
     "in float vDist;\n"
     "in float vFade;\n"
@@ -438,6 +452,7 @@ static const char *FAR_FS_SRC =
     "uniform int   uUnderwater;\n"
     "uniform int   uMsaa;\n"
     "out vec4 FragColor;\n"
+    QLCG_TERRAIN_SHADOW
     QLCG_ENHANCED_PROP_LIGHTING
     "float far_ign(vec2 p) {\n"
     "    return fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));\n"
@@ -448,12 +463,15 @@ static const char *FAR_FS_SRC =
     "    vec3 rgb = t.rgb / max(t.a, 0.25);\n"
     "    float cut = uMsaa != 0 ? 0.02 : far_ign(gl_FragCoord.xy);\n"
     "    if (a <= cut) discard;\n"
+    "    int zoneMaterial=qlcgBuildMaterial(vBuildPosition);\n"
+    "    if(zoneMaterial==0)discard;\n"
+    "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,vec3(0.0,.7,0.0),uSunDir),1.0);return;}\n"
     "    vec3 col;\n"
     "    if (uEnhanced != 0) {\n"
     /* 取上半球法线的平均受光 */
     "        float diff = (1.0 + uSunDir.y) * 0.25;\n"
     "        float snowCoverage = 1.0 - (qlcgSnowStart + qlcgSnowEnd) * 0.5;\n"
-    "        col = qlcgPropLight(rgb * vShade, 0.5, diff, 1.0, snowCoverage, 1.0);\n"
+    "        col = qlcgPropLight(rgb * vShade, 0.5, diff, qlcgTerrainShadowPos(vPos), snowCoverage, 1.0);\n"
     "    } else {\n"
     "        float day = clamp(uSunDir.y * 1.4 + 0.45, 0.20, 1.05);\n"
     "        col = rgb * (0.72 + 0.45 * max(uSunDir.y, 0.0)) * day\n"

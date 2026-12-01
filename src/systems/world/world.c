@@ -1,6 +1,6 @@
 #include "world_town.h"
 #include "world_lot.h"
-#include "hydrology_oxbow.h"
+#include "hydrology/hydrology_oxbow.h"
 /* planet */
 #include "core/dev_tools.h"
 #include "planet_macro.h"
@@ -14,14 +14,14 @@
 #include "world_polity.h"
 #include "faction_naming.h"
 #include "world_civ_economy.h"
-#include "hydrology_lakes.h"
+#include "hydrology/hydrology_lakes.h"
 #include "surface_islands.h"
 #include "world_internal.h"
 #include "world_road.h"
 #include "world_infinite.h"
-#include "hydrology_river.h"
-#include "hydrology_sources.h"
-#include "hydrology_archive.h"
+#include "hydrology/hydrology_river.h"
+#include "hydrology/hydrology_sources.h"
+#include "hydrology/hydrology_archive.h"
 #include "surface_detail.h"
 #include "world_caves.h"
 #include "cave_water.h"
@@ -38,7 +38,7 @@
 #include "gen/gen_valleys.h"
 #include "climate_zone.h"
 #include "gen/gen_validate.h"
-#include "gen/hydrology_dimensions.h"
+#include "hydrology/hydrology_dimensions.h"
 #include "../../core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
@@ -70,7 +70,6 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
         if (!w->creator_regions) {qlcg_world_free(w);return NULL;}
     }
     w->river_archive_preloaded=archive!=NULL;
-    w->legacy_mountains=qlcg_river_archive_legacy_mountains(archive);
     w->opt = *opt;
     qlcg_creator_sync_civilization(&w->opt);
     if (w->opt.play_mode == PLAY_MODE_SURVIVAL) inventory_seed_survival(&w->inventory);
@@ -238,9 +237,8 @@ MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struc
     return generate_world(opt,archive,false,false);
 }
 
-MacroWorld *qlcg_world_generate_for_load(const WorldCreatorOptions *opt,struct RiverArchive *archive,uint32_t save_version) {
-    /* v38 完整恢复城镇与探索。 */
-    return generate_world(opt,archive,false,save_version>=38u);
+MacroWorld *qlcg_world_generate_for_load(const WorldCreatorOptions *opt,struct RiverArchive *archive) {
+    return generate_world(opt,archive,false,true);
 }
 
 static MacroWorld *new_world(const WorldCreatorOptions *opt,bool preview) {
@@ -258,7 +256,12 @@ MacroWorld *qlcg_world_generate(const WorldCreatorOptions *opt) {return new_worl
 MacroWorld *qlcg_world_generate_preview(const WorldCreatorOptions *opt) {return new_world(opt,true);}
 
 void qlcg_world_finish_preview(MacroWorld *w) {
-    if (w->creator_regions) qlcg_civ_regions_free(w->creator_regions);
+    if (w->creator_regions) {
+        qlcg_civ_regions_free(w->creator_regions);
+        qlcg_source_rivers_free(w);
+        qlcg_caves_world_free(w);
+        w->surface_revision++;
+    }
     free(w->creator_regions);w->creator_regions=NULL;
     free(w->creator_links);w->creator_links=NULL;
 }

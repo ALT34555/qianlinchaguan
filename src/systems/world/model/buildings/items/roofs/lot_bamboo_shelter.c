@@ -1,4 +1,4 @@
-#include "../legacy_items.h"
+#include "../item_geometry.h"
 
 void qlcg_item_lot_bamboo_shelter(QlcgItemBuilder *builder) {
     const LpRgb bamboo = qlcg_material_lp_rgb(QLCG_BMAT_BAMBOO);

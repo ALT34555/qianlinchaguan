@@ -14,9 +14,6 @@ enum { LP_WIND_LEAF = 1, LP_WIND_BARK = 2, LP_WIND_SOLID = 3, LP_WIND_CROWN = 4 
 
 enum { LP_MAT_SOLID = 0, LP_MAT_SNOW = 1, LP_MAT_BLOOM = 2, LP_MAT_FRUIT = 3, LP_MAT_COUNT = 4 };
 
-const char *qlcg_lp_mat_name(int mat);
-int         qlcg_lp_mat_index(const char *name);
-
 double qlcg_lp_clamp(double v, double lo, double hi);
 double qlcg_lp_clamp01(double v);
 int    qlcg_lp_clamp_byte(double v);

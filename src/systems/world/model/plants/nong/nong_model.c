@@ -2,7 +2,6 @@
 #include "../../plant_forms.h"
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,16 +37,6 @@ typedef struct {
     int season;
 } CropCtx;
 
-/* 提取耐性等级 */
-static int crop_tolerance(const PdDef *def, const char *prefix, int fallback) {
-    char tag[16];
-    for (int i = 0; i < 4; i++) {
-        snprintf(tag, sizeof(tag), "%s_%d", prefix, i);
-        if (qlcg_pa_tag_has(def, tag)) return i;
-    }
-    return fallback;
-}
-
 /* 枯草色混合 */
 static LpRgb crop_dry_of(LpRgb c, double amount) {
     LpRgb straw = qlcg_lp_rgb(168.0, 138.0, 78.0);
@@ -57,8 +46,8 @@ static LpRgb crop_dry_of(LpRgb c, double amount) {
 
 /* 计算季节形变参数 */
 static CropSeason crop_season_of(const PdDef *def, int season, const CropProfile *p) {
-    int cold_level = crop_tolerance(def, "naihan", p->cold);
-    int heat_level = crop_tolerance(def, "naire", p->heat);
+    int cold_level = qlcg_pa_tolerance(def, "naihan", p->cold);
+    int heat_level = qlcg_pa_tolerance(def, "naire", p->heat);
     double chill = (4.0 - qlcg_pa_clampd((double)cold_level, 0.0, 4.0)) / 4.0;
     double warmth = (4.0 - qlcg_pa_clampd((double)heat_level, 0.0, 4.0)) / 4.0;
     double win = 1.0 - chill;
@@ -147,22 +136,9 @@ static void crop_record_snow(CropCtx *c, const double pt[3]) {
 }
 
 /* 直立茎段建模 */
-static void crop_segment(LpBuilder *b, const double p0[3], const double p1[3],
-                         double r, double taper, int sides, LpRgb col, int mat) {
-    double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
-    double len = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (len <= 1e-5) return;
-    d[0] /= len; d[1] /= len; d[2] /= len;
-    LpOpts o = qlcg_lp_opts();
-    o.sides = sides;
-    o.tip_ratio = taper;
-    o.mat = mat;
-    qlcg_lp_limb(b, p0, d, len, r, col, &o);
-}
-
 static void crop_stem_seg(LpBuilder *b, const double p0[3], const double p1[3],
                           double r, double taper, int sides, LpRgb col) {
-    crop_segment(b, p0, p1, r, taper, sides, col, LP_MAT_SOLID);
+    qlcg_part_stem(b, STEM_HERB, (unsigned)(sides - 3), p0, p1, r, taper, 0, col);
 }
 
 static void cereal_point(double out[3], const double base[3], const double dir[2],
@@ -176,72 +152,49 @@ static void cereal_point(double out[3], const double base[3], const double dir[2
 static void cereal_stem(LpBuilder *b, const double nodes[4][3], const double dir[2],
                         double radius, LpRgb col) {
     const double radii[] = {1.0, .83, .67, .43};
-    for (int i = 0; i < 2; i++) {
-        double cross[2] = {i ? -dir[1] : dir[0], i ? dir[0] : dir[1]};
-        double left[4][3], right[4][3];
-        for (int j = 0; j < 4; j++) {
-            cereal_point(left[j], nodes[j], cross, 0, 0, -radius * radii[j]);
-            cereal_point(right[j], nodes[j], cross, 0, 0, radius * radii[j]);
-            if (j) qlcg_lp_quad(b, left[j - 1], right[j - 1], right[j], left[j], col, LP_MAT_SOLID);
-        }
-    }
+    double bearing = atan2(dir[1], dir[0]);
+    for (int i = 0; i < 3; i++)
+        qlcg_part_stem(b, STEM_HERB, 3, nodes[i], nodes[i+1], radius*radii[i],
+                       radii[i+1]/radii[i], bearing, col);
 }
 
 /* 折脊剑叶 */
 static void cereal_blade(LpBuilder *b, const double root[3], double angle, double len,
                          double width, double lift, double tip_lift, LpRgb col, int rows) {
-    double dir[2] = {cos(angle), sin(angle)};
-    double prev[3][3], next[3][3], tip[3];
-    LpRgb lit = qlcg_lp_lighten(col, .14);
-    LpRgb shade = qlcg_lp_deepen(col, .12);
-    const double reach_three[] = {.19, .45, .73};
-    const double lift_three[] = {.43, .85, 1.0};
-    const double sweep_three[] = {.008, .024, .065};
-    const double widths_three[] = {.36, .50, .29};
-    for (int i = 0; i < rows; i++) {
-        double reach = len * (rows == 3 ? reach_three[i] : i ? .66 : .34);
-        double rise = lift * (rows == 3 ? lift_three[i] : i ? 1.0 : .68);
-        double sweep = len * (rows == 3 ? sweep_three[i] : i ? .054 : .013);
-        double half = width * (rows == 3 ? widths_three[i] : i ? .33 : .50);
-        cereal_point(next[0], root, dir, reach, rise - half * .46, sweep - half);
-        cereal_point(next[1], root, dir, reach, rise + half * .25, sweep);
-        cereal_point(next[2], root, dir, reach, rise + half * .85, sweep + half);
-        if (i == 0) {
-            qlcg_lp_triangle(b, root, next[1], next[0], lit, LP_MAT_SOLID);
-            qlcg_lp_triangle(b, root, next[2], next[1], shade, LP_MAT_SOLID);
-        } else {
-            qlcg_lp_quad(b, prev[0], prev[1], next[1], next[0], lit, LP_MAT_SOLID);
-            qlcg_lp_quad(b, prev[1], prev[2], next[2], next[1], shade, LP_MAT_SOLID);
-        }
-        memcpy(prev, next, sizeof(prev));
-    }
-    cereal_point(tip, root, dir, len, tip_lift, len * .12);
-    qlcg_lp_triangle(b, prev[0], prev[1], tip, lit, LP_MAT_SOLID);
-    qlcg_lp_triangle(b, prev[1], prev[2], tip, shade, LP_MAT_SOLID);
+    qlcg_part_leaf(b, rows > 1 ? LEAF_BLADE : LEAF_LINEAR, 0, root, angle,
+                   len, width, lift, lift - tip_lift, col, LP_MAT_SOLID);
+}
+
+/* 整穗归入单一器官实例 */
+static void finish_cereal_head(LpBuilder *b, int first, const double at[3], double width, int ripe) {
+    for (int i = first; i < b->count; ++i)
+        b->faces[i].plant_instance = 0;
+    qlcg_lp_plant_part(b, first, ripe ? LP_ORGAN_FRUIT : LP_ORGAN_PETAL, at, NULL, width);
 }
 
 /* 稻穗的弧形穗轴与垂粒 */
 static void rice_panicle(LpBuilder *b, const double at[3], double angle, double size,
                          LpRgb grain, int ripe, int simple) {
+    int first = b->count;
+    int step = simple ? 2 : 1;
+    int intervals = 4 / step;
     double dir[2] = {cos(angle), sin(angle)};
     const double reaches[] = {0, .22, .49, .76, .96};
     const double rises[] = {0, .22, ripe ? .27 : .44, ripe ? .13 : .51, ripe ? -.19 : .48};
     const double branch_nodes[] = {1.08, 1.55, 2.10, 2.53, 3.08, 3.59};
     LpRgb rachis = qlcg_lp_deepen(grain, .10);
-    double axis[5][3], edge[4][3];
-    for (int i = 0; i < 4; i++) {
-        cereal_point(axis[i], at, dir, size * reaches[i], size * rises[i], 0);
-        cereal_point(edge[i], axis[i], dir, 0, size * .025, size * (.050 - i * .009));
-        if (i) qlcg_lp_quad(b, axis[i - 1], axis[i], edge[i], edge[i - 1], rachis, LP_MAT_SOLID);
+    double axis[5][3];
+    for (int i = 0; i <= intervals; i++) {
+        cereal_point(axis[i], at, dir, size * reaches[i*step], size * rises[i*step], 0);
+        if (i)
+            qlcg_part_stem(b, STEM_HERB, 7, axis[i-1], axis[i],
+                           size*(.05 - (i-1)*step*.009), i == intervals ? 0 : .8, angle, rachis);
     }
-    cereal_point(axis[4], at, dir, size * reaches[4], size * rises[4], 0);
-    qlcg_lp_triangle(b, axis[3], axis[4], edge[3], rachis, LP_MAT_SOLID);
-    int step = simple ? 2 : 1;
-    LpRgb lit = qlcg_lp_lighten(grain, .28);
     for (int i = 0; i < 6; i += step) {
-        int segment = (int)branch_nodes[i];
-        double t = branch_nodes[i] - segment;
-        double root[3], outer[3], shoulder[3], inner[3], tip[3];
+        double t = branch_nodes[i] / step;
+        int segment = (int)t;
+        t -= segment;
+        double root[3], center[3];
         for (int k = 0; k < 3; k++)
             root[k] = axis[segment][k] + (axis[segment + 1][k] - axis[segment][k]) * t;
         double side = (i / step) % 2 ? -1.0 : 1.0;
@@ -249,14 +202,17 @@ static void rice_panicle(LpBuilder *b, const double at[3], double angle, double 
         double husk[2] = {cos(yaw), sin(yaw)};
         double len = size * (.35 - i * .027);
         double drop = len * (ripe ? .87 : .52);
-        cereal_point(outer, root, husk, len * .53, -drop * .44, -len * .15);
-        cereal_point(shoulder, root, husk, len * .70, -drop * .71, -len * .13);
-        cereal_point(inner, root, husk, len * .57, -drop * .62, len * .16);
-        cereal_point(tip, root, husk, len * .83, -drop, len * .02);
-        qlcg_lp_triangle(b, root, outer, inner, grain, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, outer, shoulder, inner, lit, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, shoulder, tip, inner, grain, LP_MAT_SOLID);
+        cereal_point(center, root, husk, len*.54, -drop*.55, 0);
+        qlcg_part_stem(b, STEM_HERB, 7, root, center, size*.017, 0, yaw, rachis);
+        LpRgb tone = i % 2 ? grain : qlcg_lp_lighten(grain, .17);
+        if (ripe)
+            qlcg_part_fruit(b, FRUIT_GRAIN, 0, center, len*.32, drop*.44, len*.16, yaw,
+                            tone, LP_MAT_FRUIT);
+        else
+            qlcg_part_leaf(b, LEAF_LANCE, 0, center, yaw, len*.55, len*.32, drop*.38,
+                           0, tone, LP_MAT_BLOOM);
     }
+    finish_cereal_head(b, first, at, size*.21, ripe);
 }
 
 /* 簇生分蘖的水稻 */
@@ -334,45 +290,31 @@ static void build_crop_rice(LpBuilder *b, CropCtx *c, int simple) {
 }
 
 /* 麦穗的交错小穗与细芒 */
-static void wheat_ear(LpBuilder *b, const double at[3], double angle, double size, LpRgb grain) {
+static void wheat_ear(LpBuilder *b, const double at[3], double angle, double size, LpRgb grain,
+                      int ripe) {
     double dir[2] = {cos(angle), sin(angle)};
-    double base[3], belly[3], crown[3], ring[3][3];
-    cereal_point(base, at, dir, 0, -size * .028, 0);
-    cereal_point(belly, at, dir, size * .044, size * .40, 0);
-    cereal_point(crown, at, dir, size * .10, size * .97, 0);
-    for (int i = 0; i < 3; i++) {
-        double turn = angle + i * TAU / 3;
-        double radial[2] = {cos(turn), sin(turn)};
-        cereal_point(ring[i], belly, radial, size * .157, 0, 0);
-    }
-    for (int i = 0; i < 3; i++) {
-        int next = (i + 1) % 3;
-        qlcg_lp_triangle(b, base, ring[i], ring[next], grain, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, ring[i], crown, ring[next], grain, LP_MAT_SOLID);
-    }
+    double core[3];
+    cereal_point(core, at, dir, size*.04, size*.46, 0);
+    if (ripe)
+        qlcg_part_fruit(b, FRUIT_GRAIN, 0, core, size*.157, size*.50, size*.157,
+                        angle, grain, LP_MAT_FRUIT);
+    else
+        qlcg_part_stem(b, STEM_HERB, 7, at, core, size*.10, .28, angle, grain);
     LpRgb glume = qlcg_lp_lighten(grain, .22);
     LpRgb awn = qlcg_lp_lighten(grain, .40);
     for (int tier = 0; tier < 3; tier++) {
-        double y = .045 + tier * .23;
-        double width = size * (1 - tier * .12);
+        double y = .045 + tier*.23;
+        double width = size*(1 - tier*.12);
         for (int i = 0; i < 2; i++) {
-            double turn = angle + tier * PI / 3.0 + i * PI;
-            double radial[2] = {cos(turn), sin(turn)};
-            double root[3], left[3], right[3], ridge[3], tip[3];
-            cereal_point(root, at, dir, size * .10 * y, size * (y + i * .05), 0);
-            cereal_point(left, root, radial, width * .142, size * .16, -width * .126);
-            cereal_point(right, root, radial, width * .149, size * .19, width * .126);
-            cereal_point(ridge, root, radial, width * .231, size * .235, 0);
-            cereal_point(tip, root, radial, width * .123, size * (.46 - tier * .055), 0);
-            qlcg_lp_triangle(b, root, left, ridge, grain, LP_MAT_SOLID);
-            qlcg_lp_triangle(b, root, ridge, right, glume, LP_MAT_SOLID);
-            qlcg_lp_triangle(b, left, tip, ridge, glume, LP_MAT_SOLID);
-            qlcg_lp_triangle(b, ridge, tip, right, grain, LP_MAT_SOLID);
+            double turn = angle + tier*PI/3 + i*PI;
+            double radial[2] = {cos(turn), sin(turn)}, root[3], tip[3], point[3];
+            cereal_point(root, at, dir, size*.10*y, size*(y+i*.05), 0);
+            cereal_point(tip, root, radial, width*.123, size*(.46 - tier*.055), 0);
+            qlcg_part_leaf(b, LEAF_LANCE, 0, root, turn, width*.21, width*.252,
+                           size*(.46 - tier*.055), 0, glume, ripe ? LP_MAT_SOLID : LP_MAT_BLOOM);
             if (tier) {
-                double heel[3], point[3];
-                for (int k = 0; k < 3; k++) heel[k] = tip[k] + (right[k] - tip[k]) * .12;
-                cereal_point(point, tip, radial, size * (.12 + .022 * i), size * (.41 + .03 * tier), 0);
-                qlcg_lp_triangle(b, heel, point, tip, awn, LP_MAT_SOLID);
+                cereal_point(point, tip, radial, size*(.12 + .022*i), size*(.41 + .03*tier), 0);
+                qlcg_part_stem(b, STEM_HERB, 7, tip, point, width*.012, 0, turn, awn);
             }
         }
     }
@@ -438,7 +380,7 @@ static void build_crop_wheat(LpBuilder *b, CropCtx *c, int simple) {
         if (ripe || (!withered && c->s->bloom)) {
             if (ripe) qlcg_lp_socket(b, nodes[3], LP_SOCKET_FRUIT_CROP);
             double size = c->p->fruit_size * (ripe ? 1.0 : .78) * c->p->height_scale;
-            wheat_ear(b, nodes[3], angle, size, head);
+            wheat_ear(b, nodes[3], angle, size, head, ripe);
         }
         if (stubble && c->season == PD_SEASON_WINTER && i == 0) crop_record_snow(c, base);
     }
@@ -455,114 +397,52 @@ static LpRgb crop_leaf_tone(const CropCtx *c) {
 
 static void crop_berry(LpBuilder *b, const double at[3], double x, double y, double z,
                        int sides, double angle, LpRgb color, int mat) {
-    LpOpts opts = qlcg_lp_opts();
-    opts.rot_y = angle;
-    opts.mat = mat;
-    qlcg_lp_ico(b, at, (double[3]){x, y, z}, sides, color, &opts);
+    PlantFruitKind kind = y > 1.38*x ? FRUIT_CAPSULE : FRUIT_BERRY;
+    qlcg_part_fruit(b, kind, (unsigned)(sides - 3), at, x, y, z, angle, color, mat);
 }
 
 /* 锥度变化的连环截面 */
 static void crop_rings(LpBuilder *b, const double centers[][3], const double radius[],
                        int count, int sides, double angle, const LpRgb colors[], int mat) {
-    double prev[5][3], next[5][3];
-    int down = centers[count - 1][1] < centers[0][1];
-    for (int row = 0; row < count; row++) {
-        for (int i = 0; i < sides; i++) {
-            double yaw = angle + i * TAU / sides;
-            next[i][0] = centers[row][0] + cos(yaw) * radius[row];
-            next[i][1] = centers[row][1];
-            next[i][2] = centers[row][2] + sin(yaw) * radius[row];
-        }
-        if (row) {
-            for (int i = 0; i < sides; i++) {
-                int j = (i + 1) % sides;
-                int l = down ? j : i, r = down ? i : j;
-                if (radius[row] == 0)
-                    qlcg_lp_triangle(b, prev[l], next[l], prev[r], colors[row - 1], mat);
-                else
-                    qlcg_lp_quad(b, prev[l], next[l], next[r], prev[r], colors[row - 1], mat);
-            }
-        }
-        memcpy(prev, next, (size_t)sides * sizeof(prev[0]));
-    }
-    if (radius[count - 1] > 0) {
-        for (int i = 1; i < sides - 1; i++) {
-            int l = down ? i : i + 1, r = down ? i + 1 : i;
-            qlcg_lp_triangle(b, prev[0], prev[l], prev[r], colors[count - 2], mat);
-        }
-    }
+    for (int i = 0; i < count - 1; i++)
+        qlcg_part_stem_mat(b, sides >= 5 ? STEM_TRUNK : STEM_HERB, (unsigned)(sides - 3),
+                           centers[i], centers[i+1], radius[i], radius[i+1]/radius[i],
+                           angle, colors[i], mat);
 }
 
 typedef enum { LEAF_OVAL, LEAF_TOOTH, LEAF_THREE, LEAF_LYRE } FieldLeaf;
 
-typedef struct { double reach, side; } LeafEdge;
-
 static void crop_outline(LpBuilder *b, const double root[3], double angle,
                          double len, double width, double lift, LpRgb col, FieldLeaf shape) {
-    static const LeafEdge oval[] = {
-        {0,0}, {.20,-.32}, {.51,-.50}, {.79,-.29},
-        {1,0}, {.78,.31}, {.47,.50}, {.19,.29}
-    };
-    static const LeafEdge tooth[] = {
-        {0,0}, {.14,-.31}, {.31,-.51}, {.37,-.40}, {.58,-.49}, {.66,-.32},
-        {1,0}, {.69,.30}, {.59,.46}, {.36,.39}, {.26,.50}, {.13,.29}
-    };
-    static const LeafEdge three[] = {
-        {0,0}, {.23,-.32}, {.49,-.59}, {.49,-.28}, {.68,-.21},
-        {1,0}, {.67,.21}, {.47,.28}, {.48,.58}, {.21,.31}
-    };
-    static const LeafEdge lyre[] = {
-        {0,0}, {.22,-.23}, {.35,-.38}, {.39,-.21}, {.58,-.45}, {.77,-.51},
-        {1,0}, {.77,.51}, {.58,.45}, {.39,.21}, {.35,.38}, {.22,.23}
-    };
-    static const struct { const LeafEdge *points; int count; } outlines[] = {
-        {oval, 8}, {tooth, 12}, {three, 10}, {lyre, 12}
-    };
-    double dir[2] = {cos(angle), sin(angle)};
-    double edge[12][3], rib[3];
-    const LeafEdge *points = outlines[shape].points;
-    int count = outlines[shape].count;
-    cereal_point(rib, root, dir, len * .49, lift * .69 + width * .10, 0);
-    for (int i = 0; i < count; i++) {
-        double x = points[i].reach;
-        double y = lift * x * (1.29 - .29 * x) + width * points[i].side * .20;
-        cereal_point(edge[i], root, dir, len * x, y, width * points[i].side);
-    }
-    LpRgb lit = qlcg_lp_lighten(col, .15);
-    LpRgb shade = qlcg_lp_deepen(col, .11);
-    for (int i = 0; i < count; i++)
-        qlcg_lp_triangle(b, rib, edge[(i + 1) % count], edge[i],
-                         i < count / 2 ? lit : shade, LP_MAT_SOLID);
+    static const PlantLeafShape outlines[] = {LEAF_OVATE, LEAF_OVATE, LEAF_HEART, LEAF_OBOVATE};
+    static const unsigned lobes[] = {0, 7, 3, 5};
+    qlcg_part_leaf(b, outlines[shape], lobes[shape], root, angle,
+                   len, width, lift, 0, col, LP_MAT_SOLID);
 }
 
 /* 细枝和花梗 */
 static void crop_twig(LpBuilder *b, const double a[3], const double tip[3],
                       double angle, double width, LpRgb col) {
-    double dir[2] = {cos(angle), sin(angle)}, left[3], right[3];
-    cereal_point(left, a, dir, 0, 0, -width);
-    cereal_point(right, a, dir, 0, 0, width);
-    qlcg_lp_triangle(b, left, tip, right, col, LP_MAT_SOLID);
+    qlcg_part_stem(b, STEM_HERB, 7, a, tip, width, 0, angle, col);
 }
 
 static void crop_petal(LpBuilder *b, const double root[3], double angle, double len,
                        double width, double lift, LpRgb color, int mat) {
-    double dir[2] = {cos(angle), sin(angle)}, left[3], right[3], tip[3];
-    cereal_point(left, root, dir, len * .55, lift * .54 + width * .18, -width * .49);
-    cereal_point(right, root, dir, len * .61, lift * .66, width * .48);
-    cereal_point(tip, root, dir, len, lift, 0);
-    qlcg_lp_triangle(b, root, right, tip, color, mat);
-    qlcg_lp_triangle(b, root, tip, left, qlcg_lp_lighten(color, .15), mat);
+    qlcg_part_leaf(b, mat == LP_MAT_BLOOM ? LEAF_OBOVATE : LEAF_LANCE, 0, root, angle,
+                   len, width, lift, 0, color, mat);
 }
 
 static void crop_corolla(LpBuilder *b, const double root[3], double angle, double size,
                          int petals, LpRgb color, double cup) {
     LpRgb pale = qlcg_lp_lighten(color, .22);
+    unsigned first = b->plant_instance_count;
     for (int i = 0; i < petals; i++) {
         double a = angle + i * TAU / petals;
         double tilt = .23 * cos(i * TAU / petals);
         crop_petal(b, root, a, size, size * .88, size * (cup + tilt),
                    i % 2 ? color : pale, LP_MAT_BLOOM);
     }
+    qlcg_lp_flower_group(b, first);
 }
 
 static void crop_umbel(LpBuilder *b, const double root[3], double angle, double size,
@@ -583,27 +463,11 @@ static void crop_umbel(LpBuilder *b, const double root[3], double angle, double 
 
 static void crop_pod(LpBuilder *b, const double root[3], double angle, double len,
                      double width, double fall, LpRgb col) {
-    double dir[2] = {cos(angle), sin(angle)};
-    double prev[3][3], next[3][3], tip[3];
-    LpRgb lit = qlcg_lp_lighten(col, .19), shade = qlcg_lp_deepen(col, .10);
-    for (int j = 0; j < 2; j++) {
-        double reach = len * (j ? .70 : .28), height = fall * (j ? .64 : .39);
-        double side = width * (j ? .47 : .41);
-        cereal_point(next[0], root, dir, reach, height, -side);
-        cereal_point(next[1], root, dir, reach, height + width * .33, 0);
-        cereal_point(next[2], root, dir, reach, height, side);
-        if (j) {
-            qlcg_lp_quad(b, prev[0], prev[1], next[1], next[0], lit, LP_MAT_FRUIT);
-            qlcg_lp_quad(b, prev[1], prev[2], next[2], next[1], shade, LP_MAT_FRUIT);
-        } else {
-            qlcg_lp_triangle(b, root, next[1], next[0], lit, LP_MAT_FRUIT);
-            qlcg_lp_triangle(b, root, next[2], next[1], shade, LP_MAT_FRUIT);
-        }
-        memcpy(prev, next, sizeof(prev));
-    }
-    cereal_point(tip, root, dir, len, fall, 0);
-    qlcg_lp_triangle(b, prev[0], prev[1], tip, lit, LP_MAT_FRUIT);
-    qlcg_lp_triangle(b, prev[1], prev[2], tip, shade, LP_MAT_FRUIT);
+    double dir[2] = {cos(angle), sin(angle)}, middle[3];
+    cereal_point(middle, root, dir, len*.50, fall*.50, 0);
+    /* 豆荚以中心绘制，近株端贴根 */
+    qlcg_part_fruit(b, FRUIT_POD, 1, middle, len*.5, fmax(width*.33, fabs(fall)*.5),
+                    width*.5, angle, col, LP_MAT_FRUIT);
 }
 
 static int crop_count(int count, int divisor, int sparse) {
@@ -611,25 +475,31 @@ static int crop_count(int count, int divisor, int sparse) {
 }
 
 /* 粟的紧实穗轴与细芒 */
-static void crop_foxtail(LpBuilder *b, const double root[3], double angle,
-                         double size, LpRgb col, int flower) {
+static void crop_foxtail(LpBuilder *b, const double below[3], const double root[3], double angle,
+                         double size, double stem_radius, LpRgb col, int flower, int simple) {
+    int first = b->count;
     double dir[2] = {cos(angle), sin(angle)};
-    double points[4][3] = {{root[0],root[1] - size * .045,root[2]}};
-    cereal_point(points[1], root, dir, size * .12, size * .23, 0);
-    cereal_point(points[2], root, dir, size * .32, size * .73, 0);
-    cereal_point(points[3], root, dir, size * .61, size * 1.02, 0);
-    double r[] = {size * .055, size * .165, size * .126, 0};
+    double points[5][3];
+    crop_between(points[0], below, root, .94);
+    cereal_point(points[1], root, dir, size * .047, size * .092, 0);
+    cereal_point(points[2], root, dir, size * .12, size * .23, 0);
+    cereal_point(points[3], root, dir, size * .32, size * .73, 0);
+    cereal_point(points[4], root, dir, size * .61, size * 1.02, 0);
+    double r[] = {stem_radius, size * .055, size * .165, size * .126, 0};
     LpRgb colors[] = {col, qlcg_lp_lighten(col, .15), qlcg_lp_lighten(col, .25)};
-    crop_rings(b, points, r, 4, 4, angle, colors, LP_MAT_SOLID);
-    for (int i = 0; i < 12; i++) {
+    qlcg_part_stem(b, STEM_HERB, 1, points[0], points[1], r[0], r[1]/r[0], angle, col);
+    crop_rings(b, points+1, r+1, 4, 4, angle, colors, flower ? LP_MAT_BLOOM : LP_MAT_FRUIT);
+    int awns = simple ? 4 : 6;
+    for (int i = 0; i < awns; i++) {
         double yaw = angle + i * GOLDEN;
         double outward[2] = {cos(yaw), sin(yaw)}, at[3], tip[3];
         double node[3];
-        crop_between(node, points[1], points[2], .07 + .87 * i / 12);
-        cereal_point(at, node, outward, (r[1] + (r[2] - r[1]) * i / 12) * .66, 0, 0);
+        crop_between(node, points[2], points[3], .07 + .87 * i / awns);
+        cereal_point(at, node, outward, (r[2] + (r[3] - r[2]) * i / awns) * .66, 0, 0);
         cereal_point(tip, at, outward, size * (.105 + .024 * (i % 3)), size * .24, 0);
         crop_twig(b, at, tip, yaw, size * .017, qlcg_lp_lighten(col, flower ? .22 : .38));
     }
+    finish_cereal_head(b, first, root, size*.19, !flower);
 }
 
 static void build_crop_millet(LpBuilder *b, CropCtx *c, int small) {
@@ -651,6 +521,15 @@ static void build_crop_millet(LpBuilder *b, CropCtx *c, int small) {
         cereal_point(nodes[1], nodes[0], dir, lean * .20, height * .28, 0);
         cereal_point(nodes[2], nodes[0], dir, lean * .54, height * .62, 0);
         cereal_point(nodes[3], nodes[0], dir, lean, height, 0);
+        unsigned head = 0;
+        if (ripe || bloom) {
+            int first = b->count;
+            if (ripe) qlcg_lp_socket(b, nodes[3], LP_SOCKET_FRUIT_CROP);
+            crop_foxtail(b, nodes[2], nodes[3], a, c->p->fruit_size * (ripe ? 1.0 : .74),
+                         c->p->stem_r * .50, heads, bloom, small);
+            if (b->count > first) head = b->faces[first].plant_instance;
+        }
+        int stalk = b->count;
         cereal_stem(b, nodes, dir, c->p->stem_r * (small ? .91 : 1), leaf);
         double len = c->p->leaf_len * (stubble ? .32 : .78 + .22 * c->s->leaf_len);
         cereal_blade(b, nodes[1], a - .54, len, c->p->leaf_w, len * .56,
@@ -658,17 +537,22 @@ static void build_crop_millet(LpBuilder *b, CropCtx *c, int small) {
         if (!small && !stubble)
             cereal_blade(b, nodes[2], a + 1.63, len * .66, c->p->leaf_w * .82,
                          len * .39, len * .34, leaf, 1);
-        if (ripe || bloom) {
-            if (ripe) qlcg_lp_socket(b, nodes[3], LP_SOCKET_FRUIT_CROP);
-            crop_foxtail(b, nodes[3], a, c->p->fruit_size * (ripe ? 1.0 : .74), heads, bloom);
-        }
+        /* 果穗与旗叶合并归属同一器官实例 */
+        if (head)
+            for (int f = stalk; f < b->count; ++f)
+                b->faces[f].plant_instance = head;
         if (stubble && i == 0) crop_record_snow(c, nodes[0]);
     }
 }
 
 /* 甘蔗蔗节和高冠 */
 static void build_crop_cane(LpBuilder *b, CropCtx *c, int small) {
-    static const double height_at[] = {0,.25,.27,.54,.56,.76,1};
+    static const double height_at[][7] = {
+        {0,.25,.27,.54,.56,.76,1},
+        {0,.30,.321,.59,.61,.83,1},
+        {0,.19,.216,.47,.50,.72,1},
+    };
+    int shape = qlcg_pa_crop_shape(c->def);
     static const double taper[] = {1.02,.91,1.02,.77,.90,.67,.38};
     double h = c->h * c->s->height;
     int winter = c->season == PD_SEASON_WINTER && c->def->state == PD_STATE_NORMAL;
@@ -693,7 +577,7 @@ static void build_crop_cane(LpBuilder *b, CropCtx *c, int small) {
         double centers[7][3], radius[7];
         LpRgb colors[6];
         for (int j = 0; j < 7; j++) {
-            double t = height_at[j];
+            double t = height_at[shape][j];
             cereal_point(centers[j], base, dir, c->sp * .31 * t * t, height * t, 0);
             radius[j] = c->p->stem_r * taper[j];
             if (j < 6) colors[j] = j == 1 || j == 3 ? qlcg_lp_lighten(cane, .32) : cane;
@@ -702,23 +586,37 @@ static void build_crop_cane(LpBuilder *b, CropCtx *c, int small) {
         crop_record_fruit(c, centers[6]);
         for (int j = 0; j < (small ? 2 : 3); j++) {
             double len = c->p->leaf_len * (.73 + .18 * j) * (.78 + .22 * c->s->leaf_len);
+            if (shape == 1) len *= .86;
+            if (shape == 2) len *= 1.14;
+            double lift = len * .39, tip_lift = -len * (.15 + .10 * j);
+            if (shape == 1) { lift = len * .54; tip_lift = len * (.13 + .06 * j); }
+            if (shape == 2) { lift = len * .27; tip_lift = -len * (.32 + .08 * j); }
             cereal_blade(b, centers[4 + j], angle + .58 + j * GOLDEN, len,
-                         c->p->leaf_w * 1.75, len * .39, -len * (.15 + .10 * j),
+                         c->p->leaf_w * 1.75, lift, tip_lift,
                          j == 1 ? qlcg_lp_lighten(leaf, .16) : leaf, small || j == 2 ? 1 : 2);
         }
-        if (i == 0 && c->s->bloom) {
+        if (i == 0 && (c->s->bloom || c->s->fruit)) {
             double axis[3];
             cereal_point(axis, centers[6], dir, height * .038, height * .145, 0);
             crop_stem_seg(b, centers[6], axis, c->p->stem_r * .28, .41, 3, cane);
-            LpRgb plume = qlcg_lp_wind_color(c->t->bloom, LP_WIND_LEAF);
+            LpRgb plume = qlcg_lp_wind_color(c->s->bloom ? c->t->bloom : c->t->fruit, LP_WIND_LEAF);
             double size = c->p->bloom_size;
             for (int j = 0; j < 6; j++) {
                 double at[3], tip[3], a = angle + j * GOLDEN;
                 double outward[2] = {cos(a), sin(a)};
                 crop_between(at, centers[6], axis, .28 + j * .10);
                 cereal_point(tip, at, outward, size * (.34 - j * .028), size * (.51 + j * .043), 0);
-                crop_twig(b, at, tip, a, size * .052, plume);
-                crop_twig(b, at, tip, a + PI * .50, size * .038, qlcg_lp_lighten(plume, .19));
+                if (c->s->bloom) {
+                    qlcg_part_stem_mat(b, STEM_HERB, 7, at, tip, size * .052, 0, a,
+                                       plume, LP_MAT_BLOOM);
+                    qlcg_part_stem_mat(b, STEM_HERB, 7, at, tip, size * .038, 0, a + PI * .50,
+                                       qlcg_lp_lighten(plume, .19), LP_MAT_BLOOM);
+                } else {
+                    crop_twig(b, at, tip, a, size * .034, plume);
+                    double grain = c->p->fruit_size * .16;
+                    qlcg_part_fruit(b, FRUIT_GRAIN, 0, tip, grain*.67, grain, grain*.55,
+                                    a, plume, LP_MAT_FRUIT);
+                }
             }
         }
     }
@@ -749,12 +647,19 @@ static void build_crop_brassica(LpBuilder *b, CropCtx *c, int small) {
     double base[3] = {0, 0, 0};
     double h = c->h * c->s->height;
     double phase = qlcg_lp_rng_next(c->rng) * TAU;
-    int n = small ? 4 : 6;
+    int shape = qlcg_pa_crop_shape(c->def);
+    int n = shape == 1 ? (small ? 3 : 4) : (small ? 4 : 6);
     LpRgb leaf = crop_leaf_tone(c);
     for (int i = 0; i < n; i++) {
         double length = c->p->leaf_len * (.65 + .18 * (i % 3));
-        crop_outline(b, base, phase + i * GOLDEN, length, c->p->leaf_w,
-                      length * (.21 + .18 * (i % 3)), leaf, LEAF_OVAL);
+        if (shape == 1) {
+            double yaw = phase + TAU * i / n;
+            qlcg_part_leaf(b, LEAF_LANCE, 0, base, yaw, length * .61, c->p->leaf_w * .83,
+                           length * (.88 + .19 * (i % 3)), 0, leaf, LP_MAT_SOLID);
+        } else {
+            crop_outline(b, base, phase + i * GOLDEN, length, c->p->leaf_w,
+                         length * (.21 + .18 * (i % 3)), leaf, shape == 2 ? LEAF_LYRE : LEAF_OVAL);
+        }
     }
     if (c->season == PD_SEASON_WINTER && c->def->state == PD_STATE_NORMAL) {
         crop_record_snow(c, base);
@@ -770,10 +675,17 @@ static void build_crop_brassica(LpBuilder *b, CropCtx *c, int small) {
     if (flowering) crop_brassica_spray(b, c, tip, phase, h * .18, small);
     for (int i = 0; i < branches; i++) {
         double t = .41 + .49 * i / branches;
-        double a = phase + i * GOLDEN, dir[2] = {cos(a), sin(a)};
+        if (shape == 1) t = .56 + .32 * i / branches;
+        if (shape == 2) t = .27 + .54 * i / branches;
+        double a = phase + i * GOLDEN;
+        if (shape == 1) a = phase + (i % 2) * PI + .27 * (i / 2);
+        double dir[2] = {cos(a), sin(a)};
         double node[3], at[3];
         crop_between(node, base, tip, t);
-        cereal_point(at, node, dir, c->sp * (.64 - .41 * t), h * (.24 - .10 * t), 0);
+        double reach = c->sp * (.64 - .41 * t), rise = h * (.24 - .10 * t);
+        if (shape == 1) { reach *= .61; rise *= 1.48; }
+        if (shape == 2) { reach *= 1.14; rise *= .70; }
+        cereal_point(at, node, dir, reach, rise, 0);
         if (!flowering || i < 2)
             crop_outline(b, node, a + .44, c->p->leaf_len * (.73 - .38 * t),
                           c->p->leaf_w * .60, .071, leaf, LEAF_OVAL);
@@ -813,14 +725,9 @@ static void crop_trifoliate(LpBuilder *b, const double root[3], double angle,
 
 static void crop_fiber_strip(LpBuilder *b, const double at[3], double angle, double len,
                              double skin, LpRgb col) {
-    double dir[2] = {cos(angle), sin(angle)};
-    double a[3], l[3], r[3], tip[3];
-    cereal_point(a, at, dir, skin * .65, -len * .43, 0);
-    cereal_point(l, at, dir, skin, 0, -skin * .56);
-    cereal_point(r, at, dir, skin, len * .13, skin * .57);
-    cereal_point(tip, at, dir, skin * 1.17, len * .58, 0);
-    qlcg_lp_triangle(b, a, l, r, col, LP_MAT_FRUIT);
-    qlcg_lp_triangle(b, l, tip, r, qlcg_lp_lighten(col, .16), LP_MAT_FRUIT);
+    double base[3] = {at[0]+cos(angle)*skin*.65, at[1]-len*.43, at[2]+sin(angle)*skin*.65};
+    double tip[3] = {base[0]+cos(angle)*skin*.52, base[1]+len*1.01, base[2]+sin(angle)*skin*.52};
+    qlcg_part_stem_mat(b, STEM_HERB, 3, base, tip, skin*.55, .68, angle, col, LP_MAT_FRUIT);
 }
 
 /* 麻的掌叶与苎麻的阔叶 */
@@ -873,8 +780,8 @@ static void build_crop_fiber(LpBuilder *b, CropCtx *c, int small) {
             for (int j = 0; j < 3; j++) {
                 double yaw = a + j * TAU / 3, rays[2] = {cos(yaw), sin(yaw)};
                 cereal_point(tip, at, rays, size * (.47 + j * .10), size * (.31 - j * .22), 0);
-                crop_twig(b, at, tip, yaw, size * .19,
-                          qlcg_lp_mix(c->t->bloom, leaf, palm ? .34 : .49));
+                qlcg_part_stem_mat(b, STEM_HERB, 7, at, tip, size * .19, 0, yaw,
+                                   qlcg_lp_mix(c->t->bloom, leaf, palm ? .34 : .49), LP_MAT_BLOOM);
             }
         }
     }
@@ -885,12 +792,11 @@ static void crop_open_boll(LpBuilder *b, const double at[3], double angle, doubl
     LpRgb ivory = qlcg_lp_mix(col, qlcg_lp_rgb(255, 246, 218), .27);
     for (int i = 0; i < 3; i++) {
         double a = angle + i * TAU / 3, dir[2] = {cos(a), sin(a)};
-        double center[3], left[3], right[3], cusp[3];
+        double center[3], base[3];
         cereal_point(center, at, dir, size * .26, size * (.39 + .065 * i), 0);
-        cereal_point(left, at, dir, size * .38, size * .13, -size * .25);
-        cereal_point(right, at, dir, size * .35, size * .13, size * .25);
-        cereal_point(cusp, at, dir, size * .79, size * .38, 0);
-        qlcg_lp_triangle(b, left, cusp, right, husk, LP_MAT_SOLID);
+        cereal_point(base, at, dir, size*.36, size*.13, 0);
+        qlcg_part_leaf(b, LEAF_LANCE, 0, base, a, size*.43, size*.50,
+                       size*.25, 0, husk, LP_MAT_SOLID);
         crop_berry(b, center, size * .38, size * (.39 - i * .035), size * .36, 4, a, ivory, LP_MAT_FRUIT);
     }
 }
@@ -906,14 +812,20 @@ static void build_crop_cotton(LpBuilder *b, CropCtx *c, int small) {
     LpRgb stem = qlcg_lp_mix(leaf, c->t->stem, .79);
     crop_stem_seg(b, base, top, c->p->stem_r * .78, .30, 4, stem);
     if (!c->s->fruit) crop_record_fruit(c, top);
+    int shape = qlcg_pa_crop_shape(c->def);
     int branches = crop_count(c->p->branches, 2, small);
     for (int i = 0; i < branches; i++) {
         double t = .30 + .57 * i / branches;
+        if (shape == 1) t = .42 + .47 * i / branches;
+        if (shape == 2) t = .23 + .59 * i / branches;
         double angle = phase + i * GOLDEN, dir[2] = {cos(angle), sin(angle)};
         double node[3], at[3];
         crop_between(node, base, top, t);
         double reach = c->sp * (.74 - .45 * t) * (.89 + .19 * qlcg_lp_rng_next(c->rng));
-        cereal_point(at, node, dir, reach, h * (.11 + .035 * (i % 3)), 0);
+        double rise = h * (.11 + .035 * (i % 3));
+        if (shape == 1) { reach *= .85; rise *= 1.24; }
+        if (shape == 2) { reach *= 1.12; rise *= .63; }
+        cereal_point(at, node, dir, reach, rise, 0);
         crop_stem_seg(b, node, at, c->p->stem_r * .34, .26, 3, stem);
         crop_record_fruit(c, at);
         if (winter) {
@@ -1100,24 +1012,9 @@ static void crop_carrot_leaf(LpBuilder *b, const double root[3], double angle,
 
 static void crop_taproot(LpBuilder *b, const double base[3], double angle,
                          double r, int carrot, LpRgb color) {
-    double top = r * (carrot ? .28 : .46);
-    double dir[2] = {cos(angle), sin(angle)}, nodes[5][3];
-    cereal_point(nodes[0], base, dir, 0, top, 0);
-    cereal_point(nodes[1], base, dir, r * .03, -r * .43, 0);
-    cereal_point(nodes[2], base, dir, r * .13, -r * (carrot ? 2.12 : 1.92), 0);
-    cereal_point(nodes[3], base, dir, r * .29, -r * (carrot ? 3.60 : 2.78), 0);
-    cereal_point(nodes[4], base, dir, r * .42, -r * (carrot ? 4.30 : 3.34), 0);
-    double widths[] = {r * .69, r * .89, r * (carrot ? .39 : .78), r * (carrot ? .14 : .33), 0};
-    LpRgb colors[] = {qlcg_lp_lighten(color, .15), color, color, qlcg_lp_deepen(color, .12)};
-    crop_rings(b, nodes, widths, 5, 5, angle, colors, LP_MAT_FRUIT);
-    double lip[3] = {base[0], base[1] + top + r * .11, base[2]};
-    double rim[5][3];
-    for (int i = 0; i < 5; i++) {
-        double a = angle + i * TAU / 5, edge[2] = {cos(a), sin(a)};
-        cereal_point(rim[i], nodes[0], edge, widths[0], 0, 0);
-    }
-    for (int i = 0; i < 5; i++)
-        qlcg_lp_triangle(b, rim[i], lip, rim[(i + 1) % 5], colors[0], LP_MAT_FRUIT);
+    double top[3] = {base[0], base[1] + r*(carrot ? .39 : .57), base[2]};
+    qlcg_part_taproot(b, top, r*.89, r*(carrot ? 4.69 : 3.91),
+                      carrot ? .16 : .87, angle, color, LP_MAT_FRUIT);
 }
 
 /* 菘的抱心叶与根菜叶冠 */
@@ -1182,21 +1079,12 @@ static void build_crop_floating(LpBuilder *b, CropCtx *c, int small) {
         double angle = phase + i * GOLDEN, dir[2] = {cos(angle), sin(angle)};
         double reach = c->sp * (.31 + .38 * qlcg_lp_rng_next(c->rng));
         double base[3] = {dir[0] * reach * .12, 0, dir[1] * reach * .12};
-        double at[3], rim[10][3];
+        double at[3];
         cereal_point(at, base, dir, reach, h * (.77 + .10 * (i % 3)), 0);
         crop_stem_seg(b, base, at, c->p->stem_r, .48, 3, stem);
         double len = c->p->leaf_len * (.78 + .25 * (i % 3));
         double width = c->p->leaf_w * (.81 + .13 * (i % 3));
-        int edges = small ? 8 : 10;
-        for (int j = 0; j < edges; j++) {
-            double a = j * TAU / edges;
-            double bend = width * (.18 + .11 * cos(2.0 * a) + .09 * sin(a));
-            cereal_point(rim[j], at, dir, cos(a) * len, bend, sin(a) * width);
-        }
-        for (int j = 0; j < edges; j++) {
-            LpRgb face = qlcg_lp_mix(leaf, c->t->dark, .09 + .16 * (j % 3) / 2.0);
-            qlcg_lp_triangle(b, at, rim[(j + 1) % edges], rim[j], face, LP_MAT_SOLID);
-        }
+        qlcg_part_leaf(b, LEAF_PAD, 0, at, angle, len*2, width*2, 0, 0, leaf, LP_MAT_SOLID);
         if (i % 2 == 0) {
             double end[3];
             cereal_point(end, at, dir, len * .77, width * .49, width * .95);
@@ -1216,21 +1104,8 @@ static void build_crop_floating(LpBuilder *b, CropCtx *c, int small) {
 /* 错落的冠叶色块 */
 static void crop_canopy(LpBuilder *b, const double at[3], double angle, double x,
                         double y, double z, LpRgb leaf) {
-    static const double scale[] = {1.06, .89, 1.12, .96};
-    static const double height[] = {.07, -.14, .25, -.09};
-    double dir[2] = {cos(angle), sin(angle)}, rim[4][3], top[3], lower[3];
-    cereal_point(top, at, dir, x * .19, y * .76, z * .10);
-    cereal_point(lower, at, dir, -x * .13, -y * .51, -z * .04);
-    for (int i = 0; i < 4; i++) {
-        double t = i * PI * .50 + .13;
-        cereal_point(rim[i], at, dir, x * cos(t) * scale[i], y * height[i], z * sin(t) * scale[i]);
-    }
-    LpRgb lit = qlcg_lp_lighten(leaf, .16);
-    for (int i = 0; i < 4; i++) {
-        int j = (i + 1) % 4;
-        qlcg_lp_triangle(b, rim[i], top, rim[j], i % 2 ? lit : leaf, LP_MAT_SOLID);
-        qlcg_lp_triangle(b, rim[i], rim[j], lower, leaf, LP_MAT_SOLID);
-    }
+    double base[3] = {at[0], at[1] - y*.51, at[2]};
+    qlcg_part_crown(b, CROWN_TREE, 2, base, x, y*1.27, z, angle, leaf);
 }
 
 static void crop_tea_branch(LpBuilder *b, CropCtx *c, const double node[3],
@@ -1269,7 +1144,7 @@ static void build_crop_woody(LpBuilder *b, CropCtx *c, int small) {
     cereal_point(trunk[2], base, ray, spread * .15, h * .78, 0);
     LpRgb stem = qlcg_lp_wind_color(c->t->stem, LP_WIND_BARK);
     LpRgb leaf = crop_leaf_tone(c);
-    if (!tea) {
+    if (!tea && !paper) {
         double widths[] = {c->p->stem_r, c->p->stem_r * .69, c->p->stem_r * .22};
         LpRgb tones[] = {qlcg_lp_deepen(stem, .09), stem};
         crop_rings(b, trunk, widths, 3, 5, phase, tones, LP_MAT_SOLID);
@@ -1279,8 +1154,9 @@ static void build_crop_woody(LpBuilder *b, CropCtx *c, int small) {
         for (int i = 0; i < 2; i++) {
             cereal_point(forks[i], trunk[1], ray, spread * .12, h * (.24 + .085 * i),
                          spread * (i ? .35 : -.32));
-            crop_stem_seg(b, trunk[1], forks[i], c->p->stem_r * .64, .36, 3, stem);
         }
+        qlcg_part_fork(b, 10, trunk[0], trunk[1], forks[0], forks[1], c->p->stem_r, stem);
+        qlcg_part_stem(b, STEM_TRUNK, 2, trunk[1], trunk[2], c->p->stem_r*.69, .32, phase, stem);
     }
     int count = crop_count(c->p->branches, 2, small);
     for (int i = 0; i < count; i++) {
@@ -1291,7 +1167,7 @@ static void build_crop_woody(LpBuilder *b, CropCtx *c, int small) {
         if (tea) {
             cereal_point(start, base, dir, spread * .07, 0, 0);
             cereal_point(at, start, dir, spread * (.43 + .18 * (i % 3)), h * (.57 + .20 * t), 0);
-            crop_stem_seg(b, start, at, c->p->stem_r * .51, .23, 3, stem);
+            qlcg_part_stem(b, STEM_TRUNK, 1, start, at, c->p->stem_r * .51, .23, angle, stem);
             crop_tea_branch(b, c, start, at, angle, leaf, small);
         } else {
             crop_between(start, trunk[1], paper ? forks[i % 2] : trunk[2], .10 + t * .62);
@@ -1300,8 +1176,8 @@ static void build_crop_woody(LpBuilder *b, CropCtx *c, int small) {
             cereal_point(at, node, dir, width * .45, h * (paper ? .21 + .048 * (i % 2) : .16 - .045 * t),
                          width * (i % 2 ? .16 : -.06));
             double r = c->p->stem_r * (.50 - .21 * t);
-            crop_stem_seg(b, start, node, r, .62, 3, stem);
-            crop_stem_seg(b, node, at, r * .63, .23, 3, stem);
+            qlcg_part_stem(b, STEM_TRUNK, 3, start, node, r, .62, angle, stem);
+            qlcg_part_stem(b, STEM_TRUNK, 4, node, at, r * .63, .23, angle, stem);
             if (!bare) {
                 double canopy[3], crown[3];
                 cereal_point(canopy, at, dir, width * .05, h * .047, 0);
@@ -1324,6 +1200,15 @@ static void build_crop_woody(LpBuilder *b, CropCtx *c, int small) {
                 crop_record_fruit(c, slot);
                 if (c->s->fruit)
                     crop_fiber_strip(b, slot, angle, h * .15, c->p->stem_r * .89, c->t->fruit);
+                if (c->s->bloom && i % 2 == 0) {
+                    double size = c->p->bloom_size;
+                    double catkin[3] = {at[0] + dir[0] * size * .24, at[1] - size * .43,
+                                        at[2] + dir[1] * size * .24};
+                    double end[3] = {catkin[0], catkin[1] - size * .81, catkin[2]};
+                    crop_twig(b, at, catkin, angle, size * .08, stem);
+                    qlcg_part_stem_mat(b, STEM_HERB, 0, catkin, end, size * .13, .39,
+                                       angle, c->t->bloom, LP_MAT_BLOOM);
+                }
             } else {
                 crop_record_fruit(c, at);
                 if (i % 2 == 0 && (c->s->bloom || c->s->fruit)) {
@@ -1389,93 +1274,19 @@ static void build_crop_wilt(LpBuilder *b, CropCtx *c) {
 /* 带旋向和盖面茎段 */
 static void crop_seg_rot(LpBuilder *b, const double p0[3], const double p1[3],
                          double r, double taper, int sides, double rot,
-                         int cap, LpRgb col, int mat) {
-    double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
-    double len = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (len <= 1e-5) return;
-    d[0] /= len; d[1] /= len; d[2] /= len;
-    double ref[3] = { 0.0, 1.0, 0.0 };
-    if (fabs(d[1]) > 0.99) {
-        ref[0] = 1.0; ref[1] = 0.0; ref[2] = 0.0;
-    }
-    double tx = ref[1] * d[2] - ref[2] * d[1];
-    double ty = ref[2] * d[0] - ref[0] * d[2];
-    double tz = ref[0] * d[1] - ref[1] * d[0];
-    double tl = sqrt(tx * tx + ty * ty + tz * tz);
-    tx /= tl; ty /= tl; tz /= tl;
-    double bx = d[1] * tz - d[2] * ty;
-    double by = d[2] * tx - d[0] * tz;
-    double bz = d[0] * ty - d[1] * tx;
-    double r1 = r * taper;
-    double bottom_anchor[3], top_anchor[3];
-    for (int i = 0; i < sides; i++) {
-        double a0 = rot + TAU * (double)i / (double)sides;
-        double a1 = rot + TAU * (double)(i + 1) / (double)sides;
-        double ca0 = cos(a0), sa0 = sin(a0);
-        double ca1 = cos(a1), sa1 = sin(a1);
-        double q0[3] = {
-            p0[0] + (tx * ca0 + bx * sa0) * r,
-            p0[1] + (ty * ca0 + by * sa0) * r,
-            p0[2] + (tz * ca0 + bz * sa0) * r
-        };
-        double q1[3] = {
-            p0[0] + (tx * ca1 + bx * sa1) * r,
-            p0[1] + (ty * ca1 + by * sa1) * r,
-            p0[2] + (tz * ca1 + bz * sa1) * r
-        };
-        double q2[3] = {
-            p1[0] + (tx * ca1 + bx * sa1) * r1,
-            p1[1] + (ty * ca1 + by * sa1) * r1,
-            p1[2] + (tz * ca1 + bz * sa1) * r1
-        };
-        double q3[3] = {
-            p1[0] + (tx * ca0 + bx * sa0) * r1,
-            p1[1] + (ty * ca0 + by * sa0) * r1,
-            p1[2] + (tz * ca0 + bz * sa0) * r1
-        };
-        qlcg_lp_quad(b, q0, q1, q2, q3, col, mat);
-        if (i == 0) {
-            memcpy(bottom_anchor, q0, sizeof(q0));
-            memcpy(top_anchor, q3, sizeof(q3));
-        } else if (i + 1 < sides) {
-            if (cap && r > 1e-5 && p0[1] > 1e-4)
-                qlcg_lp_triangle(b, bottom_anchor, q1, q0, col, mat);
-            if (cap && r1 > 1e-5)
-                qlcg_lp_triangle(b, top_anchor, q3, q2, col, mat);
-        }
-    }
+                         LpRgb col, int mat) {
+    qlcg_part_stem_mat(b, STEM_HERB, (unsigned)(sides - 3), p0, p1, r, taper, rot, col, mat);
 }
 
 /* 带弧度叶片 */
 static void crop_blade(LpBuilder *b, const double base[3], double dir, double len,
                        double w, double rise, double fall, LpRgb col) {
-    double cos_a = cos(dir), sin_a = sin(dir);
-    double mid[3] = {
-        base[0] + cos_a * len * 0.45,
-        base[1] + rise,
-        base[2] + sin_a * len * 0.45
-    };
-    double tip[3] = {
-        base[0] + cos_a * len,
-        base[1] + rise - fall,
-        base[2] + sin_a * len
-    };
-    double left[3] = { mid[0] - sin_a * w * 0.5, mid[1], mid[2] + cos_a * w * 0.5 };
-    double right[3] = { mid[0] + sin_a * w * 0.5, mid[1], mid[2] - cos_a * w * 0.5 };
-    qlcg_lp_triangle(b, base, left, mid, col, LP_MAT_SOLID);
-    qlcg_lp_triangle(b, base, mid, right, col, LP_MAT_SOLID);
-    qlcg_lp_triangle(b, mid, left, tip, col, LP_MAT_SOLID);
-    qlcg_lp_triangle(b, mid, right, tip, col, LP_MAT_SOLID);
+    qlcg_part_leaf(b, LEAF_BLADE, 0, base, dir, len, w, rise, fall, col, LP_MAT_SOLID);
 }
 
 static void crop_body_rot(LpBuilder *b, const double at[3], double x, double y, double z,
                           double rot_y, LpRgb color, int material) {
-    double size[3] = { x, y, z };
-    LpOpts opts = qlcg_lp_opts();
-    opts.rings = 0;
-    opts.rot_y = rot_y;
-    opts.mat = material;
-    qlcg_lp_ico(b, at, size, 5, color, &opts);
+    qlcg_part_fruit(b, FRUIT_GRAIN, 0, at, x, y, z, rot_y, color, material);
 }
 
 static void crop_body(LpBuilder *b, const double at[3], double x, double y, double z,
@@ -1580,7 +1391,7 @@ static void build_coix_withered(LpBuilder *b, CropCtx *c) {
             base[2] + sin(a + 0.6) * sp * 0.35
         };
         crop_seg_rot(b, base, tip, c->p->stem_r * 0.8, 0.3, 5,
-                     (double)i * 0.67 + 0.31, 1, c->t->dry, LP_MAT_SOLID);
+                     (double)i * 0.67 + 0.31, c->t->dry, LP_MAT_SOLID);
     }
 }
 
@@ -1601,7 +1412,15 @@ static void crop_add_sockets(LpBuilder *b, CropCtx *c) {
 
 /* 农作物主构建入口 */
 void qlcg_pa_build_crop(LpBuilder *b, const PdDef *def, int season, int form,
-                        const CropProfile *p) {
+                        const CropProfile *profile) {
+    CropProfile current = *profile;
+    double branches = qlcg_pa_pnum(def, "formulaBranchFactor", 1);
+    current.stems = qlcg_pa_js_round(current.stems * branches);
+    current.branches = qlcg_pa_js_round(current.branches * branches);
+    current.leaf_len *= qlcg_pa_pnum(def, "formulaLeafFactor", 1);
+    current.bloom_size *= qlcg_pa_pnum(def, "formulaFlowerFactor", 1);
+    current.fruit_size *= qlcg_pa_pnum(def, "formulaFruitFactor", 1);
+    const CropProfile *p = &current;
     LpRng rng;
     qlcg_lp_rng_seed(&rng, def->build_seed);
     CropSeason s = crop_season_of(def, season, p);

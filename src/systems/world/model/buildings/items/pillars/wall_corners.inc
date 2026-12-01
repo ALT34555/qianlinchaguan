@@ -128,7 +128,7 @@ static bool fitted_corner_mesh(FittedItem *fit) {
     double reach=-fit->item.model.bounds_min[0];
     if(handmade) {
         /* 手工墙的连续三段按墙身、石脚、瓦顶排列。 */
-        unsigned count=wall.base->handle==HAND_PLASTER?3:1;
+        const unsigned count=3;
         for(unsigned box=0;box<count;box++) corner_sweep_wall_run(&builder,&wall,box*36,(box+1)*36,reach);
     } else {
         for(unsigned i=0;i<wall.base->wall_run_count;i++) {

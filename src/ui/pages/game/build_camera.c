@@ -128,7 +128,7 @@ static void pick_fixture_wall(UiContext *ui,float *wx,float *wz) {
                 if(item->category!=QLCG_ITEM_ROOF && item->category!=QLCG_ITEM_FRAME) continue;
             } else if(item->category!=(horizontal?
                 (decor==QLCG_ITEM_TABLE_DECOR?QLCG_ITEM_TABLE:QLCG_ITEM_ROOF):QLCG_ITEM_WALL)) continue;
-            const double *lo=item->model.bounds_min,*hi=item->model.bounds_max;
+            const float *lo=item->model.bounds_min,*hi=item->model.bounds_max;
             int axis=hi[2]-lo[2]>hi[0]-lo[0]?2:0,normal=2-axis;
             float xx=chunk->center_x+wall->x,zz=chunk->center_z+wall->z;
             float base,sx,sz;
@@ -269,22 +269,15 @@ static void draw_grid(UiContext *ui) {
     for(int z=cz-radius;z<=cz+radius;z++) for(int x=cx-radius;x<=cx+radius;x++) {
         const RegionData *chunk=qlcg_region_chunk_at(build.region,(x-build.region->center_cx)*32.f,(z-build.region->center_cz)*32.f,NULL,NULL);
         if(!chunk) continue;
-        float sx[4],sy[4];bool visible=true;
-        for(int i=0;i<4;i++) {
-            float px=32.f*(x+(i==1 || i==2)),pz=32.f*(z+(i>=2));
-            float h=qlcg_region_height_at(chunk,i==1 || i==2?15.99f:-15.99f,i>=2?15.99f:-15.99f);
-            visible&=build_project(ui,px,h+.12f,pz,sx+i,sy+i);
-        }
-        if(!visible) continue;
-        if(fmaxf(fmaxf(sx[0],sx[1]),fmaxf(sx[2],sx[3]))<0 || fminf(fminf(sx[0],sx[1]),fminf(sx[2],sx[3]))>ui->win_w ||
-           fmaxf(fmaxf(sy[0],sy[1]),fmaxf(sy[2],sy[3]))<0 || fminf(fminf(sy[0],sy[1]),fminf(sy[2],sy[3]))>ui->win_h) continue;
+        float sx,sy;
+        if(!build_project(ui,(x+.5f)*32,qlcg_region_height_at(chunk,0,0),(z+.5f)*32,&sx,&sy) ||
+           sx< -ui->win_w*.25f || sx>ui->win_w*1.25f || sy< -ui->win_h*.25f || sy>ui->win_h*1.25f) continue;
         QlcgCivTerritory t;
         if(qlcg_civ_territory_at(build.world,x,z,&t) && t.faction==build.faction) {
-            int purpose=qlcg_land_purpose(t.owner,t.cx,t.cz,t.faction->id);
-            uint32_t ink=build_flag_target(x,z)?gold:build_purpose_color(purpose,210);
-            ui_draw_poly(ui,sx,sy,4,build_purpose_color(purpose,build.action==B_ZONE?104:54));
-            for(int i=0;i<4;i++) ui_draw_line(ui,sx[i],sy[i],sx[(i+1)%4],sy[(i+1)%4],build_flag_target(x,z)?2.4f:1.2f,ink);
+            if(build_flag_target(x,z)) outline(ui,x,z,gold,2.4f,false);
             const QlcgLot *lot=qlcg_lot_local(t.owner,t.cx,t.cz);
+            if(lot && !lot->parcel_count && lot->type==LOT_PRESET)
+                draw_parcel(ui,qlcg_parcel_world(qlcg_lot_footprint(lot),x,z),ui_rgba(241,232,202,200),1.5f,false);
             for(unsigned i=0;lot && i<lot->parcel_count;i++) {
                 QlcgParcel p=qlcg_parcel_world(lot->parcels[i],x,z);
                 /* 仅绘制本区块内周界线段 */
@@ -462,10 +455,12 @@ static bool render_world(UiContext *ui,bool canvas,float *wx,float *wz) {
     int season=tr->plant_season;bool force=build.world->plant_season_forced;
     GameSettings settings=g_app.settings;settings.camera_view=CAMERA_FIRST_PERSON;settings.fov=52;
     settings.decorative_clouds=false;settings.weather_atmosphere=false;settings.particles=false;settings.natural_physics=false;
+    settings.water_mist=false;
     float rain=tr->rain_override,wind=tr->wind_strength;
     double weather_time=tr->weather_unix_ms;
     bool paused=tr->dolls_paused;
     tr->rain_override=tr->wind_strength=0;tr->build_camera=true;
+    tr->build_faction=build.faction;tr->build_owner=build_material_owner();tr->build_zone_grid=build.grid;
     tr->x=build.fx-r->center_x;tr->z=build.fz-r->center_z;tr->yaw=build.yaw;tr->cam_shake=0;
     if(build.season>=0) {build.world->plant_season_forced=true;tr->plant_season=build.season;}
     int overview=(int)ceilf(build.distance/32)+2;
@@ -505,7 +500,7 @@ static bool render_world(UiContext *ui,bool canvas,float *wx,float *wz) {
     if(build.day) clock.unix_ms+=43200000;
     ui_flush(ui);
     qlcg_terrain_render(tr,r,build.world,&clock,g_app.snap.utc_offset_min,&settings,ui->win_w,ui->win_h);
-    tr->build_edit_area=NULL;
+    tr->build_edit_area=NULL;tr->build_faction=NULL;tr->build_owner=NULL;
     tr->build_camera=false;tr->build_ortho=0;tr->rain_override=rain;tr->wind_strength=wind;tr->dolls_paused=paused;
     tr->weather_unix_ms=weather_time;
     tr->x=saved[0];tr->y=saved[1];tr->z=saved[2];tr->yaw=saved[3];tr->pitch=saved[4];tr->cam_shake=saved[5];
@@ -628,7 +623,8 @@ void build_scene(UiContext *ui,bool canvas) {
         } else if(build.action==B_PLACE && build.lot_type!=LOT_LAND) {
             QlcgParcel hit=build_parcel_at(cx,cz,x,z);
             QlcgParcel r=build_footprint(wx,wz);
-            bool same=hit.width && hit.x==r.x && hit.z==r.z && hit.width==r.width && hit.depth==r.depth;
+            bool same=hit.width && 2*hit.x+hit.width==2*r.x+r.width && 2*hit.z+hit.depth==2*r.z+r.depth &&
+                (hit.type==LOT_PRESET || r.type==LOT_PRESET || (hit.width==r.width && hit.depth==r.depth));
             bool valid=build_parcel_check(r,same?&hit:NULL);
             ink=valid?ui_rgba(117,229,168,245):ui_rgba(228,132,106,235);
             draw_parcel(ui,r,ink,2,false);
@@ -636,7 +632,7 @@ void build_scene(UiContext *ui,bool canvas) {
                 const QlcgLot *preset=preset_preview(build.pack,build.seed,(int)(build.angle/90)%4);
                 QlcgParcel local=qlcg_parcel_local(r,cx,cz);
                 for(int i=0;preset && i<preset->count;i++) {
-                    QlcgSettlementPart part=preset->parts[i];part.x+=local.x+16;part.z+=local.z+16;
+                    QlcgSettlementPart part=preset->parts[i];part.x+=local.x+local.width*.5f;part.z+=local.z+local.depth*.5f;
                     ghost(ui,cx,cz,part,valid);
                 }
             }

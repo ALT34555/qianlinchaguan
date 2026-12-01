@@ -2,7 +2,6 @@
 #define QLCG_WORLD_CLAIMS_H
 
 #include "planet_macro.h"
-
 enum { QLCG_FLAG_CHUNK = 2, QLCG_TERRITORY_CHUNK = 1, QLCG_MAX_CHUNK_CLAIMS = MAX_FACTIONS * 128 };
 typedef struct {
     int cx,cz;
@@ -37,5 +36,4 @@ bool qlcg_claims_release(MacroWorld *w,int cx,int cz,int faction);
 bool qlcg_claims_candidate(MacroWorld *w,int faction,int *cx,int *cz);
 bool qlcg_claims_land(const MacroWorld *w,int cx,int cz);
 int qlcg_claims_count(const MacroWorld *w,int faction);
-bool qlcg_claims_migrate(MacroWorld *w);
 #endif

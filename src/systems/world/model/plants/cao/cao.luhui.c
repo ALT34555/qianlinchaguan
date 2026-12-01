@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, luhui, ROSETTE, XERIC, 6, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 芦荟：肉质莲座，夏抽高葶 */
 void qlcg_plant_cao_luhui(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_luhui(LpBuilder *b, const PdDef *def, int season, int form) 
         .habit = HERB_ROSETTE, .cold = 4, .heat = 1,
         .bloom_season = PD_SEASON_SUMMER, .winter_leaf = 0.60,
         .leaves = 32, .leaf_len = 1.00, .leaf_width = 0.130,
-        .arch = 1.00, .plump = 1.15, .leaf_form = HERB_LEAF_STRAP,
+        .arch = 1.00, .plump = 1.15,
         .bloom_form = HERB_HEAD_RACEME, .fruit_form = HERB_HEAD_NONE,
         .bloom_size = 0.10, .fruit_size = 0.03,
     };

@@ -38,7 +38,7 @@ static void pick_planting(PlantingPick *best,int cx,int cz,const RegionData *chu
     for(int i=0;i<m->socket_count;i++) {
         const QlcgBuildingSocket *site=m->sockets+i;
         if(strncmp(site->name,"socket_plant_",13) || site->plant_model) continue;
-        const double *p=site->position,*q=site->quaternion;
+        const float *p=site->position,*q=site->quaternion;
         float x=part->x+(float)(c*p[0]-s*p[2])*part->scale;
         float z=part->z+(float)(s*p[0]+c*p[2])*part->scale;
         float y=base+(float)p[1]*part->scale+(x-part->x)*dx+(z-part->z)*dz;

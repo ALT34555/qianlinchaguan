@@ -54,21 +54,6 @@ void qlcg_faction_init_identity(TerritoryFaction *faction, uint32_t seed,
     qlcg_faction_set_name(faction, name);
 }
 
-void qlcg_faction_migrate_colors(TerritoryFaction *faction) {
-    if (faction->is_player) return;
-    if (faction->main_color == 0x7A548EFFu && faction->trim_color == 0xF0D890FFu) {
-        assign_natural_colors(faction);
-        return;
-    }
-    if (faction->trim_color != 0xE8D8B8FFu) return;
-    for (size_t i = 0; i < sizeof(CIV_MAIN_COLORS) / sizeof(*CIV_MAIN_COLORS); ++i) {
-        if (faction->main_color == ((CIV_MAIN_COLORS[i] << 8) | 0xFFu)) {
-            assign_natural_colors(faction);
-            return;
-        }
-    }
-}
-
 static void copy_name(char *out, size_t cap, const char *name) {
     if (!name) name = "";
     size_t length = strlen(name);

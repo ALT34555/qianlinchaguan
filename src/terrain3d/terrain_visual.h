@@ -16,6 +16,7 @@ typedef struct {
     SkyClimate sky;
     WeatherProfile weather;
     float camera[3], vp[16], fog[2], clip_far, time;
+    float grass_wind;
     int width, height;
     GLint output,viewport[4];
     bool paint, enhanced, underwater;
@@ -32,6 +33,9 @@ GLuint qlcg_visual_target(const TerrainRenderer *tr,const TerrainVisualFrame *fr
 void qlcg_visual_resume(TerrainRenderer *tr, const TerrainVisualFrame *frame);
 GLuint qlcg_visual_program(const TerrainRenderer *tr, GLuint native, TerrainVisualPass pass);
 void qlcg_visual_program_init(GLuint program);
+void qlcg_visual_build_zones(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *world);
+void qlcg_visual_bind_build_zones(TerrainRenderer *tr,GLuint program);
+bool qlcg_visual_build_full_color(const TerrainRenderer *tr,float x,float z);
 void qlcg_visual_bind(TerrainRenderer *tr, GLuint program);
 void qlcg_visual_clouds_prepare(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *world);
 void qlcg_visual_clouds_bind(TerrainRenderer *tr,GLuint program);

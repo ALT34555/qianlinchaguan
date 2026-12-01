@@ -1,4 +1,7 @@
 #include "hua_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(hua, yueji, BRAMBLE, HERBACEOUS, 5, 6, FORM_SITE_SNOW | FORM_SITE_SEED, 0);
 
 void qlcg_plant_hua_yueji(LpBuilder *b, const PdDef *def, int season, int form) {
     static const HuaProfile profile = {
@@ -6,6 +9,8 @@ void qlcg_plant_hua_yueji(LpBuilder *b, const PdDef *def, int season, int form) 
         .stems = 5, .petals = 8, .rings = 3,
         .crown_base = 0.09, .rise = 0.86, .leaf_size = 0.33, .leaf_width = 0.49,
         .winter_leaf = 0.18, .bloom_size = 0.15,
+        .leaf_shape = LEAF_OVATE, .petal_shape = LEAF_HEART,
+        .leaf_lobes = 0, .center = CENTER_DOME,
         .seed = {HUA_HIP, 5, .077, 1.20, "#C35331"},
     };
     static const HuaShape shapes[] = {

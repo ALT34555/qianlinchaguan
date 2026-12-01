@@ -2,7 +2,7 @@
 #define QLCG_SURFACE_DETAIL_H
 #include "surface_macro.h"
 #include "surface_frame.h"
-#include "hydrology_headwater.h"
+#include "hydrology/hydrology_headwater.h"
 
 typedef struct { double uplift,rift,shear,region,weights[6]; } LocalLandformProfile;
 typedef struct { SurfaceFrame frame; double dx,dz,radius,amplitude,phase; } HeadwaterLandform;
@@ -35,7 +35,6 @@ double qlcg_local_landform_height(const MacroWorld *w,const double p[3]);
 double qlcg_local_landform_weight(const MacroWorld *w,const SurfaceMacroContext *context,double wx,double wz);
 int qlcg_headwater_landform(const MacroWorld *w,int cell,HeadwaterLandform *out);
 const MacroCellPlan *qlcg_macro_cell_plan(const MacroWorld *w,int cell);
-double qlcg_headwater_relief(const MacroWorld *w,double wx,double wz);
 double qlcg_regional_relief(const MacroWorld *w,double wx,double wz);
 double qlcg_map_regional_relief(const MacroWorld *w,double wx,double wz,double base,double uplift);
 double qlcg_sampled_regional_relief(const MacroWorld *w,double wx,double wz);

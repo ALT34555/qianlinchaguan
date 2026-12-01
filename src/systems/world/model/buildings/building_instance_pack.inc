@@ -139,7 +139,7 @@ static bool decode_recipe_payload(FILE *file,const RecipeLocation *recipe,uint8_
     }
     uint8_t *stored=malloc(row->stored);
     bool ok=stored && read_at(file,row->payload,stored,row->stored) &&
-        inflate_mesh(stored,row->stored,decoded,row->decoded);
+        qlcg_inflate_raw(stored,row->stored,decoded,row->decoded);
     free(stored);
     if(ok && may_cache && !memcmp(decoded,"BPG1",4)) {
         uint8_t *copy=malloc(row->decoded);

@@ -1,4 +1,7 @@
 #include "shui_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(shui, pingpeng, PAD, AQUATIC, 10, 1, FORM_SITE_SNOW | FORM_SITE_FRUIT | FORM_SITE_FIXED_LAYOUT, 0);
 
 /* 萍蓬草：浮叶小，夏开黄花 */
 void qlcg_plant_shui_pingpeng(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -8,7 +11,7 @@ void qlcg_plant_shui_pingpeng(LpBuilder *b, const PdDef *def, int season, int fo
         .pads = 10, .spread = 0.0,
         .blade_len = 1.00, .blade_width = 0.030, .arch = 1.00,
         .pad_radius = 0.28, .float_y = 0.03,
-        .bloom_form = SHUI_HEAD_UMBEL, .seed_form = SHUI_HEAD_NONE,
+        .bloom_form = SHUI_HEAD_UMBEL, .seed_form = SHUI_HEAD_BERRY,
         .bloom_size = 0.12, .seed_size = 0.05,
     };
     switch (qlcg_pa_shape_variant(def)) {

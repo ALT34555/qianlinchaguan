@@ -1,12 +1,16 @@
 #include "ambient_grass.h"
 #include "ambient_grass_shaders.h"
+#include "terrain_metrics.h"
+#include "terrain_visibility.h"
 #include "../core/math_util.h"
 #include "../systems/world/gen/gen_cover.h"
 #include "../systems/world/model/plant_phenology.h"
+#include "../systems/world/surface_guild.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 const QlcgGrassShape qlcg_grass_seasons[4] = {
     {0.66f, 0.69f, 0.83f, 0.62f, 0.00f},
@@ -14,6 +18,24 @@ const QlcgGrassShape qlcg_grass_seasons[4] = {
     {0.43f, 0.83f, 0.76f, 1.35f, 0.00f},
     {0.00f, 0.36f, 0.73f, 0.87f, 0.64f}
 };
+static const float WORLD_DENSITY[4] = {0.43f, 1.00f, 0.20f, 0.00f};
+
+static void grass_attributes(void) {
+    const int widths[] = {3, 2, 4, 4, 4, 1, 4};
+    const size_t members[] = {
+        offsetof(QlcgGrassInstance, x), offsetof(QlcgGrassInstance, rot),
+        offsetof(QlcgGrassInstance, root), offsetof(QlcgGrassInstance, tip),
+        offsetof(QlcgGrassInstance, norm), offsetof(QlcgGrassInstance, season),
+        offsetof(QlcgGrassInstance, water)
+    };
+    for (GLuint i = 0; i < sizeof(members) / sizeof(*members); ++i) {
+        bool packed = i >= 2 && i <= 4;
+        glEnableVertexAttribArray(i + 2);
+        glVertexAttribPointer(i + 2, widths[i], packed ? GL_UNSIGNED_BYTE : GL_FLOAT,
+                              packed, sizeof(QlcgGrassInstance), (void *)members[i]);
+        glVertexAttribDivisor(i + 2, 1);
+    }
+}
 
 bool qlcg_grass_mesh_init(QlcgGrassMesh *mesh, int capacity, bool local_season) {
     // 4片交叉草叶网格
@@ -67,27 +89,7 @@ bool qlcg_grass_mesh_init(QlcgGrassMesh *mesh, int capacity, bool local_season) 
     glGenBuffers(1, &mesh->instance_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, mesh->instance_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(capacity * sizeof(QlcgGrassInstance)), NULL, GL_DYNAMIC_DRAW);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, x));
-    glVertexAttribDivisor(2, 1);
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, rot));
-    glVertexAttribDivisor(3, 1);
-    glEnableVertexAttribArray(4);
-    glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, root));
-    glVertexAttribDivisor(4, 1);
-    glEnableVertexAttribArray(5);
-    glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, tip));
-    glVertexAttribDivisor(5, 1);
-    glEnableVertexAttribArray(6);
-    glVertexAttribPointer(6, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, norm));
-    glVertexAttribDivisor(6, 1);
-    glEnableVertexAttribArray(7);
-    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, season));
-    glVertexAttribDivisor(7, 1);
-    glEnableVertexAttribArray(8);
-    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, sizeof(QlcgGrassInstance), (void *)offsetof(QlcgGrassInstance, water));
-    glVertexAttribDivisor(8, 1);
+    grass_attributes();
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
@@ -99,13 +101,12 @@ bool qlcg_grass_mesh_init(QlcgGrassMesh *mesh, int capacity, bool local_season) 
     qlcg_visual_program_init(mesh->program);
     glUniform1f(qlcg_gl_uniform(mesh->program, "uRankSpan"), QLCG_GRASS_RANK_SPAN);
     glUniform1i(qlcg_gl_uniform(mesh->program, "uLocalSeason"), local_season);
-    static const float world_density[4] = {0.43f, 1.00f, 0.20f, 0.00f};
     for (int s = 0; s < 4; s++) {
         char uniform[18];
         snprintf(uniform, sizeof(uniform), "uSeasonShape[%d]", s);
         const QlcgGrassShape *shape = &qlcg_grass_seasons[s];
         glUniform4f(qlcg_gl_uniform(mesh->program, uniform),
-                    world_density[s], shape->height, shape->width, shape->lean);
+                    WORLD_DENSITY[s], shape->height, shape->width, shape->lean);
     }
     glUseProgram(0);
     mesh->index_count = ni;
@@ -209,10 +210,50 @@ void qlcg_grass_tip_color(float temp, float arid, float ampl,
 
 #define GRASS_DRAW_CAP 32768
 #define GRASS_CACHE_STEP 8.0f
+#define WAVE_CHUNKS 11
+#define WAVE_MASK_SIZE (WAVE_CHUNKS * CHUNK_CELLS)
+#define WAVE_NEAR_CAP 23000
+#define WAVE_MID_CAP 18000
+#define WAVE_MASK_UNIT 11
+
+typedef struct {
+    QlcgClimateSeason season;
+    float phase, mean, moisture, amplitude, thermal_shift;
+    bool saline;
+} GrassClimate;
+
+typedef struct {
+    GrassClimate grass;
+    float density, scale, cover, dry;
+} GrassWaveClimate;
+
+typedef struct {
+    uint64_t serial, appearance;
+    uint32_t mesh_revision;
+    bool ready;
+    uint8_t cover[CHUNK_CELLS * CHUNK_CELLS];
+} GrassCoverTile;
+
+typedef struct {
+    GLuint texture, vbo[2], vao[2];
+    QlcgGrassInstance *instances, *visible;
+    const MacroWorld *world;
+    const RegionStream *stream;
+    uint64_t revision;
+    uint8_t cover[WAVE_MASK_SIZE * WAVE_MASK_SIZE];
+    GrassCoverTile tiles[WAVE_CHUNKS * WAVE_CHUNKS];
+    GrassWaveClimate climates[WAVE_CHUNKS * WAVE_CHUNKS];
+    int cx, cz, day, forced, count[2], visible_count[2];
+    double anchor_x, anchor_z;
+    float x, z, distance;
+    float view[16], camera[3];
+    bool painted_cover, geometry_ready, view_ready;
+} TerrainGrassWave;
 
 typedef struct TerrainGrass {
     QlcgGrassMesh mesh;
     QlcgGrassInstance *instances;
+    TerrainGrassWave *wave;
     uint64_t nearby_revision;
     const RegionStream *stream;
     double anchor_x, anchor_z;
@@ -240,9 +281,25 @@ static float season_phase(QlcgClimateSeason *cs, bool has_calendar, int forced) 
     return phase;
 }
 
+static GrassClimate grass_climate(const RegionData *c, const MacroWorld *w, int forced) {
+    GrassClimate climate;
+    int cell = c->site_cell;
+    bool valid = cell >= 0 && cell < w->cell_count;
+    climate.mean = valid && w->temperature ? w->temperature[cell] : 15.0f;
+    climate.moisture = valid && w->moisture ? w->moisture[cell] : 0.5f;
+    climate.amplitude = qlcg_world_flat(w) ? .65f : fabsf(sinf(-c->center_z / qlcg_world_depth(w) * QLCG_PI));
+    climate.saline = (valid && w->saline && w->saline[cell]) || qlcg_chunk_material(c->site_natural_chunk_type) == 3;
+    qlcg_climate_season_at(w, cell, w->plant_calendar, &climate.season);
+    static const float force_temperature[] = {0.0f, 1.0f, 0.0f, -1.0f};
+    climate.thermal_shift = forced >= 0 ? climate.season.amplitude * force_temperature[forced]
+        : valid ? climate.season.temperature - climate.mean : 0.0f;
+    climate.phase = season_phase(&climate.season, w->plant_calendar && valid, forced);
+    return climate;
+}
+
 static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const RegionData *c,
-                           const QlcgClimateSeason *cs, float phase, float mean, float moisture,
-                           float ampl, bool saline, float thermal_shift, float ox, float oz) {
+                           const GrassClimate *climate, float ox, float oz) {
+    const QlcgClimateSeason *cs = &climate->season;
     float half = (c->width - 1) * c->step * 0.5f;
     float gx = (p->x + half) / c->step, gz = (p->z + half) / c->step;
     int ix = (int)gx, iz = (int)gz;
@@ -272,14 +329,14 @@ static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const Reg
     root[2] = qlcg_lerpf(root[2], rock_tint * 0.97f, exposure);
 
     *out = (QlcgGrassInstance){
-        .x = ox + p->x, .y = p->y, .z = oz + p->z, .scale = p->scale, .season = phase,
+        .x = ox + p->x, .y = p->y, .z = oz + p->z, .scale = p->scale, .season = climate->phase,
         .rot = ((p->seed >> 8) & 255u) * (2.0f * QLCG_PI / 255.0f)
     };
     float tip[3], frost = 0.0f;
     float variation = ((p->seed >> 12) & 63u) / 63.0f;
     if (p->water_kind != WATER_KIND_DRY) {
         static const float tips[2][3] = {{0.37f, 0.65f, 0.29f}, {0.27f, 0.62f, 0.43f}};
-        const float *color = tips[p->water_kind == WATER_KIND_SEA || saline];
+        const float *color = tips[p->water_kind == WATER_KIND_SEA || climate->saline];
         float tone = 0.84f + 0.27f * variation;
         for (int j = 0; j < 3; j++) tip[j] = color[j] * tone;
         out->water[0] = 1.0f;
@@ -290,7 +347,7 @@ static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const Reg
             annual += c->temperatures[ids[j]] * weights[j];
         }
         float response = p->water_kind == WATER_KIND_SEA ? 0.43f : 0.72f;
-        float water_temp = annual + thermal_shift * response;
+        float water_temp = annual + climate->thermal_shift * response;
         out->water[3] = 0.26f + 0.74f * qlcg_smoothf(1.0f, 22.0f, water_temp)
             - 0.29f * qlcg_smoothf(32.0f, 41.0f, water_temp);
         float flow = 1.0f + hypotf(out->water[1], out->water[2]);
@@ -300,12 +357,12 @@ static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const Reg
         float temp = c->temperatures[k];
         float arid = c->aridities[k] * (1.0f + 0.20f*c->forest[k] + 0.15f*c->wetness[k] - 0.35f*c->desert[k]);
         static const float dry_by_season[4] = {0.15f, -0.30f, -0.05f, 0.30f};
-        arid = fmaxf(0.05f, arid * (1.0f + (cs->moisture - moisture)*0.65f
-            - dry_by_season[cs->season]*(1.0f - ampl)*0.55f));
-        float salt = saline ? 1.0f : 0.0f;
-        if (!saline && c->source_effects && c->source_effects[k].salt >= 32)
+        arid = fmaxf(0.05f, arid * (1.0f + (cs->moisture - climate->moisture)*0.65f
+            - dry_by_season[cs->season]*(1.0f - climate->amplitude)*0.55f));
+        float salt = climate->saline ? 1.0f : 0.0f;
+        if (!climate->saline && c->source_effects && c->source_effects[k].salt >= 32)
             salt = fminf(1.0f, c->source_effects[k].salt / 128.0f);
-        qlcg_grass_tip_color(temp, arid, ampl, cs, mean, salt,
+        qlcg_grass_tip_color(temp, arid, climate->amplitude, cs, climate->mean, salt,
             fminf(root[0], fminf(root[1], root[2])), variation, p->seed, tip, &frost);
     }
     for (int j = 0; j < 3; j++) {
@@ -328,19 +385,21 @@ static const RegionData *grass_chunk(const TerrainRenderer *tr,const RegionStrea
     int slot=qlcg_stream_slot(x,z);
     const RegionChunkSlot *r=&st->slots[slot];
     const TerrainChunkGPU *g=&tr->chunks[slot];
-    if (!r->data || r->data->center_cx!=x || r->data->center_cz!=z || !r->data->grass_count ||
+    if (!r->data || r->data->center_cx!=x || r->data->center_cz!=z ||
         !g->terrain_ready || g->serial!=r->serial || g->revision!=r->data->mesh_revision) return NULL;
     return r->data;
 }
 
-static uint64_t grass_revision(const TerrainRenderer *tr,const RegionStream *st,int b[4]) {
+static uint64_t grass_revision(const TerrainRenderer *tr,const RegionStream *st,int b[4],bool cover) {
     uint64_t hash=14695981039346656037ull;
     for (int z=b[1];z<=b[3];z++) for (int x=b[0];x<=b[2];x++) {
         int slot=qlcg_stream_slot(x,z);
         const RegionData *c=grass_chunk(tr,st,x,z);
+        if(c && !cover && !c->grass_count) c=NULL;
         uint64_t version=c?st->slots[slot].serial:0;
         hash=(hash^version)*1099511628211ull;
         hash=(hash^(c?c->mesh_revision:0))*1099511628211ull;
+        if(cover && c) hash=(hash^st->slots[slot].appearance)*1099511628211ull;
     }
     return hash;
 }
@@ -357,32 +416,21 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
         grass->day==day && grass->forced==forced && grass->distance==distance &&
         dx*dx+dz*dz<GRASS_CACHE_STEP*GRASS_CACHE_STEP) {
         grass_chunk_bounds(tr,grass->x,grass->z,range,bounds);
-        if (grass->nearby_revision==grass_revision(tr,st,bounds)) return;
+        if (grass->nearby_revision==grass_revision(tr,st,bounds,false)) return;
     }
     grass_chunk_bounds(tr,cam[0],cam[2],range,bounds);
     grass->count=0;
     for (int z=bounds[1];z<=bounds[3] && grass->count<GRASS_DRAW_CAP;z++)
     for (int x=bounds[0];x<=bounds[2] && grass->count<GRASS_DRAW_CAP;x++) {
         const RegionData *c=grass_chunk(tr,st,x,z);
-        if (!c) continue;
+        if (!c || !c->grass_count) continue;
         float ox = (float)((double)c->center_x - tr->anchor_x);
         float oz = (float)((double)c->center_z - tr->anchor_z);
         float bx = fmaxf(0, fabsf(ox - cam[0]) - CHUNK_SIZE * 0.5f);
         float bz = fmaxf(0, fabsf(oz - cam[2]) - CHUNK_SIZE * 0.5f);
         if (bx*bx + bz*bz > range*range) continue;
 
-        int cell = c->site_cell;
-        bool valid = cell >= 0 && cell < w->cell_count;
-        float mean = valid && w->temperature ? w->temperature[cell] : 15.0f;
-        float moisture = valid && w->moisture ? w->moisture[cell] : 0.5f;
-        float ampl = qlcg_world_flat(w) ? 0.65f : fabsf(sinf(-c->center_z / qlcg_world_depth(w) * QLCG_PI));
-        bool saline = (valid && w->saline && w->saline[cell]) || qlcg_chunk_material(c->site_natural_chunk_type) == 3;
-        QlcgClimateSeason cs;
-        qlcg_climate_season_at(w, cell, date, &cs);
-        static const float forced_temperature[4] = {0.0f, 1.0f, 0.0f, -1.0f};
-        float thermal_shift = forced >= 0 ? cs.amplitude * forced_temperature[forced]
-            : valid ? cs.temperature - mean : 0.0f;
-        float phase = season_phase(&cs, date != NULL && valid, forced);
+        GrassClimate climate = grass_climate(c, w, forced);
         for (int j = 0; j < c->grass_count && grass->count < GRASS_DRAW_CAP; j++) {
             const GrassTuft *p = &c->grass[j];
             float x = ox + p->x - cam[0], z = oz + p->z - cam[2];
@@ -391,8 +439,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
                 grass->instances = malloc(GRASS_DRAW_CAP * sizeof(*grass->instances));
                 if (!grass->instances) return;
             }
-            grass_instance(&grass->instances[grass->count++], p, c, &cs, phase, mean, moisture,
-                           ampl, saline, thermal_shift, ox, oz);
+            grass_instance(&grass->instances[grass->count++], p, c, &climate, ox, oz);
         }
     }
     if (grass->count) {
@@ -405,7 +452,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
     grass->stream = st;
-    grass->nearby_revision=grass_revision(tr,st,bounds);
+    grass->nearby_revision=grass_revision(tr,st,bounds,false);
     grass->anchor_x = tr->anchor_x;
     grass->anchor_z = tr->anchor_z;
     grass->x = cam[0];
@@ -415,19 +462,31 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
     grass->forced = forced;
 }
 
+#include "ambient_grass_wave.inc"
+
 void qlcg_terrain_grass_draw(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
                             const TerrainVisualFrame *frame, const float relative_mvp[16],
                             float ground_band, const float fog_color[3]) {
-    if (tr->hide_guild_grass || tr->reflection_pass || frame->settings->scroll_style) return;
+    if (!grass_enabled(tr, frame)) return;
     if (!tr->grass) tr->grass = calloc(1, sizeof(*tr->grass));
     TerrainGrass *grass = tr->grass;
     if (!grass || grass->shader_failed) return;
-    int vd = qlcg_clampi(frame->settings->vegetation_distance, 0, reg->stream->radius);
-    float distance = fminf(150.0f, ((float)vd + 0.5f) * CHUNK_SIZE);
+    float distance = grass_distance(reg->stream, frame->settings);
     const float *cam = frame->camera;
     sync_instances(grass, tr, reg->stream, w, cam, distance);
+    bool wind_enabled = grass_wave_enabled(tr, frame);
+    TerrainGrassWave *wave = wind_enabled ? grass->wave : NULL;
+    if (wave && (!wave->texture || !wave->painted_cover)) wave = NULL;
+    if (grass->shader_failed || (!grass->count && !wave)) return;
+    if (!grass->mesh.program && !qlcg_grass_mesh_init(&grass->mesh, GRASS_DRAW_CAP, true)) {
+        grass->shader_failed = true;
+        return;
+    }
+    if (wave) {
+        wave_sync_geometry(wave, grass, tr, cam, distance);
+        wave_sync_view(wave, cam, relative_mvp, distance);
+    }
     GLuint program = grass->mesh.program;
-    if (!grass->count || !program) return;
 
     qlcg_visual_bind(tr, program);
     const SkyClimate *sky = &frame->sky;
@@ -459,14 +518,30 @@ void qlcg_terrain_grass_draw(TerrainRenderer *tr, const RegionData *reg, const M
     glUniform2f(qlcg_gl_uniform(program, "uGroundAnchor"),
         (float)fmod(tr->anchor_x, QLCG_GROUND_TEX_SPAN), (float)fmod(tr->anchor_z, QLCG_GROUND_TEX_SPAN));
     glUniform1f(qlcg_gl_uniform(program, "uGroundSpan"), QLCG_GROUND_TEX_SPAN);
+    bind_grass_wind(program, tr, frame, wind_enabled);
 
-    glBindVertexArray(grass->mesh.vao);
-    glDrawElementsInstanced(GL_TRIANGLES, grass->mesh.index_count, GL_UNSIGNED_SHORT, 0, grass->count);
+    GLint lod_range = qlcg_gl_uniform(program, "uGrassLod");
+    if (grass->count) {
+        glUniform2f(lod_range, 0, 0);
+        glBindVertexArray(grass->mesh.vao);
+        glDrawElementsInstanced(GL_TRIANGLES, grass->mesh.index_count, GL_UNSIGNED_SHORT, 0, grass->count);
+    }
+    if (wave) for (int lod = 0; lod < 2; ++lod) {
+        qlcg_metrics.culled_instances += wave->count[lod] - wave->visible_count[lod];
+        if (!wave->visible_count[lod]) continue;
+        static const float fade_start[] = {20.0f / 31.0f, 52.0f / 72.0f};
+        float end = fminf(distance, WAVE_DISTANCE[lod]);
+        glUniform2f(lod_range, fade_start[lod] * end, end);
+        glBindVertexArray(wave->vao[lod]);
+        glDrawElementsInstanced(GL_TRIANGLES, grass->mesh.index_count / (lod + 1),
+                                GL_UNSIGNED_SHORT, 0, wave->visible_count[lod]);
+    }
     glBindVertexArray(0);
 }
 
 void qlcg_terrain_grass_free(TerrainRenderer *tr) {
     if (!tr->grass) return;
+    grass_wave_free(tr->grass->wave);
     qlcg_grass_mesh_free(&tr->grass->mesh);
     free(tr->grass->instances);
     free(tr->grass);

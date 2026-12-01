@@ -76,6 +76,16 @@ static int river_index(Survey *s,const WaterChunk *c,const QlcgCave *v) {
         r->z[k]=c->reg.center_z+v->portal_z[k];
         r->radius[k]=fmaxf(1.8f,v->portal_r[k]+.6f);
     }
+    if(v->spring_outlet){
+        const QlcgCaveSegment *wet=v->segs+v->seg_count;
+        float dx=wet->bx-wet->ax,dz=wet->bz-wet->az,len=fmaxf(.01f,hypotf(dx,dz));
+        r->spring=true;r->head=v->spring_head;r->half_width=wet->water_half_width;
+        r->dx=dx/len;r->dz=dz/len;r->feed_basin=-1;r->feed_distance=INFINITY;r->reach=-1;
+        r->feed_x=(float)qlcg_cave_wrap_x(s->world,c->reg.center_x+(double)wet->ax);
+        r->feed_y=wet->ay;r->feed_z=c->reg.center_z+wet->az;
+        r->x[1]=(float)qlcg_cave_wrap_x(s->world,c->reg.center_x+(double)wet->bx);
+        r->z[1]=c->reg.center_z+wet->bz;
+    }
     return g->river_count++;
 }
 static void visit(Survey *s,WaterPoint p) {
@@ -86,10 +96,26 @@ static void visit(Survey *s,WaterPoint p) {
     if(!c || !c->reg.caves || p.y<c->reg.caves->min_y-1 || p.y>c->reg.caves->max_y+1)return;
     float x=p.x-c->reg.center_x,z=p.z-c->reg.center_z;
     float bed=bed_at(s,c,p.x,p.z);
-    if(p.y>bed+.04f || qlcg_cave_cavity_at(&c->reg,x,p.y,z,NULL)<=.015f)return;
+    if(p.y>bed+.04f)return;
     int river=0,section=0;
     float base=-1e9f;
-    if(s->world->opt.cave_generation>=QLCG_CAVES_WATER){
+    bool air=qlcg_cave_cavity_at(&c->reg,x,p.y,z,NULL)>.015f;
+    for(int k=0;c->reg.caves->has_river && k<c->reg.caves->count;k++){
+        const QlcgCave *v=c->reg.caves->caves+k;
+        if(!v->spring_outlet)continue;
+        float water,floor;
+        const QlcgCaveSegment *wet=v->segs+v->seg_count;
+        if(qlcg_cave_river_surface(wet,x,z,&water,&floor)<-.28f || p.y+.5f<floor+.06f ||
+           p.y-.5f>v->spring_head)continue;
+        float probe=fmaxf(p.y,floor+.08f);
+        if(probe>bed+.02f || qlcg_cave_cavity_at(&c->reg,x,probe,z,NULL)<=.025f)continue;
+        int index=river_index(s,c,v);
+        if(index<0)return;
+        air=true;base=water;river=index+1;section=v->seg_count+1;
+        break;
+    }
+    if(!air)return;
+    if(!river && s->world->opt.cave_generation>=QLCG_CAVES_WATER){
         base=qlcg_cave_water_baseline(&c->reg,x,p.y,z);
         for(int k=0;c->reg.caves->has_river && k<c->reg.caves->count;k++){
             const QlcgCave *v=c->reg.caves->caves+k;
@@ -114,6 +140,27 @@ static void visit(Survey *s,WaterPoint p) {
 static WaterPoint neighbor(const MacroWorld *w,WaterPoint p,int k) {
     return (WaterPoint){qlcg_water_wrap_node(w,p.x+offsets[k][0]),p.y+offsets[k][1],p.z+offsets[k][2]};
 }
+
+static void seed_spring_edit(Survey *s,WaterPoint p) {
+    WaterChunk *c=chunk(s,p.x,p.z);
+    if(!c || !c->reg.caves || !c->reg.caves->has_river)return;
+    float x=p.x-c->reg.center_x,z=p.z-c->reg.center_z;
+    for(int i=0;i<c->reg.caves->count;i++) {
+        const QlcgCave *v=c->reg.caves->caves+i;
+        if(!v->spring_outlet)continue;
+        const QlcgCaveSegment *wet=v->segs+v->seg_count;
+        float level,floor;
+        if(qlcg_cave_river_surface(wet,x,z,&level,&floor)<-1.25f || fabsf(p.y-level)>1.9f)continue;
+        int index=river_index(s,c,v);
+        if(index<0 || s->graph.rivers[index].seeded)continue;
+        s->graph.rivers[index].seeded=true;
+        WaterRiver r=s->graph.rivers[index];
+        int fx=(int)lroundf(r.feed_x),fz=(int)lroundf(r.feed_z),fy=(int)ceilf(r.feed_y+.025f);
+        for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
+            visit(s,(WaterPoint){fx+dx,fy,fz+dz});
+    }
+}
+
 static void seed_works(Survey *s,const CaveWaterWorld *state) {
     const CaveWorks *works=s->world->cave_works;
     for(int t=0;works && t<works->tile_count;t++){
@@ -122,6 +169,7 @@ static void seed_works(Survey *s,const CaveWaterWorld *state) {
             int v=qlcg_cave_tile_value(tile->cells,k);
             if(!v)continue;
             WaterPoint p={tile->key.x*8+k%8,tile->key.y*8+k/64,tile->key.z*8+(k/8)%8};
+            seed_spring_edit(s,p);
             if(v==1)visit(s,p);else for(int j=0;j<6;j++)visit(s,neighbor(s->world,p,j));
         }
     }
@@ -287,6 +335,7 @@ static bool river_contact(Survey *s,const WaterCell *v,const SurfaceWater *wet,b
     float best=INFINITY;
     for(int j=0;j<s->graph.river_count;j++){
         const WaterRiver *r=s->graph.rivers+j;
+        if(r->spring)continue;
         for(int k=0;k<2;k++){
             const QlcgCaveRiverPort *port=r->ports+k;
             float dx=(float)qlcg_cave_wrap_x(s->world,v->p.x-(double)r->x[k]);
@@ -304,10 +353,62 @@ static bool river_contact(Survey *s,const WaterCell *v,const SurfaceWater *wet,b
     }
     return *river!=0;
 }
+
+static bool spring_air(Survey *s,const WaterRiver *r,WaterPoint p,float y) {
+    for(int i=1;i<=7;i++) {
+        float x=(float)qlcg_cave_wrap_x(s->world,p.x+.5*r->dx*i),z=p.z+.5f*r->dz*i;
+        int ix=(int)floorf(x),iz=(int)floorf(z);
+        WaterChunk *c=chunk(s,ix,iz);
+        if(!c)return false;
+        bed_at(s,c,ix,iz);
+        float lx=x-c->reg.center_x,lz=z-c->reg.center_z;
+        float ground=qlcg_region_height_at(&c->reg,lx,lz);
+        if(y>ground+.04f)return true;
+        if(qlcg_cave_cavity_at(&c->reg,lx,y,lz,NULL)<=.025f)return false;
+    }
+    return false;
+}
+
+static bool spring_reaches(Survey *s,CaveWaterWorld *state) {
+    for(int i=0;i<s->graph.river_count;i++) {
+        WaterRiver *r=s->graph.rivers+i;
+        if(!r->spring)continue;
+        const QlcgCaveRiverPort *p=r->ports+1;
+        SurfaceWater water={.level=p->level,.bed=p->bed,.width_m=r->half_width*2,
+            .depth=p->level-p->bed,.discharge=r->supply,.station={p->cell,p->source,p->arc}};
+        r->reach=qlcg_water_reach(state,s->world,&water,(int)lroundf(r->x[1]),(int)lroundf(r->z[1]));
+        if(r->reach<0)return false;
+        qlcg_water_route(state,s->world,state->reaches+r->reach);
+    }
+    return true;
+}
+
+static bool spring_contact(Survey *s,const WaterCell *v,WaterRiver *r) {
+    float x=(float)qlcg_cave_wrap_x(s->world,v->p.x-(double)r->feed_x),z=v->p.z-r->feed_z;
+    float distance=hypotf(x,z)+.35f*fabsf(v->p.y-r->feed_y);
+    if(distance<1.85f && distance<r->feed_distance && v->p.y<r->head+.50f) {
+        r->feed_distance=distance;r->feed_basin=v->basin;
+    }
+    x=(float)qlcg_cave_wrap_x(s->world,v->p.x-(double)r->x[1]);z=v->p.z-r->z[1];
+    float along=x*r->dx+z*r->dz,across=x*r->dz-z*r->dx;
+    const QlcgCaveRiverPort *p=r->ports+1;
+    float y=fmaxf(v->p.y,p->bed+.08f);
+    if(along< -2.50f || along>.75f || fabsf(across)>r->half_width+.28f ||
+       v->p.y+.50f<p->bed || y>r->head+.35f || !spring_air(s,r,v->p,y))return !s->failed;
+    float sill=fmaxf(p->bed,v->p.y-.5f);
+    r->area[1]+=1;
+    return add_port(&s->graph,v->basin,r->reach,sill,sill,v->p,v->river,true);
+}
+
 static bool contacts(Survey *s,CaveWaterWorld *state){
     WaterGraph *g=&s->graph;
+    if(!spring_reaches(s,state))return false;
     for(int i=0;i<g->count;i++){
         WaterCell *v=g->cells+i;
+        if(v->river && g->rivers[v->river-1].spring) {
+            if(!spring_contact(s,v,g->rivers+v->river-1))return false;
+            continue;
+        }
         if(!v->mouth && v->baseline<=0)continue;
         WaterChunk *c=chunk(s,v->p.x,v->p.z);
         if(!c)return false;
@@ -344,7 +445,7 @@ static bool contacts(Survey *s,CaveWaterWorld *state){
         WaterPort *p=g->ports+i;
         if(!p->river)continue;
         const WaterRiver *r=g->rivers+p->river-1;
-        p->limit=r->supply*p->area/r->area[p->outlet];
+        p->limit=r->supply*p->area/r->area[p->outlet]*(r->spring?4:1);
     }
     return true;
 }
@@ -462,6 +563,14 @@ bool qlcg_water_graph_rebuild(MacroWorld *w,CaveWaterWorld *s) {
             if(j<0)continue;
             if(r->area[0]>0)r->intake=old->rivers[j].intake;
             if(r->area[1]>0)r->outlet=old->rivers[j].outlet;
+        }
+        for(int i=0;i<s->reach_count;i++)s->reaches[i].spring=0;
+        for(int i=0;i<g->river_count;i++) {
+            WaterRiver *river=g->rivers+i;
+            if(!river->spring || river->reach<0)continue;
+            WaterReach *reach=s->reaches+river->reach;
+            reach->spring=i+1;reach->stored=0;
+            if(river->area[1]==0)reach->taken=river->supply;
         }
         free(s->saved);s->saved=pockets;s->saved_count=count;s->saved_cap=cap;s->restoring=false;
         qlcg_water_graph_free(old);*old=*g;

@@ -82,9 +82,7 @@ float qlcg_cover_wet(float aridity) {
     return qlcg_clampf((aridity - 0.20f) / 1.60f, 0.0f, 1.0f);
 }
 
-static void tone_mix(const float tab[5][3], float pos, float out[3]) {
-    int i = qlcg_clampi((int)pos, 0, 3);
-    float f = qlcg_clampf(pos - (float)i, 0.0f, 1.0f);
+static void tone_mix_at(const float tab[5][3], int i, float f, float out[3]) {
     for (int k = 0; k < 3; k++) out[k] = tab[i][k] + (tab[i + 1][k] - tab[i][k]) * f;
 }
 
@@ -177,8 +175,9 @@ void qlcg_cover_color(const MacroWorld *w, float px, float py, float pz,
     /* 季节：高纬偏冷暖，低纬偏干湿 */
     int sea = (season && season->season >= 0 && season->season < 4) ? season->season : -1;
     float lat = (sea >= 0) ? season->latitude : 0.0f;
-    float ampl = fabsf(sinf(lat));
-    float t_eff = temperature + (sea >= 0 ? 16.0f * sinf(lat) * SEASON_WARM[sea] : 0.0f);
+    float slat = (sea >= 0) ? sinf(lat) : 0.0f;
+    float ampl = fabsf(slat);
+    float t_eff = temperature + (sea >= 0 ? 16.0f * slat * SEASON_WARM[sea] : 0.0f);
     float arid = qlcg_maxf(aridity, 0.0f) * (1.0f + broad * 0.3f + patch * 0.14f);
     if (sea >= 0) {
         float dry = SEASON_DRY[sea] * (lat >= 0.0f ? 1.0f : -1.0f);
@@ -212,40 +211,46 @@ void qlcg_cover_color(const MacroWorld *w, float px, float py, float pz,
     }
     if (sum < 1e-6f) { wgt[4] = 1.0f; sum = 1.0f; }
 
-    /* 五带基色 */
-    float grass[3], forest[3], soil[3], sand[3], gravel[3];
-    tone_mix(TONE_GRASS, pos, grass);
-    tone_mix(TONE_FOREST, pos, forest);
-    tone_mix(TONE_SOIL, pos, soil);
-    tone_mix(TONE_SAND, pos, sand);
-    tone_mix(TONE_GRAVEL, pos, gravel);
-
-    /* 干旱向赭黄 */
+    /* 五带基色，按非零权重按需算 */
+    int ti = qlcg_clampi((int)pos, 0, 3);
+    float tf = qlcg_clampf(pos - (float)ti, 0.0f, 1.0f);
     static const float DRYRGB[3] = { 179, 154, 108 };
-    float dryk = smooth_step(0.55f, 0.22f, arid) * 0.55f;
-    for (int k = 0; k < 3; k++) {
-        grass[k] += (DRYRGB[k] - grass[k]) * dryk;
-        soil[k] += (DRYRGB[k] - soil[k]) * dryk * 0.5f;
-        sand[k] += (197.0f - sand[k]) * dryk * 0.25f;
+    float dryk = (wgt[2] > 0.0f || wgt[5] > 0.0f || wgt[6] > 0.0f)
+               ? smooth_step(0.55f, 0.22f, arid) * 0.55f : 0.0f;
+    float sq = (sea >= 0 && (wgt[5] > 0.0f || wgt[6] > 0.0f))
+             ? qlcg_clampf(ampl * (0.70f + 0.55f * patch), 0.0f, 1.0f) * SEASON_AMT[sea] : 0.0f;
+    float grass[3] = {0}, forest[3] = {0}, soil[3] = {0}, sand[3] = {0}, gravel[3] = {0};
+    if (wgt[2] > 0.0f) {
+        tone_mix_at(TONE_SAND, ti, tf, sand);
+        for (int k = 0; k < 3; k++) sand[k] += (197.0f - sand[k]) * dryk * 0.25f;
     }
-    /* 季节色：幅度逐点受斑驳调制 */
-    if (sea >= 0) {
-        float sq = qlcg_clampf(ampl * (0.70f + 0.55f * patch), 0.0f, 1.0f)
-                 * SEASON_AMT[sea];
-        const float *st = SEASON_RGB[sea];
-        for (int k = 0; k < 3; k++) {
-            grass[k] += (st[k] - grass[k]) * sq;
-            soil[k] += (st[k] - soil[k]) * sq * 0.5f;
+    if (wgt[3] > 0.0f) tone_mix_at(TONE_GRAVEL, ti, tf, gravel);
+    if (wgt[4] > 0.0f) tone_mix_at(TONE_FOREST, ti, tf, forest);
+    if (wgt[5] > 0.0f) {
+        tone_mix_at(TONE_SOIL, ti, tf, soil);
+        for (int k = 0; k < 3; k++) soil[k] += (DRYRGB[k] - soil[k]) * dryk * 0.5f;
+        if (sea >= 0) {
+            const float *st = SEASON_RGB[sea];
+            for (int k = 0; k < 3; k++) soil[k] += (st[k] - soil[k]) * sq * 0.5f;
         }
     }
-    /* 去荧光 */
-    float lum = grass[0] * 0.299f + grass[1] * 0.587f + grass[2] * 0.114f;
-    for (int k = 0; k < 3; k++) grass[k] += (lum - grass[k]) * 0.06f;
+    if (wgt[6] > 0.0f) {
+        tone_mix_at(TONE_GRASS, ti, tf, grass);
+        for (int k = 0; k < 3; k++) grass[k] += (DRYRGB[k] - grass[k]) * dryk;
+        if (sea >= 0) {
+            const float *st = SEASON_RGB[sea];
+            for (int k = 0; k < 3; k++) grass[k] += (st[k] - grass[k]) * sq;
+        }
+        float lum = grass[0] * 0.299f + grass[1] * 0.587f + grass[2] * 0.114f;
+        for (int k = 0; k < 3; k++) grass[k] += (lum - grass[k]) * 0.06f;
+    }
 
     static const float FIXED[2][3] = { { 127, 127, 127 }, { 243, 247, 250 } };
     float r = 0.0f, g = 0.0f, b = 0.0f, best = -1.0f;
     int best_i = 6;
     for (int i = 0; i < 7; i++) {
+        if (wgt[i] > best) { best = wgt[i]; best_i = i; }
+        if (wgt[i] <= 0.0f) continue;
         float wi = wgt[i] / sum;
         const float *c;
         if (i == 0) c = FIXED[0];
@@ -258,7 +263,6 @@ void qlcg_cover_color(const MacroWorld *w, float px, float py, float pz,
         r += c[0] * wi;
         g += c[1] * wi;
         b += c[2] * wi;
-        if (wgt[i] > best) { best = wgt[i]; best_i = i; }
     }
 
     /* 顶点色只管大尺度，细节靠片元噪声 */

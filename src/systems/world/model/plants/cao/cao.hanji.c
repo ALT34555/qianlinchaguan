@@ -1,4 +1,7 @@
 #include "cao_model.h"
+#include "../plant_formula_data.h"
+
+QLCG_SPECIES_FORMULA(cao, hanji, BRAMBLE, HERBACEOUS, 5, 6, FORM_SITE_SNOW | FORM_SITE_FRUIT, 0);
 
 /* 旱棘丛：曲折刺茎，春花冬露骨 */
 void qlcg_plant_cao_hanji(LpBuilder *b, const PdDef *def, int season, int form) {
@@ -6,7 +9,7 @@ void qlcg_plant_cao_hanji(LpBuilder *b, const PdDef *def, int season, int form) 
         .habit = HERB_BRAMBLE, .cold = 2, .heat = 1,
         .bloom_season = PD_SEASON_SPRING, .winter_leaf = 0.15,
         .stems = 6, .leaf_len = 1.00, .leaf_width = 0.045,
-        .arch = 1.00, .plump = 0.95, .leaf_form = HERB_LEAF_ROUND,
+        .arch = 1.00, .plump = 0.95,
         .bloom_form = HERB_HEAD_CYME, .fruit_form = HERB_HEAD_NONE,
         .bloom_size = 0.07, .fruit_size = 0.035,
     };

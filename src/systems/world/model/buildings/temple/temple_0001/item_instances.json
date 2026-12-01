@@ -1,55 +1,55 @@
 {
   "temple_0001_room_1_cleft": [
-    ["item_doors_door_69",-3.47665,0.08,0.9,-1.57079633],
-    ["item_lighting_stone_lantern_19",-1.60000002,0.56,-0.173,0],
-    ["item_lighting_stone_lantern_19",1.60000002,0.56,-0.173,0],
-    ["item_fire_sources_brazier_10",0,0.93,-0.72,0],
-    ["item_stairs_stone_steps_12",0,0.071,0.38599999,0]
+    ["item_doors_swingboarddoor_1",-3.47665,0.08,0.9,-1.57079633],
+    ["item_lighting_lanternplinth_1",-1.60000002,0.56,-0.173,0,1.58333333,0.82051282,1.07142857],
+    ["item_lighting_lanternplinth_1",1.60000002,0.56,-0.173,0,1.58333333,0.82051282,1.07142857],
+    ["item_fire_sources_emberdish_1",0,0.93,-0.72,0],
+    ["item_stairs_clippedapproach_1",0,0.071,0.38599999,0]
   ],
   "temple_0001_room_1_canopy": [
-    ["item_doors_door_69",1.55,0.08,3.12665,0],
-    ["item_fire_sources_brazier_10",0,0.79,-1.2,0,0.82758564,0.82758621,0.82758621],
-    ["item_table_long_table_2",0,0.27000001,-1.18499997,0]
+    ["item_doors_swingboarddoor_1",1.55,0.08,3.12665,0],
+    ["item_fire_sources_emberdish_1",0,0.79,-1.2,0,0.82758564,0.82758621,0.82758621],
+    ["item_table_stoneblocktable_1",0,0.27000001,-1.18499997,0]
   ],
   "temple_0001_room_1_cairn": [
-    ["item_doors_door_69",3.47665,0.08,0.9,1.57079633],
-    ["item_lighting_lantern_31",-1.45,0.36,-0.42,0],
-    ["item_lighting_lantern_31",1.3,0.36,-0.55,0],
-    ["item_fire_sources_brazier_10",0,0.36,-0.61,0,0.84482781,0.84482759,0.84482759]
+    ["item_doors_swingboarddoor_1",3.47665,0.08,0.9,1.57079633],
+    ["item_lighting_cagelamp_1",-1.45,0.36,-0.42,0],
+    ["item_lighting_cagelamp_1",1.3,0.36,-0.55,0],
+    ["item_fire_sources_emberdish_1",0,0.36,-0.61,0,0.84482781,0.84482759,0.84482759]
   ],
   "temple_0001_room_1_palisade": [
-    ["item_doors_door_69",-3.12665,0.08,1.55,-1.57079633],
-    ["item_lighting_lantern_33",-1.37,0.19000001,0.23,0],
-    ["item_lighting_lantern_33",1.37,0.19000001,0.23,0],
-    ["item_table_stone_table_16",0,0.2,-1.44589999,0]
+    ["item_doors_swingboarddoor_1",-3.12665,0.08,1.55,-1.57079633],
+    ["item_lighting_lanternpost_1",-1.37,0.19000001,0.23,0],
+    ["item_lighting_lanternpost_1",1.37,0.19000001,0.23,0],
+    ["item_table_stoneblocktable_1",0,0.2,-1.44589999,0,1.09821429,1.09615385,1.18]
   ],
   "temple_0001_yard_1_gate": [
-    ["item_lighting_lantern_31",-1.711,0.34,-0.2,0],
-    ["item_lighting_lantern_31",1.711,0.34,-0.2,0]
+    ["item_lighting_cagelamp_1",-1.711,0.34,-0.2,0],
+    ["item_lighting_cagelamp_1",1.711,0.34,-0.2,0]
   ],
   "temple_0001_yard_1_fire": [
-    ["item_fire_sources_brazier_13",0,0,-0.20839998,0],
-    ["item_seating_stone_bench_26",-1.73449974,0,0.35970294,1.89603119],
-    ["item_seating_stone_bench_27",1.69621423,0,0.37422164,-1.89603119]
+    ["item_fire_sources_traybrazier_1",0,0,-0.20839998,0],
+    ["item_seating_blockbench_1",-1.73449974,0,0.35970294,1.89603119,0.57719748,0.94387755,1.65708754],
+    ["item_seating_blockbench_1",1.69621423,0,0.37422164,-1.89603119,0.53940756,0.94387755,1.78451515]
   ],
   "temple_0001_yard_1_herbs": [
-    ["item_gardening_planter_69",-1.43877271,0,-0.76922014,0],
-    ["item_gardening_planter_69",1.45596471,0,-0.36210304,0,0.99754613,1,1.07086489]
+    ["item_gardening_polygonstonebed_1",-1.43877271,0,-0.76922014,0],
+    ["item_gardening_polygonstonebed_1",1.45596471,0,-0.36210304,0,0.99754613,1,1.07086489]
   ],
   "temple_0001_yard_1_bamboo": [
-    ["item_seating_stone_bench_28",-1.13067548,0,0.83666778,-2.94159265],
-    ["item_gardening_planter_70",-0.71132505,0,-1.0790295,0],
-    ["item_gardening_planter_71",1.70975083,0,-0.41375178,0]
+    ["item_seating_blockbench_1",-1.13067548,0,0.83666778,-2.94159265,0.63865546,1,1.13333333],
+    ["item_gardening_polygonstonebed_1",-0.71132505,0,-1.0790295,0,2.04447474,1.32411067,1.00667428],
+    ["item_gardening_polygonstonebed_1",1.70975083,0,-0.41375178,0,0.8320917,0.81422925,1.10151114]
   ],
   "temple_0001_yard_1_windbreak": [
-    ["item_lighting_lantern_35",1.25999999,0,-1.14279997,0],
-    ["item_seating_stone_bench_25",-0.69943342,0,-0.58294601,-0.19]
+    ["item_lighting_lanternplinth_1",1.25999999,0,-1.14279997,0],
+    ["item_seating_blockbench_1",-0.69943342,0,-0.58294601,-0.19]
   ],
   "temple_0001_yard_1_lamps": [
-    ["item_lighting_lantern_36",-1.18500003,0,1.46709996,0],
-    ["item_lighting_lantern_37",1.38499999,0,0.87709996,0],
-    ["item_lighting_lantern_38",-1.50499999,0,0.1871,0],
-    ["item_lighting_lantern_39",1.57500002,0,-0.68290001,0],
-    ["item_lighting_lantern_38",-1.31500003,0,-1.42290002,0,1,0.91620112,1]
+    ["item_lighting_branchlantern_1",-1.18500003,0,1.46709996,0,1,0.78666667,1],
+    ["item_lighting_branchlantern_1",1.38499999,0,0.87709996,0],
+    ["item_lighting_branchlantern_1",-1.50499999,0,0.1871,0,1,1.19333333,1],
+    ["item_lighting_branchlantern_1",1.57500002,0,-0.68290001,0,1,1.31333333,1],
+    ["item_lighting_branchlantern_1",-1.31500003,0,-1.42290002,0,1,1.09333334,1]
   ]
 }
