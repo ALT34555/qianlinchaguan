@@ -62,11 +62,12 @@ void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const M
     glUniform1i(qlcg_gl_uniform(prop_prog,"uBuildingSurfaces"),0);
     qlcg_terrain_roads_draw(tr,reg,frustum);
     qlcg_terrain_wagons_draw(tr,reg,w,frustum);
-    glUniform1f(qlcg_gl_uniform(prop_prog, "uWind"), qlcg_maxf(tr->wind_strength, frame->weather.wind));
-
     if (tr->tree_inst_count > 0) {
+        GLint wind=qlcg_gl_uniform(prop_prog,"uWind");
+        glUniform1f(wind,s->natural_physics ? qlcg_maxf(tr->wind_strength,frame->weather.wind) : 0.0f);
         glBindVertexArray(tr->tree_vao);
         glDrawElementsInstanced(GL_TRIANGLES, tr->tree_mesh_indices, GL_UNSIGNED_SHORT, 0, tr->tree_inst_count);
+        glUniform1f(wind,0.0f);
     }
     if (tr->rock_inst_count > 0) {
         glBindVertexArray(tr->rock_vao);

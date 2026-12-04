@@ -1,5 +1,6 @@
 #include "world_road_internal.h"
 #include "world_civ_internal.h"
+#include "world_lot.h"
 
 /* 暂存路网变更并保留旧边号 */
 static bool copy_block(void **dst,const void *src,int count,size_t size) {
@@ -117,24 +118,51 @@ static double point_segment(double x,double z,RoadPoint a,double dx,double dz) {
     double t=len?fmax(0.,fmin(1.,((x-a.x)*dx+(z-a.z)*dz)/len)):0.;
     return hypot(x-a.x-t*dx,z-a.z-t*dz);
 }
-static bool touches_cell(RoadPoint a,RoadPoint b,int cx,int cz,double r) {
-    double l=cx*32.,n=cz*32.,dx=b.x-a.x,dz=b.z-a.z,t0=0,t1=1;
-    double origin[]={a.x,a.z},delta[]={dx,dz},low[]={l,n};
+static bool touches_rect(RoadPoint a,RoadPoint b,QlcgParcel rect,double r) {
+    double l=rect.x,n=rect.z,dx=b.x-a.x,dz=b.z-a.z,t0=0,t1=1;
+    double origin[]={a.x,a.z},delta[]={dx,dz},low[]={l,n},high[]={l+rect.width,n+rect.depth};
     bool hits=true;
     for(int k=0;k<2;k++) {
-        if(delta[k]==0) {if(origin[k]<low[k] || origin[k]>low[k]+32) hits=false;continue;}
-        double u=(low[k]-origin[k])/delta[k],v=(low[k]+32-origin[k])/delta[k];
+        if(delta[k]==0) {if(origin[k]<low[k] || origin[k]>high[k]) hits=false;continue;}
+        double u=(low[k]-origin[k])/delta[k],v=(high[k]-origin[k])/delta[k];
         t0=fmax(t0,fmin(u,v));t1=fmin(t1,fmax(u,v));
     }
     if(hits && t1>=t0) return true;
     for(int i=0;i<2;i++) {
         RoadPoint p=i?b:a;
-        if(hypot(fmax(0.,fmax(l-p.x,p.x-l-32)),fmax(0.,fmax(n-p.z,p.z-n-32)))<r) return true;
-        for(int j=0;j<2;j++) if(point_segment(l+32*i,n+32*j,a,dx,dz)<r) return true;
+        if(hypot(fmax(0.,fmax(l-p.x,p.x-high[0])),fmax(0.,fmax(n-p.z,p.z-high[1])))<r) return true;
+        for(int j=0;j<2;j++) if(point_segment(l+rect.width*i,n+rect.depth*j,a,dx,dz)<r) return true;
     }
     return false;
 }
-static bool owned_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a,RoadPoint b,int tier) {
+typedef struct { const MacroWorld *world;QlcgParcel parcel;bool blocked; } RoadParcelCheck;
+static void check_built_segment(const RoadSegment *segment,void *context) {
+    RoadParcelCheck *check=context;
+    const RoadEdge *edge=check->world->roads->edges+segment->edge;
+    if(check->blocked || edge->origin==ROAD_NATURAL) return;
+    RoadPoint a=segment->a,b=segment->b;
+    double x=check->parcel.x+check->parcel.width*.5;
+    double start=x+qlcg_road_dx(check->world,x,a.x);
+    b.x=start+qlcg_road_dx(check->world,a.x,b.x);a.x=start;
+    check->blocked=touches_rect(a,b,check->parcel,qlcg_road_width(edge->tier)*.5);
+}
+bool qlcg_road_built_parcel_clear(const MacroWorld *w,int x,int z,int width,int depth) {
+    RoadParcelCheck check={w,{x,z,width,depth},false};
+    qlcg_road_visit_rect(w,x,z,(double)x+width,(double)z+depth,check_built_segment,&check);
+    return !check.blocked;
+}
+static bool crosses_parcel(const MacroWorld *w,RoadPoint a,RoadPoint b,int cx,int cz,double shoulder) {
+    const QlcgLot *lot=qlcg_lot_at(w,cx,cz);
+    if(!lot) return qlcg_civ_farm_chunk_type(w,cx,cz)!=0;
+    if(lot->parcel_count) {
+        for(unsigned i=0;i<lot->parcel_count;i++)
+            if(touches_rect(a,b,qlcg_parcel_world(lot->parcels[i],cx,cz),shoulder)) return true;
+    } else if(lot->type==LOT_CUSTOM || lot->type==LOT_PRESET || qlcg_chunk_is_farm(lot->type)) {
+        return touches_rect(a,b,qlcg_parcel_world(qlcg_lot_footprint(lot),cx,cz),shoulder);
+    }
+    return false;
+}
+static bool permitted_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a,RoadPoint b,int tier,bool check_plots) {
     b.x=a.x+qlcg_road_dx(w,a.x,b.x);
     double dx=b.x-a.x,dz=b.z-a.z;
     int x=(int)floor(a.x/32),z=(int)floor(a.z/32),end_x=(int)floor(b.x/32),end_z=(int)floor(b.z/32);
@@ -142,9 +170,12 @@ static bool owned_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a
     double tx=sx?((x+(sx>0))*32.-a.x)/dx:INFINITY,tz=sz?((z+(sz>0))*32.-a.z)/dz:INFINITY;
     for(;;) {
         for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
-            if(!touches_cell(a,b,x+i,z+j,qlcg_road_width(tier)*.5)) continue;
+            int cx=x+i,cz=z+j;
+            double shoulder=qlcg_road_width(tier)*.5;
+            if(!touches_rect(a,b,(QlcgParcel){cx*32,cz*32,32,32},shoulder)) continue;
             QlcgCivTerritory t;
-            if(!qlcg_civ_territory_at(w,x+i,z+j,&t) || t.owner!=w || t.faction!=f) return false;
+            if(f && (!qlcg_civ_territory_at(w,cx,cz,&t) || t.owner!=w || t.faction!=f)) return false;
+            if(check_plots && crosses_parcel(w,a,b,cx,cz,shoulder)) return false;
         }
         if(x==end_x && z==end_z) return true;
         double next_x=x==end_x?INFINITY:tx,next_z=z==end_z?INFINITY:tz;
@@ -154,15 +185,23 @@ static bool owned_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a
 }
 bool qlcg_road_plan_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a,RoadPoint b,int tier) {
     return w && f && (unsigned)tier<=1 && qlcg_road_in_world(w,qlcg_road_canonical(w,a)) &&
-        qlcg_road_in_world(w,qlcg_road_canonical(w,b)) && owned_line(w,f,a,b,tier) && qlcg_road_land_line(w,a,b,true);
+        qlcg_road_in_world(w,qlcg_road_canonical(w,b)) && permitted_line(w,f,a,b,tier,true) && qlcg_road_land_line(w,a,b,true);
 }
-typedef struct {int tier,style,owner,from,used,materials,energy,changes;const TerritoryFaction *territory;double length;RoadPoint via[ROAD_CONTROLS];} Stroke;
+typedef struct {
+    int tier,style,owner,from,used,materials,energy,changes;
+    const TerritoryFaction *territory;
+    double length,credit;
+    uint32_t prior_materials,prior_energy,prior_draft_price;
+    RoadPoint via[ROAD_CONTROLS];
+} Stroke;
 
 static bool plan_charge(Stroke *s,RoadEdge *e) {
-    s->changes++;
+    if(s->changes++==0) {
+        e->materials+=s->prior_materials;e->energy+=s->prior_energy;e->draft_price+=s->prior_draft_price;
+    }
     if(!s->tier) return true;
     s->length+=e->length;
-    double price=ceil(s->length/16.);
+    double price=ceil(fmax(0.,s->length-s->credit)/16.);
     if(price>QLCG_CIV_RESOURCE_MAX) return false;
     uint32_t extra=(uint32_t)((int)price-s->materials);
     e->materials+=extra;e->draft_price+=extra;s->materials=(int)price;
@@ -215,7 +254,7 @@ static bool draw(MacroWorld *w,const RoadPoint *points,int count,Stroke *s) {
         int end=j==count-1?anchor(w,b,3,s->owner):qlcg_road_find_node(w,b);
         if(j==count-1 && end<0) {ok=false;break;}
         if(end>=0) b=w->roads->nodes[end].p;
-        if((s->territory && !owned_line(w,s->territory,a,b,s->tier)) || !qlcg_road_land_line(w,a,b,true)) {ok=false;break;}
+        if(!permitted_line(w,s->territory,a,b,s->tier,true) || !qlcg_road_land_line(w,a,b,true)) {ok=false;break;}
         int used=0;
         ok=crossings(w,a,b,&hits,&used,&cap);
         for(int k=0;ok && k<used;k++) {
@@ -262,21 +301,23 @@ bool qlcg_road_plan_prepare(MacroWorld *w,const TerritoryFaction *f,const RoadPl
     int total=0;
     for(int i=0;ok && i<count;i++) {
         const RoadPlanOp *op=ops+i;
-        if(!op->count) {
+        RoadEdge replaced={0};
+        if(!op->count || op->reshape) {
             if((unsigned)op->remove_id>=(unsigned)w->roads->edges_used) {ok=false;break;}
             RoadEdge *e=w->roads->edges+op->remove_id;
             if(e->retired || e->tunnel || e->tier>1 || (e->faction>=0 && e->faction!=f->id)) {ok=false;break;}
             for(int j=0;ok && j<=e->count;j++)
-                ok=owned_line(w,f,qlcg_road_point(w->roads,e,j),qlcg_road_point(w->roads,e,j+1),e->tier);
-            if(ok) {e->retired=true;qlcg_road_invalidate(w);}
-            continue;
+                ok=permitted_line(w,f,qlcg_road_point(w->roads,e,j),qlcg_road_point(w->roads,e,j+1),e->tier,false);
+            if(ok) {replaced=*e;e->retired=true;qlcg_road_invalidate(w);}
+            if(!ok || !op->count) continue;
         }
         if(!op->points || op->count<2 || op->count>ROAD_CONTROLS || (unsigned)op->tier>1 || (unsigned)op->style>3) {ok=false;break;}
         for(int j=0;j<op->count && ok;j++) {
             RoadPoint p=qlcg_road_canonical(w,op->points[j]);
-            ok=qlcg_road_in_world(w,p) && owned_line(w,f,p,p,op->tier);
+            ok=qlcg_road_in_world(w,p) && permitted_line(w,f,p,p,op->tier,true);
         }
-        Stroke s={.tier=op->tier,.style=op->style,.owner=f->id,.territory=f};
+        Stroke s={.tier=op->tier,.style=op->style,.owner=f->id,.territory=f,.credit=replaced.length,
+            .prior_materials=replaced.materials,.prior_energy=replaced.energy,.prior_draft_price=replaced.draft_price};
         ok=ok && draw(w,op->points,op->count,&s) && s.changes && s.materials<=QLCG_CIV_RESOURCE_MAX-total;
         if(ok) total+=s.materials;
     }

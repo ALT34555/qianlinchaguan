@@ -48,7 +48,7 @@ typedef struct IceChunkData {
     uint32_t open[ICE_CELLS_PER_CHUNK / 32];
     float    damage[ICE_CELLS_PER_CHUNK];
     uint32_t revision;
-    uint32_t merged_edits;   /* 已合并的世界编辑版本 */
+    uint64_t merged_edits;   /* 涉及分片的编辑版本 */
     double   refreshed_day;
     int      wet_count;
 } IceChunkData;
@@ -112,7 +112,7 @@ float qlcg_ice_cell_regrow(const MacroWorld *w, const IceChunkData *c,
 /* 按年均温求该点自然基线厚度 */
 float qlcg_ice_baseline_h(const MacroWorld *w, const RegionData *reg, float wx, float wz,
                           float annual);
-/* 全局 2m 单元键（经度接缝规范化） */
+/* 分片 2m 单元键 */
 void qlcg_ice_cell_key(const MacroWorld *w, float wx, float wz, int64_t *gx, int64_t *gz);
 
 const IceEdit *qlcg_ice_edit_find(const MacroWorld *w, int64_t gx, int64_t gz);

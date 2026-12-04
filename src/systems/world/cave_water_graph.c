@@ -96,7 +96,7 @@ static void visit(Survey *s,WaterPoint p) {
     if(!c || !c->reg.caves || p.y<c->reg.caves->min_y-1 || p.y>c->reg.caves->max_y+1)return;
     float x=p.x-c->reg.center_x,z=p.z-c->reg.center_z;
     float bed=bed_at(s,c,p.x,p.z);
-    if(p.y>bed+.04f)return;
+    if(p.y>bed+CAVE_SURFACE_TOLERANCE)return;
     int river=0,section=0;
     float base=-1e9f;
     bool air=qlcg_cave_cavity_at(&c->reg,x,p.y,z,NULL)>.015f;
@@ -363,7 +363,7 @@ static bool spring_air(Survey *s,const WaterRiver *r,WaterPoint p,float y) {
         bed_at(s,c,ix,iz);
         float lx=x-c->reg.center_x,lz=z-c->reg.center_z;
         float ground=qlcg_region_height_at(&c->reg,lx,lz);
-        if(y>ground+.04f)return true;
+        if(y>ground+CAVE_SURFACE_TOLERANCE)return true;
         if(qlcg_cave_cavity_at(&c->reg,lx,y,lz,NULL)<=.025f)return false;
     }
     return false;

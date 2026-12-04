@@ -89,6 +89,8 @@ bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, floa
 /* 文本输入框：UTF-8，光标/选区/剪贴板 */
 bool ui_text_input(UiContext *ui, uint32_t id, float x, float y, float w, float h,
                    char *buf, size_t cap, uint32_t max_chars, const char *placeholder);
+bool ui_text_input_px(UiContext *ui, uint32_t id, float x, float y, float w, float h, float px,
+                      char *buf, size_t cap, uint32_t max_chars, const char *placeholder);
 
 /* 准心形状：设置页预览与游戏内共用 */
 void ui_crosshair_glyph(UiContext *ui, float cx, float cy, float size, int kind, uint32_t solid);

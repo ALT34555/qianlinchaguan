@@ -154,7 +154,8 @@ static void river_mesh(WetMesh *m,const RegionData *c,const QlcgCave *v) {
 void qlcg_cave_water_draw_chunk(TerrainChunkGPU *gpu,const RegionData *c) {
     const MacroWorld *w=c->water_world;
     uint32_t rev=qlcg_cave_water_chunk_revision(c);
-    if(!gpu->cave_water_ready || gpu->cave_water_revision!=rev || gpu->cave_water_surface!=w->surface_revision || gpu->cave_water_delta!=w->delta_version){
+    uint32_t surface=qlcg_world_terrain_revision(w);
+    if(!gpu->cave_water_ready || gpu->cave_water_revision!=rev || gpu->cave_water_surface!=surface || gpu->cave_water_delta!=w->delta_version){
         int cap=qlcg_cave_water_planes(c,NULL,0);float local[16],*levels=cap>16?malloc(cap*sizeof(float)):local;
         if(!levels)return;
         int n=qlcg_cave_water_planes(c,levels,cap);WetMesh mesh={0};
@@ -174,7 +175,7 @@ void qlcg_cave_water_draw_chunk(TerrainChunkGPU *gpu,const RegionData *c) {
         }
         free(mesh.v);
         gpu->cave_water_vertices=mesh.count;gpu->cave_water_ready=true;gpu->cave_water_revision=rev;
-        gpu->cave_water_surface=w->surface_revision;gpu->cave_water_delta=w->delta_version;
+        gpu->cave_water_surface=surface;gpu->cave_water_delta=w->delta_version;
     }
     if(gpu->cave_water_vertices){glBindVertexArray(gpu->cave_water_vao);glDrawArrays(GL_TRIANGLES,0,gpu->cave_water_vertices);}
 }

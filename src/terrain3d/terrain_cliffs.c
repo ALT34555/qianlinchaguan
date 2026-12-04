@@ -19,22 +19,29 @@ typedef struct {
 } CliffAnchor;
 
 typedef struct { double x,z; float depth,edge,reference,r,g,b; } CliffVertex;
-static CliffAnchor anchors[4096];
+enum { CLIFF_ANCHOR_COUNT = 4096 };
+static CliffAnchor *anchors;
 static const MacroWorld *anchor_world;
 static uint32_t anchor_revision,anchor_delta;
 
+static CliffAnchor *ensure_anchors(void) {
+    if (!anchors) anchors = calloc(CLIFF_ANCHOR_COUNT, sizeof(*anchors));
+    return anchors;
+}
+
 void qlcg_terrain_cliffs_reset(void) {
-    memset(anchors,0,sizeof(anchors));
+    free(anchors);
+    anchors = NULL;
     anchor_world=NULL;
 }
 
 static void sync_anchors(const MacroWorld *w) {
     if (anchor_world!=w) qlcg_terrain_cliffs_reset();
-    else if (anchor_revision!=w->surface_revision || anchor_delta!=w->delta_version) {
+    else if (anchors && (anchor_revision!=w->surface_revision || anchor_delta!=w->delta_version)) {
         QlcgSurfaceBounds changes[QLCG_SURFACE_DIRTY_CAP];
         int count=qlcg_world_surface_changes(w,anchor_delta,anchor_revision,changes);
         if (count<0) qlcg_terrain_cliffs_reset();
-        else for (size_t i=0;i<sizeof(anchors)/sizeof(anchors[0]);i++) {
+        else for (size_t i=0;i<CLIFF_ANCHOR_COUNT;i++) {
             CliffAnchor *a=&anchors[i];
             if (!a->valid) continue;
             for (int j=0;j<count;j++) if (qlcg_surface_bounds_overlap(w,changes+j,a->x-4,a->z-4,a->x+4,a->z+4)) {
@@ -58,8 +65,10 @@ static float field(const MacroWorld *w,const SurfaceMacroContext *c,const float 
 }
 
 static const CliffAnchor *anchor_at(const MacroWorld *w,int cx,int cz) {
+    CliffAnchor *pool=ensure_anchors();
+    if (!pool) return NULL;
     uint32_t seed=qlcg_hash_u32(w->opt.seed^(uint32_t)cx*73856093u^(uint32_t)cz*19349663u);
-    CliffAnchor *a=&anchors[seed%4096];
+    CliffAnchor *a=&pool[seed%CLIFF_ANCHOR_COUNT];
     if (a->valid && a->cx==cx && a->cz==cz && a->seed==seed) return a;
     *a=(CliffAnchor){.cx=cx,.cz=cz,.seed=seed,.valid=1};
     a->x=(double)cx*32+((seed&65535)/65535.0- .5)*14;
@@ -186,7 +195,7 @@ static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
     }
     if(wet>h+.02f || kind==WATER_KIND_FALL || kind==WATER_KIND_RIVER) {
         *lift=-.15f;
-        return (TerrainVert){(float)(ox+p.x),h-.15f,(float)(oz+p.z),0,1,0,p.r,p.g,p.b};
+        return (TerrainVert){(float)(ox+p.x),h-.15f,(float)(oz+p.z),p.r,p.g,p.b};
     }
     if(solid) {
         float depth=p.depth;
@@ -196,7 +205,7 @@ static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
         float edge=qlcg_smoothf(0,1,p.edge);
         float y=h+offset-fmaxf(0,offset+.20f)*(1-edge)-.2f*(1-fit);
         *lift=y-h;
-        return (TerrainVert){(float)(ox+p.x),y,(float)(oz+p.z),0,0,0,p.r,p.g,p.b};
+        return (TerrainVert){(float)(ox+p.x),y,(float)(oz+p.z),p.r,p.g,p.b};
     }
     float rock=reg->coast_material ? reg->coast_material[src*3+2]/255.0f : 0;
     float threshold=2.05f-.80f*activity-.25f*rock;
@@ -214,7 +223,7 @@ static TerrainVert surface_vertex(const RegionData *reg,const MacroWorld *w,
         offset=limit*offset/(limit+offset);
     }
     *lift=offset;
-    return (TerrainVert){(float)(ox+p.x),h+offset,(float)(oz+p.z),0,0,0,p.r,p.g,p.b};
+    return (TerrainVert){(float)(ox+p.x),h+offset,(float)(oz+p.z),p.r,p.g,p.b};
 }
 
 static void emit_triangle(TerrainCliffMesh *mesh,TerrainVert a,TerrainVert b,TerrainVert c) {
@@ -227,8 +236,6 @@ static void emit_triangle(TerrainCliffMesh *mesh,TerrainVert a,TerrainVert b,Ter
         if (!v) return;
         mesh->vertices=v;mesh->capacity=capacity;
     }
-    qlcg_vec3_norm(&nx,&ny,&nz);
-    a.nx=b.nx=c.nx=nx;a.ny=b.ny=c.ny=ny;a.nz=b.nz=c.nz=nz;
     mesh->vertices[mesh->count++]=a;mesh->vertices[mesh->count++]=b;mesh->vertices[mesh->count++]=c;
 }
 
@@ -377,7 +384,7 @@ void qlcg_terrain_cliffs_build(TerrainCliffMesh *mesh,const RegionData *reg,cons
     sync_anchors(w);
     for (int dz=-1;dz<=1;dz++) for (int dx=-1;dx<=1;dx++) {
         const CliffAnchor *a=anchor_at(w,reg->center_cx+dx,reg->center_cz+dz);
-        if(a->slope<1.2f) continue;
+        if(!a || a->slope<1.2f) continue;
         if (((a->seed>>12)&65535)/65535.0f>.24f+.72f*a->activity) continue;
         if(slope>=1.2f*1.2f) {
             int layers=qlcg_clampi((int)ceilf(a->slope*24/30),1,4);

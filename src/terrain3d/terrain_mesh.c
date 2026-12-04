@@ -68,6 +68,7 @@ void qlcg_terrain_clear_chunks(TerrainRenderer *tr) {
     if (tr->chunks) for (int i = 0; i < QLCG_STREAM_CAP; i++) release_mesh(&tr->chunks[i]);
     tr->terrain_next_slot = tr->terrain_free_count = 0;
     tr->bound_stream = NULL;
+    tr->bound_stream_identity = 0;
     qlcg_weather_bind_world(&tr->weather_sys, NULL);
     tr->synced_unloads=0;
 }
@@ -155,12 +156,10 @@ static void build_surface_row(TerrainRenderer *tr, const RegionData *reg, struct
                 };
             }
         }
-        float nx = -dx, ny = 1, nz = -dz;
-        qlcg_vec3_norm(&nx, &ny, &nz);
         float lx = x*reg->step - CHUNK_SIZE*0.5f;
         float lz = z*reg->step - CHUNK_SIZE*0.5f;
         float h = reg->heights[src];
-        tv[dst] = (TerrainVert){(float)(job->ox+lx), h, (float)(job->oz+lz), nx,ny,nz,
+        tv[dst] = (TerrainVert){(float)(job->ox+lx), h, (float)(job->oz+lz),
             reg->colors[src*3]/255.0f,reg->colors[src*3+1]/255.0f,reg->colors[src*3+2]/255.0f};
         int substrate=qlcg_chd_material(tr->bound_stream->world,reg->center_x+lx,reg->center_z+lz);
         qlcg_paint_surface_blend(tv+dst,reg,src,tr->plant_season,job->materials);
@@ -330,7 +329,8 @@ static bool upload_near_surface_updates(TerrainRenderer *tr, const RegionData *v
         RegionStreamOffset offset = st->offsets[i];
         int slot = qlcg_stream_slot(st->center_cx + offset.x, st->center_cz + offset.z);
         const TerrainChunkGPU *gpu = &tr->chunks[slot];
-        if (!gpu->terrain_ready || gpu->revision == st->slots[slot].data->mesh_revision) continue;
+        const RegionData *data = st->slots[slot].data;
+        if (!data || !gpu->terrain_ready || gpu->revision == data->mesh_revision) continue;
         if (tr->mesh_job && tr->mesh_job->slot != slot) mesh_job_free(tr);
         if (upload_chunk(tr, slot, defer_caves(tr,view,st->slots[slot].data,underground))) updated = true;
     }
@@ -339,7 +339,8 @@ static bool upload_near_surface_updates(TerrainRenderer *tr, const RegionData *v
 }
 
 void qlcg_terrain_upload_region(TerrainRenderer *tr, const RegionData *reg, const GameSettings *s) {
-    if (!reg || !reg->stream || !tr->chunks) return;
+    if (!reg || !reg->stream) return;
+    if (!qlcg_terrain_ensure_gpu(tr) || !tr->chunks) return;
     bool use_sprites=s->vegetation_form!=VEG_FORM_SIMPLE;
     if (use_sprites!=tr->sprite_atlas_requested) {
         if (use_sprites) qlcg_prop_sprites_init(&tr->sprites,qlcg_dev_sprite_dir("src/systems/world/model"));
@@ -349,9 +350,10 @@ void qlcg_terrain_upload_region(TerrainRenderer *tr, const RegionData *reg, cons
     double t0 = qlcg_time_ms();
     bool preparing=tr->preparing;
     RegionStream *st = reg->stream;
-    if (tr->bound_stream != st) {
+    if (tr->bound_stream != st || tr->bound_stream_identity != st->identity) {
         qlcg_terrain_clear_chunks(tr);
         tr->bound_stream = st;
+        tr->bound_stream_identity = st->identity;
     }
     if(qlcg_paint_surface_sync(&tr->paint_surface_cache,st->world)) {
         for(int i=0;i<st->count;i++) {

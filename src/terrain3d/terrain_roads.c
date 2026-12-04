@@ -109,10 +109,10 @@ static void cube(TerrainRenderer *tr) {
     PropMeshVert v[36];int used=0;
     static const int order[]={0,1,2,0,2,3};
     for(int axis=0;axis<3;axis++) for(int side=-1;side<=1;side+=2) for(int i=0;i<6;i++) {
-        int k=order[side>0?i:5-i];float p[3],n[3]={0};
-        p[axis]=side*.5f;n[axis]=(float)side;
+        int k=order[side>0?i:5-i];float p[3];
+        p[axis]=side*.5f;
         p[(axis+1)%3]=(k==1 || k==2)?.5f:-.5f;p[(axis+2)%3]=k>=2?.5f:-.5f;
-        v[used++]=(PropMeshVert){p[0],p[1],p[2],n[0],n[1],n[2]};
+        v[used++]=(PropMeshVert){p[0],p[1],p[2]};
     }
     glGenBuffers(1,&tr->road_box_vbo);glBindBuffer(GL_ARRAY_BUFFER,tr->road_box_vbo);
     glBufferData(GL_ARRAY_BUFFER,sizeof(v),v,GL_STATIC_DRAW);
@@ -127,8 +127,7 @@ void qlcg_terrain_road_upload(TerrainRenderer *tr,TerrainChunkGPU *gpu,const Reg
         glGenVertexArrays(1,&gpu->road_vao);glBindVertexArray(gpu->road_vao);
         glBindBuffer(GL_ARRAY_BUFFER,tr->road_box_vbo);
         glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(PropMeshVert),0);
-        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(PropMeshVert),(void*)offsetof(PropMeshVert,nx));
-        glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(0);
         glGenBuffers(1,&gpu->road_instances);glBindBuffer(GL_ARRAY_BUFFER,gpu->road_instances);
         const int attr[]={2,3,4,5,9},width[]={3,3,1,3,2};
         const size_t offset[]={0,offsetof(PropInstGPU,sx),offsetof(PropInstGPU,rot),offsetof(PropInstGPU,r),offsetof(RoadInstance,grade)};

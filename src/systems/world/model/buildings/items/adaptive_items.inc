@@ -10,8 +10,10 @@ static void lock_fitted(void) { pthread_mutex_lock(&fitted_lock); }
 static void unlock_fitted(void) { pthread_mutex_unlock(&fitted_lock); }
 #endif
 
-enum { FITTED_HANDLE_BASE=UINT16_MAX+1 };
+enum { FITTED_HANDLE_BASE=QLCG_BUILDING_FITTED_BASE };
 enum { FIT_STRETCH,FIT_LOW,FIT_HIGH };
+#define FITTED_ROOF_FLAG UINT32_C(0x80000000)
+#define FITTED_FOUNDATION_FLAG UINT32_C(0x40000000)
 
 typedef struct {
     double src_lo,src_hi,dst_lo,dst_hi;
@@ -21,7 +23,7 @@ typedef struct {
 typedef struct { float size[3]; uint16_t start,count; } FurnitureLayout;
 typedef struct { const char *id; uint16_t first,count; } FurnitureFamily;
 
-#include "furniture_layouts.inc"
+#include <systems/world/model/buildings/items/furniture_layouts.inc>
 
 static const FurnitureFamily *furniture_family(const QlcgBuildingItem *item) {
     if (item->category!=QLCG_ITEM_TABLE && item->category!=QLCG_ITEM_SEAT && item->category!=QLCG_ITEM_GARDEN) return NULL;
@@ -36,13 +38,16 @@ static const FurnitureFamily *furniture_family(const QlcgBuildingItem *item) {
     return NULL;
 }
 
-typedef struct {
+typedef struct FittedItem {
     QlcgBuildingItem item;
     const FurnitureLayout *layout;
     FittedAxis axis[3];
     LpGeometry mesh;
     const QlcgBuildingItem *base;
     unsigned cm[3];
+    uint32_t variant;
+    QlcgRoofSpec roof;
+    struct FittedItem *mesh_source;
     QlcgBuildingSocket *sockets;
     BuildingCollider *colliders;
     QlcgItemOpening *openings;
@@ -77,19 +82,20 @@ bool qlcg_building_item_fit_info(int handle,int *base,unsigned *width_cm,unsigne
 
 static bool fitted_length(unsigned cm) { return cm>=100 && cm<=3200; }
 
-static size_t fit_hash(int id,unsigned w,unsigned h,unsigned d) {
+static size_t fit_hash(int id,unsigned w,unsigned h,unsigned d,uint32_t variant) {
     uint64_t key=((uint64_t)(unsigned)id<<36)|((uint64_t)w<<24)|((uint64_t)h<<12)|d;
+    key^=(uint64_t)variant*UINT64_C(0x9e3779b97f4a7c15);
     key=(key^(key>>30))*UINT64_C(0xbf58476d1ce4e5b9);
     key=(key^(key>>27))*UINT64_C(0x94d049bb133111eb);
     return (size_t)(key^(key>>31));
 }
 
-static size_t find_fit_slot(const QlcgBuildingItem *base,unsigned w,unsigned h,unsigned d,
+static size_t find_fit_slot(const QlcgBuildingItem *base,unsigned w,unsigned h,unsigned d,uint32_t variant,
                             const unsigned *table,size_t capacity) {
-    size_t slot=fit_hash(base->handle,w,h,d)&(capacity-1);
+    size_t slot=fit_hash(base->handle,w,h,d,variant)&(capacity-1);
     while(table[slot]) {
         const FittedItem *entry=fitted_items[table[slot]-1];
-        if(entry->base==base && entry->cm[0]==w && entry->cm[1]==h && entry->cm[2]==d) break;
+        if(entry->base==base && entry->cm[0]==w && entry->cm[1]==h && entry->cm[2]==d && entry->variant==variant) break;
         slot=(slot+1)&(capacity-1);
     }
     return slot;
@@ -112,7 +118,7 @@ static bool reserve_fitted(void) {
         for(size_t i=0;i<fitted_count;i++) {
             const FittedItem *entry=fitted_items[i];
             const unsigned *cm=entry->cm;
-            index[find_fit_slot(entry->base,cm[0],cm[1],cm[2],index,next)]=(unsigned)i+1;
+            index[find_fit_slot(entry->base,cm[0],cm[1],cm[2],entry->variant,index,next)]=(unsigned)i+1;
         }
         free(fitted_index);
         fitted_index=index;
@@ -121,8 +127,7 @@ static bool reserve_fitted(void) {
     return true;
 }
 
-static double apply_axis(const FittedAxis *axis,double value,int mode,double *scale) {
-    *scale=1;
+static double apply_axis(const FittedAxis *axis,double value,int mode) {
     double low_delta=axis->dst_lo-axis->src_lo,high_delta=axis->dst_hi-axis->src_hi;
     if(!low_delta && !high_delta) return value;
     if(mode==FIT_LOW) return value+low_delta;
@@ -131,13 +136,11 @@ static double apply_axis(const FittedAxis *axis,double value,int mode,double *sc
     if(axis->hi_band && value>=axis->src_hi-axis->hi_band) return value+high_delta;
     double source=axis->src_hi-axis->src_lo-axis->lo_band-axis->hi_band;
     double destination=axis->dst_hi-axis->dst_lo-axis->lo_band-axis->hi_band;
-    *scale=destination/source;
-    return axis->dst_lo+axis->lo_band+(value-axis->src_lo-axis->lo_band)*(*scale);
+    return axis->dst_lo+axis->lo_band+(value-axis->src_lo-axis->lo_band)*(destination/source);
 }
 
 static double fitted_coordinate(const FittedItem *fit,unsigned axis,double value) {
-    double unused;
-    return apply_axis(fit->axis+axis,value,FIT_STRETCH,&unused);
+    return apply_axis(fit->axis+axis,value,FIT_STRETCH);
 }
 
 static double frame_edge_bands(const QlcgBuildingModel *model,unsigned axis,bool high) {
@@ -294,10 +297,52 @@ static bool fitted_corner_metadata(FittedItem *fit) {
 
 #include "windows/fitted_windows.inc"
 
-static int fitted_handle(const QlcgBuildingItem *item,unsigned width_cm,unsigned height_cm,unsigned depth_cm,const FurnitureLayout *layout) {
+static bool roof_metadata(FittedItem *fit) {
+    QlcgBuildingItem *item=&fit->item;
+    QlcgBuildingModel *m=&item->model;
+    item->subtype=item->category==QLCG_ITEM_FRAME?QLCG_ITEM_ROOF_FRAME:
+        item->category==QLCG_ITEM_WALL?QLCG_ITEM_GABLE_WALL:QLCG_ITEM_ROOF_TILE;
+    m->draws=NULL;m->draw_count=0;m->sockets=NULL;m->socket_count=0;
+    m->collider_data=NULL;m->collider_count=0;m->packed_collider_offset=0;
+    m->material_spans=NULL;m->material_span_count=0;
+    if(item->subtype==QLCG_ITEM_ROOF_TILE) m->material_price=1;
+    item->mount_width=item->mount_height=item->mount_depth=0;
+    item->openings=NULL;item->opening_count=0;item->wall_runs=NULL;item->wall_run_count=0;
+    double anchor[3];
+    return qlcg_roof_bounds(&fit->roof,item->subtype,m,anchor);
+}
+
+static QlcgFoundationSpec fitted_foundation_spec(const FittedItem *fit) {
+    return (QlcgFoundationSpec){(uint16_t)fit->cm[0],(uint16_t)fit->cm[2],(uint16_t)fit->cm[1],(uint16_t)fit->variant};
+}
+
+static bool foundation_metadata(FittedItem *fit) {
+    QlcgFoundationSpec spec=fitted_foundation_spec(fit);
+    QlcgBuildingModel *model=&fit->item.model;
+    float hx=spec.width*.005f,hz=spec.depth*.005f,drop=spec.drop*.01f;
+    model->bounds_min[0]=-hx;model->bounds_max[0]=hx;
+    model->bounds_min[1]=-drop;
+    model->bounds_min[2]=-hz;model->bounds_max[2]=hz;
+    model->plot_size[0]=2*hx;model->plot_size[1]=drop;model->plot_size[2]=2*hz;
+    BuildingCollider boxes[FOUNDATION_BOXES_MAX];
+    int count=foundation_boxes(spec,fit->base->handle-FOUNDATION_BASE,boxes);
+    size_t bytes=(size_t)count*sizeof(*boxes);
+    fit->colliders=malloc(bytes);
+    if(!fit->colliders) return false;
+    memcpy(fit->colliders,boxes,bytes);
+    model->collider_data=fit->colliders;
+    model->collider_count=count;
+    return true;
+}
+
+static int fitted_variant(const QlcgBuildingItem *item,unsigned width_cm,unsigned height_cm,unsigned depth_cm,
+                          const FurnitureLayout *layout,const QlcgRoofSpec *roof,FittedItem *mesh_source,unsigned drop) {
+    uint32_t variant=roof?FITTED_ROOF_FLAG|roof->eave|((unsigned)roof->shape<<9)|
+        ((unsigned)roof->face<<12)|((unsigned)roof->column<<15)|((unsigned)roof->row<<21)|((unsigned)roof->manual<<27):
+        drop?FITTED_FOUNDATION_FLAG|drop:0;
     lock_fitted();
     if(fitted_index_capacity) {
-        size_t slot=find_fit_slot(item,width_cm,height_cm,depth_cm,fitted_index,fitted_index_capacity);
+        size_t slot=find_fit_slot(item,width_cm,height_cm,depth_cm,variant,fitted_index,fitted_index_capacity);
         if(fitted_index[slot]) {
             int handle=fitted_items[fitted_index[slot]-1]->item.handle;
             unlock_fitted();
@@ -309,19 +354,22 @@ static int fitted_handle(const QlcgBuildingItem *item,unsigned width_cm,unsigned
     if(fit) {
         fit->base=item;
         fit->layout=layout;
+        fit->variant=variant;
+        fit->mesh_source=mesh_source;
+        if(roof) fit->roof=*roof;
         fit->item=*item;
-        fit->item.model.geometry=&fit->mesh;
+        fit->item.model.geometry=mesh_source?&mesh_source->mesh:&fit->mesh;
         fit->cm[0]=width_cm;fit->cm[1]=height_cm;fit->cm[2]=depth_cm;
         if(!layout && qlcg_building_item_handmade(item)) {
             fit->item.model.material_spans=NULL;
             fit->item.model.material_span_count=0;
         }
-        bool valid=item->category==QLCG_ITEM_WINDOW?fitted_window_metadata(fit):
+        bool valid=roof?roof_metadata(fit):drop?foundation_metadata(fit):item->category==QLCG_ITEM_WINDOW?fitted_window_metadata(fit):
             is_wall_corner(fit)?fitted_corner_metadata(fit):fitted_axes(fit) && fitted_model_metadata(fit);
         if(valid) {
             handle=fit->item.handle=FITTED_HANDLE_BASE+(int)fitted_count;
             fitted_items[fitted_count++]=fit;
-            size_t slot=find_fit_slot(item,width_cm,height_cm,depth_cm,fitted_index,fitted_index_capacity);
+            size_t slot=find_fit_slot(item,width_cm,height_cm,depth_cm,variant,fitted_index,fitted_index_capacity);
             fitted_index[slot]=(unsigned)fitted_count;
         } else {
             free(fit->openings);
@@ -332,6 +380,84 @@ static int fitted_handle(const QlcgBuildingItem *item,unsigned width_cm,unsigned
     }
     unlock_fitted();
     return handle;
+}
+
+static int fitted_handle(const QlcgBuildingItem *item,unsigned w,unsigned h,unsigned d,const FurnitureLayout *layout) {
+    return fitted_variant(item,w,h,d,layout,NULL,NULL,0);
+}
+
+bool qlcg_building_foundation_info(int handle,QlcgFoundationSpec *spec) {
+    if((unsigned)(handle-FOUNDATION_BASE)<COUNT(foundations)) {
+        if(spec) *spec=default_foundation;
+        return true;
+    }
+    const FittedItem *fit=fitted_at(handle);
+    if(!fit || !(fit->variant&FITTED_FOUNDATION_FLAG)) return false;
+    if(spec) *spec=fitted_foundation_spec(fit);
+    return true;
+}
+
+int qlcg_building_foundation_fitted(int handle,QlcgFoundationSpec spec) {
+    qlcg_building_item_fit_info(handle,&handle,NULL,NULL,NULL);
+    if((unsigned)(handle-FOUNDATION_BASE)>=COUNT(foundations) || !fitted_length(spec.width) ||
+       !fitted_length(spec.depth) || spec.width%100 || spec.depth%100 || spec.lift>QLCG_FOUNDATION_MAX_LIFT_CM ||
+       spec.drop<10 || spec.drop<spec.lift || spec.drop>12000) return -1;
+    return fitted_variant(foundations+(handle-FOUNDATION_BASE),spec.width,spec.lift,spec.depth,NULL,NULL,NULL,spec.drop);
+}
+
+bool qlcg_building_roof_info(int handle,QlcgRoofSpec *spec) {
+    if((unsigned)(handle-HAND_PILLAR_END)<COUNT(roof_frames)) {
+        if(spec) *spec=default_roof(handle);
+        return true;
+    }
+    const FittedItem *fit=fitted_at(handle);
+    if(!fit || !(fit->variant&FITTED_ROOF_FLAG)) return false;
+    if(spec) *spec=fit->roof;
+    return true;
+}
+
+static bool complete_tile(const QlcgRoofFace *face,int col,int row) {
+    double top=row+1,t=top/face->length;
+    return top<=face->length && col>=t*face->top_left &&
+        col+1<=face->width+t*(face->top_right-face->width);
+}
+
+int qlcg_building_roof_fitted(int style,QlcgRoofSpec s) {
+    qlcg_building_item_fit_info(style,&style,NULL,NULL,NULL);
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(style);
+    if(item && item->category==QLCG_ITEM_ROOF) {
+        style=qlcg_roof_tile_style(qlcg_roof_tile_material(style));
+        item=qlcg_building_item_from_handle(style);
+    }
+    if(!item || s.shape>ROOF_FLAT || s.face>=ROOF_FACE_COUNT || s.column>=64 || s.row>=64) return -1;
+    if(!s.shape) {
+        if(item->category!=QLCG_ITEM_ROOF || s.width!=100 || s.depth!=100 ||
+           s.height || s.eave || s.face || s.column || s.row || s.manual) return -1;
+    } else {
+        if(!fitted_length(s.width) || !fitted_length(s.depth) || s.height>(unsigned)3200 || s.height<(s.shape==ROOF_FLAT?10:100) ||
+           s.eave>ROOF_EAVE_MAX_CM) return -1;
+        if(item->subtype==QLCG_ITEM_ROOF_FRAME) {
+            if(default_roof(style).shape!=s.shape || s.manual>3 || s.face || s.column || s.row) return -1;
+        } else if(s.manual || (item->category==QLCG_ITEM_WALL?
+            s.face<ROOF_END || s.column || s.row:item->category!=QLCG_ITEM_ROOF || s.face>=ROOF_END)) return -1;
+    }
+    FittedItem *source=NULL;
+    if(item->category==QLCG_ITEM_ROOF && s.shape) {
+        QlcgRoofFace face;
+        if(!qlcg_roof_face(&s,s.face,&face)) return -1;
+        int center=(int)floor((face.width-1)*.5);
+        if((s.column!=center || s.row) && complete_tile(&face,s.column,s.row) && complete_tile(&face,center,0)) {
+            QlcgRoofSpec canonical=s;
+            canonical.column=(uint8_t)center;canonical.row=0;
+            source=fitted_at(fitted_variant(item,s.width,s.height,s.depth,NULL,&canonical,NULL,0));
+            if(!source) return -1;
+        }
+    }
+    return fitted_variant(item,s.width,s.height,s.depth,NULL,&s,source,0);
+}
+
+int qlcg_building_roof_sample(int style) {
+    return qlcg_building_roof_fitted(style,(QlcgRoofSpec){.width=100,.depth=100});
 }
 
 int qlcg_building_item_fitted(int base,unsigned width_cm,unsigned height_cm,unsigned depth_cm) {
@@ -352,6 +478,7 @@ int qlcg_building_item_fitted(int base,unsigned width_cm,unsigned height_cm,unsi
            (!item->wall_run_count && base!=HAND_PLASTER)) return -1;
         break;
     case QLCG_ITEM_FRAME:
+        if(item->subtype==QLCG_ITEM_ROOF_FRAME) return -1;
         if(!fitted_length(width_cm) || !fitted_length(depth_cm) || !fitted_length(height_cm)) return -1;
         break;
     case QLCG_ITEM_ROOF:
@@ -419,7 +546,7 @@ static bool fitted_wall_join(const FittedItem *fit,const LpGeometry *source,Fitt
             const float *p=source->positions+3*(size_t)vertex;
             for(unsigned a=0;a<3;a++) {lo[a]=fmin(lo[a],p[a]);hi[a]=fmax(hi[a],p[a]);}
         }
-        if(lo[2]>=0 || hi[2]<=0) continue;
+        if((lo[2]>=0 || hi[2]<=0) && run->role!=QLCG_WALL_FOOT && run->role!=QLCG_WALL_TOP) continue;
         if(run->role==QLCG_WALL_LEFT) {post_left=fmax(post_left,hi[0]);continue;}
         if(run->role==QLCG_WALL_RIGHT) {post_right=fmin(post_right,lo[0]);continue;}
         if(lo[0]>=0 || hi[0]<=0) continue;
@@ -461,6 +588,13 @@ static bool fitted_wall_join(const FittedItem *fit,const LpGeometry *source,Fitt
                      (shell_lo>foot_hi?.002:0)),
         .dst_hi=fmin(height->dst_hi,height->dst_hi-top_drop+top_overlap+
                      (shell_hi<top_lo?.002:0))};
+    FittedAxis *body=join->shell+1;
+    double lower=fmin(-bottom_gap,height->dst_lo+foot_height-body->dst_lo);
+    double upper=fmin(top_overlap,body->dst_hi-(height->dst_hi-top_drop));
+    if (fmin(body->src_hi-body->src_lo,body->dst_hi-body->dst_lo)>lower+upper) {
+        body->lo_band=fmax(0.,lower);
+        body->hi_band=fmax(0.,upper);
+    }
     return true;
 }
 
@@ -473,22 +607,20 @@ static bool fitted_source_mesh(FittedItem *fit,const LpGeometry *source) {
         [QLCG_WALL_TOP]=FIT_HIGH,[QLCG_WALL_TOP_LEFT]=FIT_HIGH,[QLCG_WALL_TOP_RIGHT]=FIT_HIGH};
     const QlcgBuildingItem *base=fit->base;
     bool roles=base->wall_run_count!=0;
-    if(!fitted_wall_runs(base,source->index_count)) return false;
+    if(source->index_count%3 || !fitted_wall_runs(base,source->index_count)) return false;
     FittedWallJoin join={0};
     if(roles && !fitted_wall_join(fit,source,&join)) return false;
-    size_t keys=(size_t)source->vertex_count*(roles?QLCG_WALL_ROLE_COUNT:1);
-    size_t max_vertices=keys<(size_t)source->index_count?keys:(size_t)source->index_count;
-    uint32_t *mapped=calloc(keys,sizeof(*mapped));
-    LpGeometry mesh={.index_count=source->index_count,.triangle_count=source->triangle_count,
+    size_t vertex_count=(size_t)source->index_count;
+    LpGeometry mesh={.index_count=source->index_count,.vertex_count=source->index_count,
+        .triangle_count=source->index_count/3,
         .group_count=source->group_count,.height=fit->item.model.bounds_max[1]};
     memcpy(mesh.groups,source->groups,sizeof(mesh.groups));
     mesh.min_y=fit->item.model.bounds_min[1];
-    mesh.positions=malloc(3*max_vertices*sizeof(*mesh.positions));
-    mesh.normals=malloc(3*max_vertices*sizeof(*mesh.normals));
-    mesh.colors=malloc(3*max_vertices);
-    mesh.indices=malloc((size_t)source->index_count*sizeof(*mesh.indices));
-    if(!mapped || !mesh.positions || !mesh.normals || !mesh.colors || !mesh.indices) {
-        free(mapped);
+    mesh.positions=malloc(3*vertex_count*sizeof(*mesh.positions));
+    mesh.normals=malloc(3*vertex_count*sizeof(*mesh.normals));
+    mesh.colors=malloc(3*vertex_count);
+    mesh.indices=malloc(vertex_count*sizeof(*mesh.indices));
+    if(!mesh.positions || !mesh.normals || !mesh.colors || !mesh.indices) {
         qlcg_lp_geometry_free(&mesh);
         return false;
     }
@@ -500,15 +632,11 @@ static bool fitted_source_mesh(FittedItem *fit,const LpGeometry *source) {
             ? base->wall_runs[segment].role : QLCG_WALL_SHELL;
         const unsigned old=source->indices[i];
         if(old>=(unsigned)source->vertex_count) {
-            free(mapped);
             qlcg_lp_geometry_free(&mesh);
             return false;
         }
-        const size_t key=(size_t)role*source->vertex_count+old;
-        if(mapped[key]) {mesh.indices[i]=mapped[key]-1;continue;}
-        const size_t out=(size_t)mesh.vertex_count++,in=(size_t)old;
-        mapped[key]=(uint32_t)out+1;
-        mesh.indices[i]=(uint32_t)out;
+        const size_t out=(size_t)i,in=(size_t)old;
+        mesh.indices[i]=(uint32_t)i;
         int modes[]={hor[role],ver[role],FIT_STRETCH};
         const FittedAxis *axes[]={fit->axis,fit->axis+1,fit->axis+2};
         const FittedAxis *junction=role==QLCG_WALL_SHELL?join.shell:role==QLCG_WALL_FOOT?join.foot:NULL;
@@ -516,19 +644,20 @@ static bool fitted_source_mesh(FittedItem *fit,const LpGeometry *source) {
             if(junction[a].src_hi<=junction[a].src_lo || junction[a].dst_hi<=junction[a].dst_lo) continue;
             axes[a]=junction+a;modes[a]=FIT_STRETCH;
         }
-        double normal[3];
         for(unsigned a=0;a<3;a++) {
-            double scale;
-            mesh.positions[out*3+a]=(float)apply_axis(axes[a],source->positions[in*3+a],modes[a],&scale);
-            normal[a]=source->normals[in*3+a]/scale;
+            mesh.positions[out*3+a]=(float)apply_axis(axes[a],source->positions[in*3+a],modes[a]);
             mesh.colors[out*3+a]=source->colors[in*3+a];
         }
-        double length=hypot(hypot(normal[0],normal[1]),normal[2]);
-        if(length<1e-9) length=1;
-        for(unsigned a=0;a<3;a++) mesh.normals[out*3+a]=(float)(normal[a]/length);
         mesh.radius=fmax(mesh.radius,hypot(mesh.positions[out*3],mesh.positions[out*3+2]));
     }
-    free(mapped);
+    for(size_t i=0;i<vertex_count;i+=3) {
+        double p[3][3],normal[3];
+        for(unsigned corner=0;corner<3;corner++)
+            for(unsigned axis=0;axis<3;axis++) p[corner][axis]=mesh.positions[(i+corner)*3+axis];
+        qlcg_lp_face_normal(p[0],p[1],p[2],normal);
+        for(unsigned corner=0;corner<3;corner++)
+            for(unsigned axis=0;axis<3;axis++) mesh.normals[(i+corner)*3+axis]=(float)normal[axis];
+    }
     fit->mesh=mesh;
     return true;
 }
@@ -553,13 +682,43 @@ static bool fitted_hand_mesh(FittedItem *fit) {
 
 #include "pillars/wall_corners.inc"
 
+static bool fitted_roof_mesh(FittedItem *fit) {
+    const QlcgBuildingItem *style=fit->base;
+    if(fit->item.subtype!=QLCG_ITEM_ROOF_FRAME && !qlcg_extra_load(style->handle)) return false;
+    QlcgItemBuilder builder={0};
+    qlcg_lp_init(&builder.mesh);
+    if(qlcg_roof_mesh(&fit->roof,fit->item.subtype,style,&builder) && !builder.failed)
+        qlcg_lp_build(&builder.mesh,&fit->mesh);
+    qlcg_lp_free(&builder.mesh);
+    if(!fit->mesh.index_count) {free(builder.spans);return false;}
+    if(fit->owned_spans) free(builder.spans);
+    else {
+        fit->owned_spans=builder.spans;
+        fit->item.model.material_spans=builder.spans;fit->item.model.material_span_count=builder.count;
+    }
+    return true;
+}
+
 bool qlcg_building_item_load_fitted(int handle) {
     FittedItem *fit=fitted_at(handle);
     if(!fit) return false;
     lock_fitted();
     bool ready=fit->mesh.index_count!=0;
     if(!ready) {
-        if(fit->base->category==QLCG_ITEM_WINDOW) ready=fitted_window_mesh(fit);
+        if(fit->mesh_source) {
+            FittedItem *source=fit->mesh_source;
+            ready=source->mesh.index_count || fitted_roof_mesh(source);
+            if(ready) {
+                fit->item.model.material_spans=source->item.model.material_spans;
+                fit->item.model.material_span_count=source->item.model.material_span_count;
+            }
+        } else if(fit->variant&FITTED_ROOF_FLAG) ready=fitted_roof_mesh(fit);
+        else if(fit->variant&FITTED_FOUNDATION_FLAG) {
+            QlcgFoundationSpec spec=fitted_foundation_spec(fit);
+            ready=build_ground_mesh(&fit->item,&fit->mesh,fit->base->handle-FOUNDATION_BASE,&spec);
+            fit->owned_spans=(QlcgBuildingMaterialSpan *)fit->item.model.material_spans;
+        }
+        else if(fit->base->category==QLCG_ITEM_WINDOW) ready=fitted_window_mesh(fit);
         else if(is_wall_corner(fit)) ready=fitted_corner_mesh(fit);
         else ready=!fit->layout && qlcg_building_item_handmade(fit->base)?fitted_hand_mesh(fit):
             qlcg_extra_load(fit->base->handle) && fitted_source_mesh(fit,fit->base->model.geometry);
@@ -569,6 +728,7 @@ bool qlcg_building_item_load_fitted(int handle) {
 }
 
 static void release_fitted_meshes(void) {
+    qlcg_roof_swatches_free();
     for(size_t i=0;i<fitted_count;i++) {
         FittedItem *fit=fitted_items[i];
         qlcg_lp_geometry_free(&fit->mesh);

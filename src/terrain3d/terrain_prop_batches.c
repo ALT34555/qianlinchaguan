@@ -226,8 +226,9 @@ void qlcg_prop_batches_upload(TerrainRenderer *tr, const RegionData *reg, const 
 }
 
 void qlcg_batch_vao(const PlantBatch *b,GLuint vao,GLuint instance) {
-    const GLint sizes[5]={3,3,3,1,1};
-    const size_t offsets[5]={0,3*sizeof(float),6*sizeof(float),9*sizeof(float),10*sizeof(float)};
+    const GLint sizes[5]={3,1,3,1,1};
+    const size_t offsets[5]={offsetof(PlantVertex,px),offsetof(PlantVertex,baked_shade),
+        offsetof(PlantVertex,cr),offsetof(PlantVertex,part),offsetof(PlantVertex,h)};
     glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,b->vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b->ebo);
     for(int i=0;i<5;i++) {
@@ -268,17 +269,18 @@ static bool upload_model_batch(PlantBatch *b, const BatchGeometry *g, int capaci
     b->radius=g->radius;
     b->low_y=INFINITY;
     b->high_y=-INFINITY;
-    b->wind_pad=g->wind_parts?g->height*.247f:0;
     float max_height=fmaxf(g->height,.01f);
     for (int i=0;i<g->vertex_count;i++) {
         const float *p=g->positions+3*i, *n=g->normals+3*i;
         const uint8_t *rgb=g->colors+3*i;
-        vertices[i]=(PlantVertex){p[0],p[1],p[2],n[0],n[1],n[2],rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,
+        vertices[i]=(PlantVertex){p[0],p[1],p[2],(float)qlcg_lp_shade_of(n[0],n[1],n[2]),
+            rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,
             g->wind_parts?(float)g->wind_parts[i]:0,g->wind_parts?qlcg_clampf(p[1]/max_height,0,1):0};
         b->radius=fmaxf(b->radius,hypotf(p[0],p[2]));
         b->low_y=fminf(b->low_y,p[1]);
         b->high_y=fmaxf(b->high_y,p[1]);
     }
+    b->wind_pad=g->wind_parts ? .15f*hypotf(b->radius,b->high_y) : 0;
     glGenVertexArrays(1,&b->vao);
     glGenBuffers(1,&b->vbo);
     glGenBuffers(1,&b->ebo);

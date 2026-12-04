@@ -7,8 +7,7 @@ enum {
     ROAD_ATLAS_HEIGHT = 128,
     /* 4级时外侧U命中边纹素中心 */
     ROAD_ATLAS_MAX_LEVEL = 4,
-    ROAD_COLOR_UNIT = 8,
-    ROAD_NORMAL_UNIT = 9
+    ROAD_COLOR_UNIT = 8
 };
 
 static GLuint road_load_atlas(const wchar_t *path) {
@@ -49,34 +48,24 @@ static GLuint road_load_atlas(const wchar_t *path) {
     return texture;
 }
 
-bool qlcg_road_textures_load(RoadTextures *textures, bool with_normal) {
+bool qlcg_road_textures_load(RoadTextures *textures) {
     if (!textures->color) {
         textures->color = road_load_atlas(L"src/systems/world/model/road/road_color.png");
     }
-    if (textures->color && with_normal && !textures->normal) {
-        textures->normal = road_load_atlas(L"src/systems/world/model/road/road_normal.png");
-    }
-    return textures->color && (!with_normal || textures->normal);
+    return textures->color!=0;
 }
 
 void qlcg_road_textures_release(RoadTextures *textures) {
     if (textures->color) glDeleteTextures(1, &textures->color);
-    if (textures->normal) glDeleteTextures(1, &textures->normal);
     *textures = (RoadTextures){0};
 }
 
-void qlcg_road_textures_bind(const RoadTextures *textures, GLint color_uniform, GLint normal_uniform) {
+void qlcg_road_textures_bind(const RoadTextures *textures, GLint color_uniform) {
+    if (color_uniform<0) return;
     GLint active;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
-    if (color_uniform >= 0) {
-        glActiveTexture(GL_TEXTURE0 + ROAD_COLOR_UNIT);
-        glBindTexture(GL_TEXTURE_2D, textures->color);
-        glUniform1i(color_uniform, ROAD_COLOR_UNIT);
-    }
-    if (normal_uniform >= 0) {
-        glActiveTexture(GL_TEXTURE0 + ROAD_NORMAL_UNIT);
-        glBindTexture(GL_TEXTURE_2D, textures->normal);
-        glUniform1i(normal_uniform, ROAD_NORMAL_UNIT);
-    }
+    glActiveTexture(GL_TEXTURE0 + ROAD_COLOR_UNIT);
+    glBindTexture(GL_TEXTURE_2D, textures->color);
+    glUniform1i(color_uniform, ROAD_COLOR_UNIT);
     glActiveTexture((GLenum)active);
 }

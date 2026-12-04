@@ -149,7 +149,10 @@ bool qlcg_road_remove(MacroWorld *w,int edge) {
     w->roads->edges[edge].retired=true;qlcg_road_changed(w,edge);qlcg_road_invalidate(w);return true;
 }
 void qlcg_road_dispose(RoadNetwork *n) {
-    if(n) {qlcg_road_index_free(n);free(n->nodes);free(n->edges);free(n->points);free(n->node_table);free(n);}
+    if(n) {
+        qlcg_road_index_free(n);
+        free(n->route_search);free(n->nodes);free(n->edges);free(n->points);free(n->node_table);free(n);
+    }
 }
 void qlcg_road_free(MacroWorld *w) {
     qlcg_road_dispose(w->roads);w->roads=NULL;

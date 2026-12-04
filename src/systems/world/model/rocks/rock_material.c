@@ -23,13 +23,13 @@ typedef struct {
     DecorationShape shape;
 } RockGeoSlot;
 
-static int         g_loaded = 0;
-static int         g_count = 0;
-static RockGeoSlot g_outcrop[ROCK_CATALOG_CAPACITY][4];
-static RockGeoSlot g_geo[ROCK_GEO_SLOTS];
-static RockGeoSlot g_ore[ROCK_ORE_COUNT];
-static RockGeoSlot g_speleothems[ROCK_SPELEOTHEM_COUNT];
-static int         g_geo_count = 0;
+static int          g_loaded = 0;
+static int          g_count = 0;
+static RockGeoSlot (*g_outcrop)[4] = NULL;
+static RockGeoSlot *g_geo = NULL;
+static RockGeoSlot *g_ore = NULL;
+static RockGeoSlot *g_speleothems = NULL;
+static int          g_geo_count = 0;
 
 int qlcg_rock_material_init(void) {
     if (g_loaded) return g_count;
@@ -47,17 +47,30 @@ int qlcg_rock_material_init(void) {
 
 void qlcg_rock_material_shutdown(void) {
     qlcg_coral_shutdown();
-    for (int i = 0; i < g_count; i++) {
-        for (int season = 0; season < 4; season++)
-            qlcg_rock_geometry_free(&g_outcrop[i][season].geo);
+    if (g_outcrop) {
+        for (int i = 0; i < g_count; i++) {
+            for (int season = 0; season < 4; season++)
+                qlcg_rock_geometry_free(&g_outcrop[i][season].geo);
+        }
+        free(g_outcrop);
+        g_outcrop = NULL;
     }
-    memset(g_outcrop, 0, sizeof(g_outcrop));
-    for (int i=0;i<ROCK_ORE_COUNT;i++) qlcg_rock_geometry_free(&g_ore[i].geo);
-    memset(g_ore,0,sizeof(g_ore));
-    for (int i=0;i<ROCK_SPELEOTHEM_COUNT;i++) qlcg_rock_geometry_free(&g_speleothems[i].geo);
-    memset(g_speleothems,0,sizeof(g_speleothems));
-    for (int i = 0; i < g_geo_count; i++) {
-        if (g_geo[i].ready) qlcg_rock_geometry_free(&g_geo[i].geo);
+    if (g_ore) {
+        for (int i=0;i<ROCK_ORE_COUNT;i++) qlcg_rock_geometry_free(&g_ore[i].geo);
+        free(g_ore);
+        g_ore = NULL;
+    }
+    if (g_speleothems) {
+        for (int i=0;i<ROCK_SPELEOTHEM_COUNT;i++) qlcg_rock_geometry_free(&g_speleothems[i].geo);
+        free(g_speleothems);
+        g_speleothems = NULL;
+    }
+    if (g_geo) {
+        for (int i = 0; i < g_geo_count; i++) {
+            if (g_geo[i].ready) qlcg_rock_geometry_free(&g_geo[i].geo);
+        }
+        free(g_geo);
+        g_geo = NULL;
     }
     g_geo_count = 0;
     if (g_loaded) qlcg_rock_unload();
@@ -68,7 +81,12 @@ void qlcg_rock_material_shutdown(void) {
 int qlcg_rock_material_count(void) { return g_count; }
 
 static RockGeoSlot *geo_slot(int index, int form, int season, int chunk) {
-    if (form == ROCK_FORM_OUTCROP && chunk == 1) return &g_outcrop[index][season];
+    if (form == ROCK_FORM_OUTCROP && chunk == 1) {
+        if (!g_outcrop) g_outcrop = calloc(ROCK_CATALOG_CAPACITY, sizeof(*g_outcrop));
+        return g_outcrop ? &g_outcrop[index][season] : NULL;
+    }
+    if (!g_geo) g_geo = calloc(ROCK_GEO_SLOTS, sizeof(*g_geo));
+    if (!g_geo) return NULL;
     for (int i = 0; i < g_geo_count; i++) {
         RockGeoSlot *s = &g_geo[i];
         if (s->index == index && s->form == form && s->season == season && s->chunk == chunk)
@@ -163,6 +181,8 @@ static void build_ore_piece(RockGeometry *geometry,int kind,int variant) {
 static RockGeoSlot *rock_model(int index, int form, int season, int chunk) {
     int speleothem=qlcg_speleothem_index(index);
     if(speleothem>=0) {
+        if (!g_speleothems) g_speleothems = calloc(ROCK_SPELEOTHEM_COUNT, sizeof(*g_speleothems));
+        if (!g_speleothems) return NULL;
         RockGeoSlot *s=g_speleothems+speleothem;
         if(!s->ready) {
             qlcg_speleothem_build(speleothem,&s->geo);
@@ -173,6 +193,8 @@ static RockGeoSlot *rock_model(int index, int form, int season, int chunk) {
     }
     int ore=qlcg_ore_rock_index(index);
     if (ore>=0) {
+        if (!g_ore) g_ore = calloc(ROCK_ORE_COUNT, sizeof(*g_ore));
+        if (!g_ore) return NULL;
         RockGeoSlot *s=g_ore+index-ROCK_ORE_ARCH_BASE;
         if (s->ready) return s->ready>0?s:NULL;
         if(index>=ROCK_ORE_CLUSTER_BASE) {

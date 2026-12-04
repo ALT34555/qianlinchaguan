@@ -39,7 +39,7 @@ void qlcg_world_copy_surface(MacroWorld *dst,const MacroWorld *src) {
 const MacroWorld *qlcg_surface_worker_begin(QlcgSurfaceWorker **slot,const MacroWorld *source) {
     if(qlcg_world_flat(source)&&source->planes) return NULL;
     QlcgSurfaceWorker *worker=*slot;
-    if(worker&&(worker->owner!=source||worker->world.surface_revision!=source->surface_revision||
+    if(worker&&(worker->owner!=source||qlcg_world_terrain_revision(&worker->world)!=qlcg_world_terrain_revision(source)||
         worker->world.delta_version!=source->delta_version)) {
         qlcg_surface_worker_free(worker);worker=NULL;
     }

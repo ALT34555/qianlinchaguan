@@ -55,10 +55,11 @@ bool qlcg_cave_hand_edit(MacroWorld *w,RegionData *reg,CavePoint p,bool fill,con
         if(!chunk)return false;
         float ground=qlcg_region_height_at(reg,lx,lz);
         if(!isfinite(ground))return false;
+        float ceiling=fill?ground+CAVE_SURFACE_TOLERANCE:ground;
         int wx=(int)lround(qlcg_cave_wrap_x(owner,x+ox)),wz=(int)lround(z+oz);
         for(int y=(int)ceilf(p.y-r);y<=floorf(p.y+r);y++) {
             float dy=y-p.y;
-            if(dx*dx+dy*dy+dz*dz>r*r || y>ground)continue;
+            if(dx*dx+dy*dy+dz*dz>r*r || y>ceiling)continue;
             bool base_air=qlcg_cave_base_at(chunk,cx,(float)y,cz)>0;
             CaveTileKey key={tile_coord(wx),tile_coord(wz),tile_coord(y)};
             int index=wx-key.x*8+8*(wz-key.z*8+8*(y-key.y*8));

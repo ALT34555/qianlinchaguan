@@ -9,7 +9,7 @@ static const ExtraModel altar_models[]={
 #include "temple/temple_0003/models.inc"
 };
 static const ExtraPack altar_packs[]={
-{"temple_0001","尖角祭坛",0,12,shared_templates_7,4,0},
-{"temple_0002","青铜祭坛",12,12,shared_templates_7,4,0},
-{"temple_0003","白石祭坛",24,12,shared_templates_7,4,0}
+{"temple_0001","尖角祭坛",0,12,altar_patterns_0,4,0},
+{"temple_0002","青铜祭坛",12,12,altar_patterns_1,4,0},
+{"temple_0003","白石祭坛",24,12,altar_patterns_2,4,0}
 };

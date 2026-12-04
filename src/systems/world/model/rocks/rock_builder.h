@@ -9,9 +9,9 @@ enum { ROCK_SNOW_SITES = 4, ROCK_FUNGUS_SITES = 4, ROCK_SOCKET_CAPACITY = ROCK_S
 typedef struct {
     double        *pos;
     int            n;
-    unsigned char  col[3];
-    double         nrm[3];
+    double         col[3];
     int            mat;
+    int            raw;
 } RockFace;
 
 typedef struct {
@@ -130,7 +130,7 @@ void qlcg_rock_builder_init(RockBuilder *b, LpRng *rand);
 void qlcg_rock_builder_free(RockBuilder *b);
 
 void qlcg_rock_push(RockBuilder *b, const double *pos, int n, LpRgb col,
-                    const double nrm[3], int mat, int raw);
+                    int mat, int raw);
 void qlcg_rock_tri(RockBuilder *b, const double a[3], const double bb[3], const double c[3],
                    LpRgb color, int mat);
 void qlcg_rock_quad(RockBuilder *b, const double a[3], const double bb[3],

@@ -4,12 +4,68 @@
 #include "../surface_frame.h"
 #include "../gen/gen_noise.h"
 #include "../gen/gen_height.h"
+#include "core/binary.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
 #include <limits.h>
 #include "hydrology_lake_atlas.inc"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+static int16_t *lake_atlas;
+static void lake_atlas_init(void) {
+    const unsigned n = LAKE_ATLAS_COUNT;
+    uint8_t *planes = malloc((size_t)n * 2);
+    int16_t *out = malloc((size_t)n * sizeof(*out));
+    if (!planes || !out || !qlcg_inflate_raw(lake_atlas_z, sizeof(lake_atlas_z), planes, (size_t)n * 2)) {
+        free(planes);
+        free(out);
+        return;
+    }
+    uint16_t prev = 0;
+    uint32_t crc = 0;
+    uint8_t chunk[4096];
+    unsigned chunk_pos = 0;
+    for (unsigned i = 0; i < n; i++) {
+        uint16_t d = (uint16_t)planes[i] | ((uint16_t)planes[n + i] << 8);
+        prev = (uint16_t)(prev + d);
+        chunk[chunk_pos++] = (uint8_t)(prev & 0xffu);
+        chunk[chunk_pos++] = (uint8_t)(prev >> 8);
+        if (chunk_pos == sizeof(chunk)) {
+            crc = qlcg_crc32(crc, chunk, chunk_pos);
+            chunk_pos = 0;
+        }
+        out[i] = prev <= 32767u ? (int16_t)prev : (int16_t)(-1 - (int)(65535u - prev));
+    }
+    if (chunk_pos) crc = qlcg_crc32(crc, chunk, chunk_pos);
+    free(planes);
+    if (crc != LAKE_ATLAS_CRC) { free(out); return; }
+    lake_atlas = out;
+}
+#ifdef _WIN32
+static INIT_ONCE lake_atlas_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK lake_atlas_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    lake_atlas_init();
+    return TRUE;
+}
+static bool ensure_lake_atlas(void) {
+    InitOnceExecuteOnce(&lake_atlas_once, lake_atlas_cb, NULL, NULL);
+    return lake_atlas != NULL;
+}
+#else
+static pthread_once_t lake_atlas_once = PTHREAD_ONCE_INIT;
+static bool ensure_lake_atlas(void) {
+    pthread_once(&lake_atlas_once, lake_atlas_init);
+    return lake_atlas != NULL;
+}
+#endif
 
 typedef struct {
     int anchor, min_x, max_x, min_z, max_z, count;
@@ -39,7 +95,7 @@ static double smooth(double x) {
     x=fmax(0,fmin(1,x)); return x*x*(3-2*x);
 }
 static double read_atlas(int tile, double u, double v) {
-    if (u<0 || u>1 || v<0 || v>1) return -1;
+    if (u<0 || u>1 || v<0 || v>1 || !ensure_lake_atlas()) return -1;
     double x=u*(LAKE_SIDE-1), z=v*(LAKE_SIDE-1);
     int ix=(int)x, iz=(int)z;
     if (ix>=LAKE_SIDE-1) ix=LAKE_SIDE-2;

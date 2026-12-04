@@ -50,6 +50,12 @@ def model_rows(path, buildings):
             raise ValueError('Missing camp mesh directory')
         return [tuple(map(int, values)) for values in
                 re.findall(r'^\{(\d+),(\d+),(\d+),[^}]+\},$', table[1], re.M)]
+    if path.stem == 'roof_ornaments':
+        source = (buildings / 'items/roofs/ornaments.inc').read_text(encoding='utf-8')
+        rows = re.findall(r'^\s*ORNAMENT\(\d+,"[^"]+","[^"]+",[12],(\d+),(\d+),(\d+),', source, re.M)
+        if not rows:
+            raise ValueError('Missing roof ornament mesh directory')
+        return sorted({tuple(map(int, row)) for row in rows})
     if path.parent.name == 'manors':
         family = path.stem.split('_')[0]
         files = [buildings / family / path.stem / 'manor' / 'models.inc']
@@ -57,6 +63,8 @@ def model_rows(path, buildings):
     elif path.stem == 'building_items':
         rows = [tuple(map(int, match[1:])) for file in item_definition_files(buildings / 'items')
                 for match in ITEM.findall(file.read_text(encoding='utf-8'))]
+        for file in item_definition_files(buildings / 'items'):
+            rows.extend(tuple(map(int,m)) for m in re.findall(r'/\* reserved_mesh\((\d+),(\d+),(\d+)\) \*/',file.read_text(encoding='utf-8')))
         return sorted(set(rows))
     else:
         source = (buildings / path.with_suffix('.inc').name).read_text(encoding='utf-8')
@@ -65,6 +73,8 @@ def model_rows(path, buildings):
         pattern = MODEL
     rows = [tuple(map(int, match)) for file in files
             for match in pattern.findall(file.read_text(encoding='utf-8'))]
+    if path.parent.name != 'manors':
+        rows.extend(tuple(map(int,m)) for m in MODEL.findall(source))
     return sorted(set(rows))
 
 

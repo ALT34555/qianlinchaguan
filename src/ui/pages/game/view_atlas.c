@@ -3,10 +3,13 @@
 #include "app/app_doll_control.h"
 #include "atlas/atlas_tiles.h"
 #include "systems/world/world_infinite.h"
+#include "systems/world/world_lot.h"
+#include "systems/dolls/doll_caravan.h"
 #include "hud_layout.h"
 #include "view_atlas_layers.h"
 #include "hud_civilization.h"
 #include "panel_build.h"
+#include "army_ui.h"
 
 /* base 全局行高 */
 #define ATLAS_LINE 1.62f
@@ -65,7 +68,9 @@ bool game_view_atlas(UiContext *ui) {
     /* 纵向切分：顶栏→工具条→视口→详情 */
     float bar_h   = game_top_bar_height(ui);
     float tools_h = game_atlas_tools_height(ui);
-    float det_h   = game_atlas_detail_height(ui);
+    bool army_pick=game_army_picking();
+    float det_h=game_atlas_detail_height(ui);
+    if (army_pick) det_h=fmaxf(det_h,76*ui->met.size);
 
     float vp_x = sx;
     float vp_y = sy + bar_h + tools_h;
@@ -97,7 +102,7 @@ bool game_view_atlas(UiContext *ui) {
             qlcg_atlas_zoom_step(&g_app.atlas, g_app.world, notches * 0.40f,
                                  mx, my, vp_x, vp_y, vp_w, vp_h);
         }
-        if (!g_app.road_craft.active && !g_app.river_craft.active && survival && ui->mouse_dblclicked &&
+        if (!army_pick && !g_app.road_craft.active && !g_app.river_craft.active && survival && ui->mouse_dblclicked &&
             ui_hit(ui, vp_x + ui->global_dx, vp_y + ui->global_dy, vp_w, vp_h)) {
             float px, py;
             if (qlcg_atlas_world_to_screen_vis(&g_app.atlas, g_app.world, pwx, pwz,
@@ -120,7 +125,11 @@ bool game_view_atlas(UiContext *ui) {
             qlcg_atlas_inspect_hover(&g_app.atlas,hover,hcx,hcz);
             if (hover) qlcg_atlas_inspect_water(&g_app.atlas,hover,local_x,local_z);
 
-            bool road_input=app_road_pointer(hover,local_x,local_z,ui->mouse_clicked,ui->mouse_dblclicked,ui->right_clicked);
+            if (army_pick && ui->mouse_clicked && ui_hit(ui,vp_x,vp_y,vp_w,vp_h)) {
+                game_army_pick_point(hover,hcx,hcz);
+                ui_pointer_consume(ui);
+            }
+            bool road_input=army_pick || app_road_pointer(hover,local_x,local_z,ui->mouse_clicked,ui->mouse_dblclicked,ui->right_clicked);
             if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && survival && ui->mouse_dblclicked && hover &&
                 game_build_remote_at(mwx,mwz)) return true;
             if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && (!survival || qlcg_world_flat(g_app.world)) && ui->mouse_dblclicked) {
@@ -129,7 +138,7 @@ bool game_view_atlas(UiContext *ui) {
                     return true;
                 }
             }
-            if(app_doll_controlled(NULL) && hover==g_app.world && g_app.river_craft.active&&g_app.river_craft.tool!=11&&ui->mouse_clicked) {
+            if(!army_pick && app_doll_controlled(NULL) && hover==g_app.world && g_app.river_craft.active&&g_app.river_craft.tool!=11&&ui->mouse_clicked) {
                 double scale=calc_zoom_scale(&g_app.atlas,g_app.world,vp_w);
                 app_river_craft_click(mwx,mwz,fmin(512,fmax(2,12/fmax(1e-9,scale))));
             } else if (!road_input && !g_app.road_craft.active && !g_app.river_craft.active && !survival && ui->mouse_clicked) {
@@ -255,8 +264,15 @@ bool game_view_atlas(UiContext *ui) {
         char line[256];
         const ChunkTypeDef *display=qlcg_inspect_display_type(ci);
         if (display) {
+            const MacroWorld *place=!survival && g_app.atlas.has_selection?
+                qlcg_infinite_find(g_app.world,g_app.atlas.sel_plane_x,g_app.atlas.sel_plane_z):g_app.atlas.hover_world;
+            char name[112];
+            const char *terrain=qlcg_inspect_display_name(place?place:g_app.world,ci);
+            if (qlcg_main_flag_at(place,ci->cx,ci->cz,NULL) || qlcg_temporary_site_at(place,ci->cx,ci->cz,NULL))
+                snprintf(name,sizeof(name),"%s · %s",terrain,qlcg_site_display_name(place,ci->cx,ci->cz));
+            else snprintf(name,sizeof(name),"%s",terrain);
             snprintf(line, sizeof(line), tr("atlas.info1"),
-                     display->code, qlcg_inspect_display_name(g_app.world,ci), ci->cx, ci->cz,
+                     display->code, name, ci->cx, ci->cz,
                      ci->elevation, ci->temperature);
         } else {
             snprintf(line, sizeof(line), "%s", tr(survival ? "game.map.exploreHint" : "game.map.hint"));
@@ -298,6 +314,10 @@ bool game_view_atlas(UiContext *ui) {
         atlas_tip_block(ui, sx + 12.0f * z, bottom, box_w, l1, l2);
     }
 
+    if (army_pick) {
+        game_army_atlas(ui,(UiRect){vp_x,vp_y,vp_w,vp_h},(UiRect){sx,det_y,det_w,det_h});
+        return false;
+    }
     if (game_civilization_draw(ui)) return true;
     if (game_atlas_doll_roster(ui)) return true;
     game_atlas_layer_panel(ui);

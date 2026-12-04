@@ -1,7 +1,7 @@
 #include "../systems/world/model/buildings/building_model.h"
 #include "terrain_doll_scene.h"
 #include "terrain_tools.h"
-#include "build_zone_shader.h"
+#include "terrain_shader_common.h"
 #include "terrain_visual.h"
 #include "terrain_settlement.h"
 #include "../systems/dolls/doll_sim.h"
@@ -26,31 +26,31 @@
 
 static const char *DOLL_VS=
     "#version 330 core\n"
-    "layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNormal;\n"
+    "layout(location=0) in vec3 aPos;\n"
     "layout(location=2) in vec3 aColor;layout(location=3) in vec4 aWeight;\n"
     "layout(location=4) in vec4 aBone;layout(location=5) in float aKind;\n"
     "layout(location=6) in float aShade;\n"
     "uniform mat4 uMVP;uniform mat4 uBones[23];uniform vec3 uActor;\n"
     "uniform vec2 uYaw;uniform vec3 uMain,uTrim;uniform float uScale,uVertical;\n"
-    "out vec3 vPos,vNormal,vColor;\n"
+    "out vec3 vPos,vColor;\n"
     "void main(){ivec4 i=ivec4(aBone);\n"
     "mat4 skin=uBones[i.x]*aWeight.x+uBones[i.y]*aWeight.y+uBones[i.z]*aWeight.z+uBones[i.w]*aWeight.w;\n"
-    "vec3 p=(skin*vec4(aPos,1)).xyz*uScale,n=mat3(skin)*aNormal;\n"
-    "p.y*=uVertical;n.y/=uVertical;\n"
+    "vec3 p=(skin*vec4(aPos,1)).xyz*uScale;\n"
+    "p.y*=uVertical;\n"
     "vPos=vec3(p.x*uYaw.x+p.z*uYaw.y,p.y,-p.x*uYaw.y+p.z*uYaw.x)+uActor;\n"
-    "vNormal=vec3(n.x*uYaw.x+n.z*uYaw.y,n.y,-n.x*uYaw.y+n.z*uYaw.x);\n"
     "vColor=aKind<.5?aColor:(aKind<1.5?uMain:uTrim)*aShade;\n"
     "gl_Position=uMVP*vec4(vPos,1);}\n";
 
 static const char *DOLL_FS=
     "#version 330 core\n"
     QLCG_BUILD_ZONE_SHADER
-    "in vec3 vPos,vNormal,vColor;out vec4 FragColor;\n"
+    QLCG_FACET_NORMAL
+    "in vec3 vPos,vColor;out vec4 FragColor;\n"
     "uniform vec3 uSun,uCamera,uFogColor,uTint;uniform vec2 uFog;\n"
     "uniform float uLight;uniform int uUnderwater;\n"
-    "void main(){int material=qlcgBuildMaterial(vPos.xz);if(material==0)discard;\n"
-    "if(material<7){FragColor=vec4(qlcgBuildClay(material,normalize(vNormal),uSun),1.0);return;}\n"
-    "float d=max(dot(normalize(vNormal),uSun),0.0);\n"
+    "void main(){vec3 face=qlcgFacetNormal(vPos);int material=qlcgBuildMaterial(vPos.xz);if(material==0)discard;\n"
+    "if(material<7){FragColor=vec4(qlcgBuildClay(material,face,uSun),1.0);return;}\n"
+    "float d=max(dot(face,uSun),0.0);\n"
     "float daylight=clamp(uSun.y*1.4+.45,.2,1.05);\n"
     "vec3 lit=max(vec3(0),vColor*((.48+d*.68)*daylight*uLight*uTint+.035));\n"
     "vec3 color=mix(lit*12.92,1.055*pow(lit,vec3(1./2.4))-.055,step(vec3(.0031308),lit));\n"
@@ -82,11 +82,12 @@ static bool setup(struct TerrainDolls *d) {
     glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)((size_t)model->vertex_count*sizeof(QlcgDollVertex)),model->vertices,GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,d->ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)((size_t)model->index_count*sizeof(uint32_t)),model->indices,GL_STATIC_DRAW);
-    const int components[7]={3,3,3,4,4,1,1};
-    const size_t offsets[7]={offsetof(QlcgDollVertex,position),offsetof(QlcgDollVertex,normal),offsetof(QlcgDollVertex,color),offsetof(QlcgDollVertex,skin_weights),offsetof(QlcgDollVertex,skin_indices),offsetof(QlcgDollVertex,color_kind),offsetof(QlcgDollVertex,cloth_shade)};
-    for(int i=0;i<7;i++) {
-        glEnableVertexAttribArray((GLuint)i);
-        glVertexAttribPointer((GLuint)i,components[i],i==4||i==5?GL_UNSIGNED_BYTE:GL_FLOAT,GL_FALSE,sizeof(QlcgDollVertex),(void *)offsets[i]);
+    const int attributes[]={0,2,3,4,5,6},components[]={3,3,4,4,1,1};
+    const size_t offsets[]={offsetof(QlcgDollVertex,position),offsetof(QlcgDollVertex,color),offsetof(QlcgDollVertex,skin_weights),offsetof(QlcgDollVertex,skin_indices),offsetof(QlcgDollVertex,color_kind),offsetof(QlcgDollVertex,cloth_shade)};
+    for(int i=0;i<6;i++) {
+        int attribute=attributes[i];
+        glEnableVertexAttribArray((GLuint)attribute);
+        glVertexAttribPointer((GLuint)attribute,components[i],attribute==4||attribute==5?GL_UNSIGNED_BYTE:GL_FLOAT,GL_FALSE,sizeof(QlcgDollVertex),(void *)offsets[i]);
     }
     return true;
 }
@@ -126,10 +127,12 @@ static void avatar_pose(TerrainRenderer *tr,const RegionData *reg,const MacroWor
     float yaw=seat->pose?seat->mount.yaw:tr->yaw;
     float cy=-cosf(yaw), sy=sinf(yaw);
     QlcgDollSample sample={.state=DOLL_STATE_WALK,.scale=body/qlcg_doll_model()->height};
-    const QlcgDollLifeResident *host=qlcg_doll_resolve(w,tr->controlled_doll,NULL,NULL);
+    MacroWorld *home=NULL;
+    int faction=-1;
+    const QlcgDollLifeResident *host=qlcg_doll_resolve(w,tr->controlled_doll,&home,&faction);
     bool unconscious=host && host->combat.unconscious;
     if (host) {
-        sample.body=qlcg_doll_body(host,qlcg_doll_type_for(host->role,host->id));
+        sample.body=qlcg_doll_body(host,qlcg_doll_resident_type(home,faction>=0?home->factions+faction:NULL,host));
         sample.scale=sample.body.scale;
     }
     double x=(double)reg->center_x+tr->x,z=(double)reg->center_z+tr->z;
@@ -404,13 +407,15 @@ bool qlcg_terrain_dolls_pick(const TerrainRenderer *tr,const RegionData *reg,con
     result->wx=reg->center_x+result->lx;result->wz=reg->center_z+result->lz;
     if (hit->name[0]) ui_u8_copy(result->title,sizeof(result->title),hit->name);
     else snprintf(result->title,sizeof(result->title),"%s · %08X",qlcg_i18n_content_text(hit->sample.type_name?hit->sample.type_name:"村民"),hit->sample.id);
+    const QlcgDollType *type=hit->sample.type;
     const char *role=qlcg_caravan_role_key(hit->sample.role);
     const char *state=role && hit->sample.state==DOLL_STATE_SLEEP?qlcg_t("doll.state.campSleep"):
         qlcg_i18n_content_text(qlcg_doll_state_name(hit->sample.state));
     if (!role) role=qlcg_doll_job_key(hit->sample.role);
     if (hit->unconscious) state=qlcg_t("doll.wound.unconscious");
-    snprintf(result->detail1,sizeof(result->detail1),"%s · %s",
-        role?qlcg_t(role):qlcg_i18n_content_text(qlcg_doll_role_name(hit->sample.role)),state);
+    const char *title=type && type->profession_group?qlcg_i18n_content_text(qlcg_doll_profession_name(type)):
+        role?qlcg_t(role):qlcg_i18n_content_text(qlcg_doll_role_name(hit->sample.role));
+    snprintf(result->detail1,sizeof(result->detail1),"%s · %s",title,state);
     snprintf(result->detail2,sizeof(result->detail2),"%s · %.1f m",hit->faction?qlcg_faction_display_name(hit->faction):qlcg_t("doll.independent"),distance);
     return true;
 }

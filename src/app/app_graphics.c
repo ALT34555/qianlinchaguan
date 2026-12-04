@@ -10,7 +10,7 @@ void app_graphics_release(bool context_lost) {
 
 bool app_graphics_restore(void) {
     if(!ui_gpu_restore(&g_app.ui) || !qlcg_atlas_gpu_restore(&g_app.atlas) ||
-       !qlcg_terrain_gpu_restore(&g_app.terrain)) {
+       (g_app.region && !qlcg_terrain_gpu_restore(&g_app.terrain))) {
         app_graphics_release(false);
         return false;
     }

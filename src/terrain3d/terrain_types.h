@@ -5,7 +5,6 @@
 
 typedef struct {
     float x, y, z;      /* 相对宏观格锚点 */
-    float nx, ny, nz;
     float r, g, b;
     uint8_t paint[4];   /* 草、沙、岩、盐权重 */
     uint8_t farm[4];    /* 耕地掩码与土色 */
@@ -27,7 +26,6 @@ typedef struct {
 
 typedef struct {
     float px, py, pz;
-    float nx, ny, nz;
 } PropMeshVert;
 
 typedef struct {
@@ -51,7 +49,7 @@ typedef struct {
 /* 植物网格顶点：带顶点色与风摆槽位 */
 typedef struct {
     float px, py, pz;
-    float nx, ny, nz;
+    float baked_shade;  /* 水墨模式从烘焙色还原材质色 */
     float cr, cg, cb;   /* 0..1 顶点色 */
     float part;         /* 1 叶 2 枝干 3 其他 4 树冠覆雪 */
     float h;            /* 归一化高度 0..1 */

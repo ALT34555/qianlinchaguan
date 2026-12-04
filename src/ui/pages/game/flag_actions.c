@@ -1,4 +1,8 @@
 #include "build_internal.h"
+#include "app/app_doll_control.h"
+#include "history_view.h"
+#include "army_ui.h"
+#include "systems/world/world_governance.h"
 #include "systems/dolls/doll_affordance.h"
 #include "systems/dolls/doll_caravan.h"
 #include "systems/world/faction_naming.h"
@@ -9,17 +13,19 @@
 static uint8_t tent_styles[UINT8_MAX+1];
 static int tent_count;
 
-enum { ACTION_BUILD,ACTION_EDIT,ACTION_DISPATCH,ACTION_STORES,ACTION_HOUSING };
+enum { ACTION_BUILD,ACTION_EDIT,ACTION_DISPATCH,ACTION_STORES,ACTION_HOUSING,ACTION_HISTORY,ACTION_GOVERNANCE,ACTION_PACK,ACTION_ARMY,ACTION_COUNT };
 enum { HOUSING_ROWS=7 };
 static const char *const action_labels[]={
-    "flag.buildSite","build.editTerritory","caravan.dispatch","civ.stores","flag.housing"
+    "flag.buildSite","build.editTerritory","caravan.dispatch","civ.stores","flag.housing","history.faction","flag.governance","gov.withdraw","army.dispatch"
 };
+static QlcgHistoryList history;
+static bool history_deaths;
 
 /* 打开选单时按模型包编号排序。 */
 static void list_tents(void) {
     tent_count=0;
     for(int i=0;i<qlcg_lot_style_count() && i<=UINT8_MAX;i++) {
-        if(qlcg_lot_tent_half(i)<=0) continue;
+        if(!qlcg_lot_tent_for(i,false)) continue;
         int at=tent_count++;
         while(at && strcmp(qlcg_lot_style_id(i),qlcg_lot_style_id(tent_styles[at-1]))<0) {
             tent_styles[at]=tent_styles[at-1];at--;
@@ -28,24 +34,29 @@ static void list_tents(void) {
     }
 }
 
-static bool bare_flag(void) {
-    QlcgFlagSite site;
-    return qlcg_flag_site_get(build.world,build.flag_cx,build.flag_cz,&site) && site.phase==QLCG_FLAG_BARE;
-}
-
-static int available_actions(MacroWorld *home,int actions[4]) {
+static int available_actions(MacroWorld *home,int actions[ACTION_COUNT]) {
     int count=0;
-    if (build.faction->is_player) {
-        if (bare_flag()) {
-            actions[count++]=ACTION_BUILD;
-            actions[count++]=ACTION_EDIT;
-        } else {
-            actions[count++]=ACTION_EDIT;
-            actions[count++]=ACTION_DISPATCH;
-        }
+    if (build.site_kind==BUILD_CARAVAN_SITE) {
+        const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,build.faction->id);
+        if (camp && !camp->caravan.center_paid && qlcg_caravan_can_build_center(home,camp)) actions[count++]=ACTION_BUILD;
+        actions[count++]=ACTION_PACK;
+        return count;
+    }
+    if (build.site_kind==BUILD_MAIN_FLAG) {
+        const QlcgLotEntry *site=qlcg_main_flag_at(build.world,build.flag_cx,build.flag_cz,NULL);
+        if (site && site->lot.flag_phase==QLCG_FLAG_BARE) actions[count++]=ACTION_BUILD;
+        actions[count++]=ACTION_STORES;
+        return count;
+    }
+    if (app_doll_controlled(NULL) && (build.faction->is_player || qlcg_civ_player_is_leader(home,build.faction))) {
+        actions[count++]=ACTION_EDIT;
+        if (build.faction->is_player) actions[count++]=ACTION_DISPATCH;
         actions[count++]=ACTION_STORES;
     }
+    if (qlcg_governance_player(home,build.faction)) actions[count++]=ACTION_ARMY;
     if (qlcg_doll_can_assign_home(home,build.faction)) actions[count++]=ACTION_HOUSING;
+    actions[count++]=ACTION_HISTORY;
+    actions[count++]=ACTION_GOVERNANCE;
     return count;
 }
 
@@ -54,24 +65,44 @@ static void open_action(int action) {
     if(!home) {
         game_build_close();app_push_toast_k(UI_TOAST_WARNING,NULL,tr("caravan.dispatch.unavailable"));return;
     }
-    if (action==ACTION_HOUSING) {
+    if (build.site_kind==BUILD_CARAVAN_SITE) {
+        QlcgDollRef actor;
+        const QlcgLotEntry *site=qlcg_caravan_flag_at(build.world,build.flag_cx,build.flag_cz,NULL);
+        if (!site || !app_doll_controlled(&actor)) return;
+        if (qlcg_caravan_camp_action(home,site->faction,site->cx,site->cz,actor,action==ACTION_BUILD)) {
+            qlcg_region_stream_sync_changed(build.region,build.region->climate_season,&g_app.settings);
+            game_build_close();
+        } else if (action==ACTION_BUILD) {
+            int cost=qlcg_community_center_build_cost(),stock=qlcg_civ_materials(home,build.faction);
+            if (stock<cost) snprintf(build.message,sizeof(build.message),tr("build.materials.short"),cost,stock);
+        }
+        return;
+    }
+    if (action==ACTION_ARMY) {
+        game_army_pick_begin(home,build.faction);
+    } else if (action==ACTION_HISTORY) {
+        build.flag_page=FLAG_HISTORY;
+        history_deaths=false;
+    } else if (action==ACTION_GOVERNANCE) {
+        build.flag_page=FLAG_GOVERNANCE;
+        flag_governance_open(home);
+    } else if (action==ACTION_HOUSING) {
         if (qlcg_doll_can_assign_home(home,build.faction)) {
             build.flag_page=FLAG_HOUSING;
             build.housing_resident=0;
             build.housing_row=build.housing_doll_row=0;
         }
-    } else if (!build.faction->is_player) return;
-    else if(action==ACTION_BUILD) {
-        if(qlcg_flag_site_build(build.world,build.flag_cx,build.flag_cz)) {
+    } else if(action==ACTION_BUILD) {
+        if(qlcg_main_flag_build_center(build.world,build.flag_cx,build.flag_cz)) {
             qlcg_region_stream_sync_changed(build.region,build.region->climate_season,&g_app.settings);
             game_build_close();
         } else {
-            int cost=qlcg_flag_site_build_cost(),stock=qlcg_civ_materials(home,build.faction);
+            int cost=qlcg_community_center_build_cost(),stock=qlcg_civ_materials(home,build.faction);
             if(stock<cost) snprintf(build.message,sizeof(build.message),tr("build.materials.short"),cost,stock);
-            else snprintf(build.message,sizeof(build.message),"%s",tr("caravan.dispatch.unavailable"));
+            else snprintf(build.message,sizeof(build.message),"%s",tr("camp.buildUnavailable"));
         }
     } else if(action==ACTION_EDIT) {
-        build.flag_page=FLAG_EDIT;build.entered_ms=qlcg_time_ms();qlcg_lot_models_init();
+        build_enter_planning();
     } else if (action==ACTION_STORES) {
         qlcg_civ_touch_faction(home,build.faction);
         build.flag_page=FLAG_STORES;build.donation_choice=0;build.message[0]=0;
@@ -181,7 +212,7 @@ static void housing_draw(UiContext *ui,MacroWorld *home) {
             const QlcgLot *lot=qlcg_lot_local(home,door->cx,door->cz);
             const char *kind=lot && lot->type==LOT_CUSTOM?tr("build.primaryEntrance"):
                 door->cx==build.faction->cx && door->cz==build.faction->cz?
-                qlcg_flag_site_name(home,door->cx,door->cz):tr("doll.target.home");
+                qlcg_site_display_name(home,door->cx,door->cz):tr("doll.target.home");
             snprintf(label,sizeof(label),"%s  (%.1f, %.1f)",kind,
                 (double)build.faction->wx+door->entry_x,(double)build.faction->wz+door->entry_z);
             assigned=resident->home_bound && resident->home_cx==address.cx &&
@@ -222,18 +253,67 @@ static void dispatch(int style) {
     }
 }
 
+void flag_history_close(void) {
+    game_history_list_release(&history);
+}
+
+static void flag_history_draw(UiContext *ui,MacroWorld *home) {
+    float scale=ui->met.size;
+    float left=ui->safe_edges[0],top=ui->safe_edges[1];
+    float width=ui->win_w-left-ui->safe_edges[2],height=ui->win_h-top-ui->safe_edges[3];
+    float w=fminf(530*scale,width*.94f),h=fminf(410*scale,height*.94f);
+    float x=left+(width-w)*.5f,y=top+(height-h)*.5f;
+    float pad=fminf(12*scale,w*.05f),row=fminf(37*scale,h*.18f),font=fminf(14*ui->met.scale,row*.49f);
+    ui_draw_rect(ui,0,0,(float)ui->win_w,(float)ui->win_h,ui_rgba(0,0,0,95));
+    ui_draw_rect(ui,x,y,w,h,ui->pal.bg_card);
+    ui_draw_border(ui,x,y,w,h,1,ui->pal.border_gold);
+    x+=pad;y+=pad;w-=pad*2;
+    float close_w=fminf(76*scale,w*.27f);
+    char title[256];
+    snprintf(title,sizeof(title),"%s · %s",tr("history.faction"),qlcg_faction_display_name(build.faction));
+    ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,true,x,y+row*.22f,w-close_w-pad,0,title,ui->pal.text_main);
+    if (ui_button(ui,x+w-close_w,y,close_w,row,tr("doll.back"),false,false)) {
+        ui_pointer_consume(ui);
+        flag_actions_key(QL_KEY_ESCAPE);
+        return;
+    }
+    y+=row+pad;
+    float half=(w-pad)*.5f;
+    if (ui_button(ui,x,y,half,row,tr("history.diplomacy"),history_deaths==false,false)) {
+        history_deaths=false;ui_pointer_consume(ui);
+    }
+    if (ui_button(ui,x+half+pad,y,half,row,tr("history.deceased"),history_deaths,false)) {
+        history_deaths=true;ui_pointer_consume(ui);
+    }
+    y+=row+pad;
+    game_history_list_update(&history,home,qlcg_polity_faction_ref(home,build.faction),history_deaths);
+    game_history_page(ui,(UiRect){x,y,w,top+(height+h)*.5f-pad-y},&history);
+}
+
 void flag_actions_key(unsigned key) {
+    if (build.flag_page==FLAG_GOVERNANCE) {flag_governance_key(key);return;}
     if (build.flag_page==FLAG_STORES) {flag_warehouse_key(key);return;}
     if (build.flag_page==FLAG_HOUSING) {housing_key(key);return;}
     if(key==QL_KEY_ESCAPE) {
         if(build.flag_page==FLAG_ACTIONS) game_build_close();
-        else {build.flag_page=FLAG_ACTIONS;build.message[0]=0;}
+        else {
+            if (build.flag_page==FLAG_HISTORY) flag_history_close();
+            build.flag_page=FLAG_ACTIONS;build.message[0]=0;
+        }
+        return;
+    }
+    if (build.flag_page==FLAG_HISTORY) {
+        if (key==QL_KEY_LEFT) history_deaths=false;
+        else if (key==QL_KEY_RIGHT) history_deaths=true;
+        else if (key==QL_KEY_UP || key==QL_KEY_DOWN) game_history_scroll(&history,key==QL_KEY_UP?-1:1,1);
+        else if (key==QL_KEY_PRIOR || key==QL_KEY_NEXT)
+            game_history_scroll(&history,key==QL_KEY_PRIOR?-1:1,history.page_rows);
         return;
     }
     if(build.flag_page==FLAG_ACTIONS) {
         MacroWorld *home=build_flag_home();
         if (!home) {game_build_close();return;}
-        int actions[4],count=available_actions(home,actions);
+        int actions[ACTION_COUNT],count=available_actions(home,actions);
         if (!count) return;
         build.flag_choice=qlcg_clampi(build.flag_choice,0,count-1);
         if(key==QL_KEY_RETURN) open_action(actions[build.flag_choice]);
@@ -260,8 +340,10 @@ void flag_actions_draw(UiContext *ui) {
     MacroWorld *home=build_flag_home();
     if (!home) {game_build_close();return;}
     if (build.flag_page==FLAG_HOUSING) {housing_draw(ui,home);return;}
+    if (build.flag_page==FLAG_HISTORY) {flag_history_draw(ui,home);return;}
+    if (build.flag_page==FLAG_GOVERNANCE) {flag_governance_draw(ui,home);return;}
     bool picking=build.flag_page==FLAG_DISPATCH;
-    int actions[4],choices=picking?0:available_actions(home,actions);
+    int actions[ACTION_COUNT],choices=picking?0:available_actions(home,actions);
     bool bare=choices>0 && actions[0]==ACTION_BUILD;
     QlcgCivEconomySnapshot stores={0};
     if ((picking || bare) && !qlcg_civ_economy_snapshot(home,build.faction,&stores)) {game_build_close();return;}
@@ -276,19 +358,21 @@ void flag_actions_draw(UiContext *ui) {
     ui_draw_rect(ui,x,y,w,h,ui->pal.bg_card);ui_draw_border(ui,x,y,w,h,1,ui->pal.border_gold);
     x+=pad;y+=pad;w-=2*pad;
     char label[256];
-    snprintf(label,sizeof(label),"%s · %s",tr(picking?"caravan.dispatch":"flag.actions"),qlcg_faction_display_name(build.faction));
+    snprintf(label,sizeof(label),"%s · %s",picking?tr("caravan.dispatch"):
+             qlcg_site_display_name(build.world,build.flag_cx,build.flag_cz),qlcg_faction_display_name(build.faction));
     ui_draw_text_ellipsis(ui,UI_FACE_BODY,row*.49f,true,x,y+row*.1f,w,0,label,ui->pal.text_main);
     y+=row;
     if(!picking) {
         build.flag_choice=qlcg_clampi(build.flag_choice,0,choices?choices-1:0);
         for (int i=0;i<choices;i++,y+=row) {
-            if (ui_button(ui,x,y,w,row-gap,tr(action_labels[actions[i]]),false,build.flag_choice==i)) {
+            const char *label_key=actions[i]==ACTION_STORES && build.site_kind==BUILD_MAIN_FLAG?"camp.stores":action_labels[actions[i]];
+            if (ui_button(ui,x,y,w,row-gap,tr(label_key),false,build.flag_choice==i)) {
                 build.flag_choice=i;
                 ui_pointer_consume(ui);open_action(actions[i]);return;
             }
         }
         if(bare) {
-            snprintf(label,sizeof(label),"%s %d / %d",tr("civ.materials"),stores.materials,qlcg_flag_site_build_cost());
+            snprintf(label,sizeof(label),"%s %d / %d",tr("civ.materials"),stores.materials,qlcg_community_center_build_cost());
             ui_draw_text_ellipsis(ui,UI_FACE_BODY,row*.38f,false,x,y+row*.15f,w,1,build.message[0]?build.message:label,ui->pal.text_main);
             y+=row;
         }

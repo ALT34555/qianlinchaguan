@@ -1004,9 +1004,12 @@ bool ui_number_input(UiContext *ui, uint32_t id, float x, float y, float w, floa
 /* 文本输入框：点击定位光标，Enter/点外提交 */
 bool ui_text_input(UiContext *ui, uint32_t id, float x, float y, float w, float h,
                    char *buf, size_t cap, uint32_t max_chars, const char *placeholder) {
+    return ui_text_input_px(ui,id,x,y,w,h,13.0f*ui->met.scale,buf,cap,max_chars,placeholder);
+}
+
+bool ui_text_input_px(UiContext *ui, uint32_t id, float x, float y, float w, float h, float px,
+                      char *buf, size_t cap, uint32_t max_chars, const char *placeholder) {
     float z  = ui->met.size;
-    float sc = ui->met.scale;
-    float px = 13.0f * sc;
     h = ui_ctl_height(h, px);
     bool hov     = ui_hit(ui, x, y, w, h);
     bool focused = (ui->input_id == id);

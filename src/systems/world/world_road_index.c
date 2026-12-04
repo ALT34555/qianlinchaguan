@@ -1,23 +1,28 @@
 #include "world_road_internal.h"
 #include "world_claims.h"
 #include "world_surface_dirty.h"
+#include "core/math_util.h"
 #include <float.h>
 
 /* 线段仅存一份并按区块索引 */
-enum { ROAD_CACHE=256 };
+enum { ROAD_CACHE_SETS=2048,ROAD_CACHE_WAYS=4 };
 typedef struct { RoadSegment s; double x0,z0,x1,z1; } SegmentBox;
 typedef struct { double x0,z0,x1,z1; int left,right,first,count; } Branch;
-typedef struct { int x,z,count,cap,*refs;bool valid; } ChunkRoads;
+typedef struct { int x,z,count,cap,*refs;uint64_t used; } ChunkRoads;
 struct RoadIndex {
     SegmentBox *boxes;
     Branch *tree;
     int count,branches;
-    ChunkRoads cache[ROAD_CACHE];
+    uint64_t clock;
+    ChunkRoads *cache[ROAD_CACHE_SETS];
 };
 void qlcg_road_index_free(RoadNetwork *n) {
     struct RoadIndex *idx=n->index;
     if(!idx) return;
-    for(int i=0;i<ROAD_CACHE;i++) free(idx->cache[i].refs);
+    for(int i=0;i<ROAD_CACHE_SETS;i++) if(idx->cache[i]) {
+        for(int j=0;j<ROAD_CACHE_WAYS;j++) free(idx->cache[i][j].refs);
+        free(idx->cache[i]);
+    }
     free(idx->boxes);free(idx->tree);free(idx);n->index=NULL;
 }
 static int branch(struct RoadIndex *idx,int first,int count) {
@@ -120,16 +125,28 @@ static ChunkRoads *chunk(const MacroWorld *w,int cx,int cz) {
     if(!w || !w->roads || !qlcg_claims_canonical(w,&cx,cz)) return NULL;
     struct RoadIndex *idx=build_index(w);
     if(!idx || !idx->count) return NULL;
-    unsigned key=((unsigned)cx*73856093u^(unsigned)cz*19349663u)%ROAD_CACHE;
-    ChunkRoads *c=idx->cache+key;
-    if(c->valid && c->x==cx && c->z==cz) return c;
-    c->x=cx;c->z=cz;c->count=0;c->valid=false;
+    unsigned key=qlcg_hash_u32((uint32_t)cx^qlcg_hash_u32((uint32_t)cz))%ROAD_CACHE_SETS;
+    ChunkRoads *set=idx->cache[key];
+    if(!set) {
+        set=idx->cache[key]=calloc(ROAD_CACHE_WAYS,sizeof(*set));
+        if(!set) return NULL;
+    }
+    ChunkRoads *c=set;
+    for(int i=0;i<ROAD_CACHE_WAYS;i++) {
+        ChunkRoads *slot=set+i;
+        if(slot->used && slot->x==cx && slot->z==cz) {
+            slot->used=++idx->clock;
+            return slot;
+        }
+        if(slot->used<c->used) c=slot;
+    }
+    c->x=cx;c->z=cz;c->count=0;c->used=0;
     double x=(double)cx*CHUNK_SIZE,z=(double)cz*CHUNK_SIZE;
     if(!collect(w,idx,c,0,x,z)) return NULL;
     if(!qlcg_world_flat(w)) {
         if(!collect(w,idx,c,0,x+w->circumference,z) || !collect(w,idx,c,0,x-w->circumference,z)) return NULL;
     }
-    c->valid=true;return c;
+    c->used=++idx->clock;return c;
 }
 bool qlcg_road_chunk_used(const MacroWorld *w,int cx,int cz) {
     ChunkRoads *c=chunk(w,cx,cz);return c && c->count;

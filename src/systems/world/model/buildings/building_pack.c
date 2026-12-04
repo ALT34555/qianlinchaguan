@@ -4,6 +4,7 @@
 #include "building_pack.h"
 #include "items/items.h"
 #include "core/binary.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
@@ -130,4 +131,78 @@ unsigned char *qlcg_building_pack_read(const char *name,unsigned offset,unsigned
 
 unsigned char *qlcg_building_float_pack_read(const char *name,unsigned offset,unsigned vertices,unsigned indices) {
     return read_building_pack(name,offset,vertices,indices,true,27);
+}
+
+static bool single_normal(const LpGeometry *mesh,const uint32_t *face) {
+    const float *a=mesh->normals+3u*face[0];
+    const float *b=mesh->normals+3u*face[1];
+    const float *c=mesh->normals+3u*face[2];
+    float length2=qlcg_dot3(a,a);
+    return a[0]==b[0] && a[1]==b[1] && a[2]==b[2] &&
+           a[0]==c[0] && a[1]==c[1] && a[2]==c[2] && length2>0 && isfinite(length2);
+}
+
+bool qlcg_building_pack_face_normals(LpGeometry *mesh) {
+    int first=0;
+    while(first<mesh->index_count && single_normal(mesh,mesh->indices+first)) first+=3;
+    if(first==mesh->index_count) return true;
+
+    uint32_t *remap=malloc((size_t)mesh->vertex_count*sizeof(*remap));
+    if(!remap) return false;
+    memset(remap,0xff,(size_t)mesh->vertex_count*sizeof(*remap));
+    unsigned kept=0,mixed=0;
+    for(int i=0;i<mesh->index_count;i+=3) {
+        const uint32_t *face=mesh->indices+i;
+        if(i>=first && !single_normal(mesh,face)) {
+            mixed+=3;
+            continue;
+        }
+        for(unsigned j=0;j<3;j++) if(remap[face[j]]==UINT32_MAX) remap[face[j]]=kept++;
+    }
+
+    const size_t attributes=(size_t)(kept+mixed)*3;
+    float *positions=malloc(attributes*sizeof(*positions));
+    float *normals=malloc(attributes*sizeof(*normals));
+    unsigned char *colors=malloc(attributes);
+    if(!positions || !normals || !colors) {
+        free(remap);free(positions);free(normals);free(colors);
+        return false;
+    }
+    for(int i=0;i<mesh->vertex_count;i++) if(remap[i]!=UINT32_MAX) {
+        size_t source=(size_t)i*3,dest=(size_t)remap[i]*3;
+        memcpy(positions+dest,mesh->positions+source,3*sizeof(*positions));
+        memcpy(normals+dest,mesh->normals+source,3*sizeof(*normals));
+        memcpy(colors+dest,mesh->colors+source,3);
+    }
+    unsigned next=kept;
+    for(int i=0;i<mesh->index_count;i+=3) {
+        uint32_t *face=mesh->indices+i;
+        /* 平直记录沿用原法线与共点 */
+        if(i<first || single_normal(mesh,face)) {
+            for(unsigned j=0;j<3;j++) face[j]=remap[face[j]];
+            continue;
+        }
+        const float *a=mesh->positions+3u*face[0];
+        const float *b=mesh->positions+3u*face[1];
+        const float *c=mesh->positions+3u*face[2];
+        const float ab[]={b[0]-a[0],b[1]-a[1],b[2]-a[2]};
+        const float ac[]={c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+        float normal[3];
+        qlcg_cross3(ab,ac,normal);
+        float length=sqrtf(qlcg_dot3(normal,normal));
+        if(length>0) for(int k=0;k<3;k++) normal[k]/=length;
+        else {normal[0]=0;normal[1]=1;normal[2]=0;}
+        for(unsigned j=0;j<3;j++) {
+            size_t dest=(size_t)next*3, source=(size_t)face[j]*3;
+            memcpy(positions+dest,mesh->positions+source,3*sizeof(*positions));
+            memcpy(normals+dest,normal,3*sizeof(*normals));
+            memcpy(colors+dest,mesh->colors+source,3);
+            face[j]=next++;
+        }
+    }
+    free(remap);
+    free(mesh->positions);free(mesh->normals);free(mesh->colors);
+    mesh->positions=positions;mesh->normals=normals;mesh->colors=colors;
+    mesh->vertex_count=(int)next;
+    return true;
 }

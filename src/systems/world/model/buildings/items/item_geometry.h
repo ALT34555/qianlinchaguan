@@ -60,7 +60,7 @@ void qlcg_item_slatback_chair(QlcgItemBuilder *builder);
 void qlcg_item_flowerpot(QlcgItemBuilder *builder);
 void qlcg_item_pedestal_table(QlcgItemBuilder *builder);
 void qlcg_item_lot_stone_steps(QlcgItemBuilder *builder);
-void qlcg_item_lot_bamboo_shelter(QlcgItemBuilder *builder);
+unsigned qlcg_item_lot_bamboo_shelter(QlcgItemBuilder *builder);
 void qlcg_item_torch(QlcgItemBuilder *builder);
 
 extern const QlcgBuildingSocket qlcg_item_wood_seat[];

@@ -75,10 +75,10 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
         const QlcgChunkClaim *claims=qlcg_claims_list(source,&count);
         for(size_t i=0;i<count;i++) {
             const QlcgChunkClaim *claim=claims+i;
-            if((filter==FILTER_FLAG&&claim->type!=QLCG_FLAG_CHUNK)||
+            if((filter==FILTER_COMMUNITY_CENTER&&claim->type!=QLCG_CENTER_CHUNK)||
                claim->faction>=source->faction_count) continue;
             const TerritoryFaction *f=source->factions+claim->faction;
-            if(!f->active) continue;
+            if(!qlcg_faction_has_territory(f)) continue;
             double wx=(double)claim->cx*CHUNK_SIZE+offset_x,wz=(double)claim->cz*CHUNK_SIZE+offset_z;
             float center_x,center_y;
             if(!proj_point(ar,w,wx+.5*CHUNK_SIZE,wz+.5*CHUNK_SIZE,view.x,view.y,view.w,view.h,&center_x,&center_y)) continue;
@@ -106,22 +106,23 @@ static void draw_claims(const AtlasRenderer *ar,const MacroWorld *w,UiContext *u
             const TerritoryFaction *owner=filter?f:qlcg_polity_at_depth(source,f,depth);
             uint32_t main_color=owner->main_color;
             uint32_t color=ui_rgb_hex(main_color,(uint8_t)(255*opacity));
-            if(!filter && lot && visible==4 && lot->type!=LOT_LAND) {
+            if(!filter && lot && visible==4 && lot->type!=LOT_LAND &&
+                (lot->type!=LOT_FLAG || claim->type==QLCG_CENTER_CHUNK)) {
                 const ChunkTypeDef *def=qlcg_lot_type_def(lot->type);
                 if(def) ui_draw_poly(ui,px,py,4,ui_rgb_hex(def->map_color>>8,116));
             }
-            if(visible==4 && (filter==FILTER_FLAG || (exception && !source->districts))) {
+            if(visible==4 && (filter==FILTER_COMMUNITY_CENTER || (exception && !source->districts))) {
                 const TerritoryFaction *fill=qlcg_polity_at_depth(source,f,ar->polity_depth);
                 ui_draw_poly(ui,px,py,4,ui_rgb_hex(fill->main_color,(uint8_t)(120*opacity)));
             }
-            if (filter!=FILTER_FLAG && source->districts && ar->uploaded_border_depth==ar->display.border_depth) continue;
+            if (filter!=FILTER_COMMUNITY_CENTER && source->districts && ar->uploaded_border_depth==ar->display.border_depth) continue;
             float width=fmaxf(1.4f,1.6f*ui->met.size);
             for(int edge=0;edge<4;edge++) {
                 int next=(edge+1)%4;
-                if((filter!=FILTER_FLAG&&!(claim->edges&(1<<edge)))||!vis[edge]||!vis[next]) continue;
+                if((filter!=FILTER_COMMUNITY_CENTER&&!(claim->edges&(1<<edge)))||!vis[edge]||!vis[next]) continue;
                 int nx=claim->cx+qlcg_claim_directions[edge][0],nz=claim->cz+qlcg_claim_directions[edge][1];
                 int neighbor=qlcg_district_owner(source,nx,nz);
-                if (filter!=FILTER_FLAG && neighbor==claim->faction) continue;
+                if (filter!=FILTER_COMMUNITY_CENTER && neighbor==claim->faction) continue;
                 float shift_x=0,shift_y=0;
                 if ((unsigned)neighbor<(unsigned)source->faction_count) {
                     if (!filter && qlcg_polity_at_depth(source,source->factions+neighbor,depth)==owner) continue;
@@ -506,7 +507,7 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
                 draw_map_pass(ar, layer->id, layer->opacity, &tile_view,&textures_dirty);
             }
         }
-        if (w->chunk_claims&&w->opt.artificial_enabled&&(ar->quick_filter==FILTER_FLAG||ar->quick_filter==FILTER_CLAIMED)) {
+        if (w->chunk_claims&&w->opt.artificial_enabled&&(ar->quick_filter==FILTER_COMMUNITY_CENTER||ar->quick_filter==FILTER_CLAIMED)) {
             if (ar->quick_filter==FILTER_CLAIMED && w->jurisdiction) {
                 flush_map_ui(ui,&textures_dirty);
                 draw_map_pass(ar,ar->uploaded_border_depth==ar->display.border_depth?-6:-4,1,&tile_view,&textures_dirty);

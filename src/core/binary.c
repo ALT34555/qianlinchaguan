@@ -3,6 +3,12 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 _Static_assert(sizeof(float)==4 && sizeof(double)==8 && FLT_RADIX==2 && FLT_MANT_DIG==24 && DBL_MANT_DIG==53, "IEEE 754 required");
 
 QlCodec qlcg_codec(FILE *file, bool reading, uint64_t limit) {
@@ -113,10 +119,49 @@ static const uint32_t CRC32_TABLE[256] = {
     0xBDBDF21Cu,0xCABAC28Au,0x53B39330u,0x24B4A3A6u,0xBAD03605u,0xCDD70693u,0x54DE5729u,0x23D967BFu,
     0xB3667A2Eu,0xC4614AB8u,0x5D681B02u,0x2A6F2B94u,0xB40BBE37u,0xC30C8EA1u,0x5A05DF1Bu,0x2D02EF8Du
 };
+static uint32_t CRC32_SLICE[7][256];
+static void crc32_build_slices(void) {
+    for (unsigned lane = 0; lane < 7; lane++) {
+        const uint32_t *prev = lane ? CRC32_SLICE[lane - 1] : CRC32_TABLE;
+        for (unsigned i = 0; i < 256; i++) {
+            uint32_t c = prev[i];
+            CRC32_SLICE[lane][i] = CRC32_TABLE[c & 0xFFu] ^ (c >> 8);
+        }
+    }
+}
+#ifdef _WIN32
+static INIT_ONCE crc32_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK crc32_once_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    crc32_build_slices();
+    return TRUE;
+}
+static inline void crc32_ensure_slices(void) {
+    InitOnceExecuteOnce(&crc32_once, crc32_once_cb, NULL, NULL);
+}
+#else
+static pthread_once_t crc32_once = PTHREAD_ONCE_INIT;
+static inline void crc32_ensure_slices(void) {
+    pthread_once(&crc32_once, crc32_build_slices);
+}
+#endif
 uint32_t qlcg_crc32(uint32_t crc, const void *data, size_t size) {
-    const unsigned char *p=data;
-    crc=~crc;
-    for (size_t i=0;i<size;i++) crc=(crc>>8)^CRC32_TABLE[(crc^p[i])&0xFFu];
+    const unsigned char *p = data;
+    crc = ~crc;
+    if (size >= 8) {
+        crc32_ensure_slices();
+        do {
+            uint32_t lo = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+            uint32_t a = lo ^ crc;
+            crc = CRC32_SLICE[6][a & 0xFFu] ^ CRC32_SLICE[5][(a >> 8) & 0xFFu] ^
+                  CRC32_SLICE[4][(a >> 16) & 0xFFu] ^ CRC32_SLICE[3][a >> 24] ^
+                  CRC32_SLICE[2][p[4]] ^ CRC32_SLICE[1][p[5]] ^
+                  CRC32_SLICE[0][p[6]] ^ CRC32_TABLE[p[7]];
+            p += 8;
+            size -= 8;
+        } while (size >= 8);
+    }
+    while (size--) crc = (crc >> 8) ^ CRC32_TABLE[(crc ^ *p++) & 0xFFu];
     return ~crc;
 }
 long qlcg_file_size(FILE *file) {

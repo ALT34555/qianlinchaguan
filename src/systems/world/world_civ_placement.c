@@ -1,4 +1,4 @@
-/* 初始旗地预算、候选位置与档位配额 */
+/* 社区中心选址与档位配额 */
 #include "world_civ_placement.h"
 #include "world_claims.h"
 #include "surface_internal.h"
@@ -60,7 +60,7 @@ bool qlcg_civ_try_site(MacroWorld *w,int cell,int cx,int cz,int gap) {
         if (!isfinite(at.h) || at.h<=at.wl+.02f) {gen->rejected_water++;return false;}
     }
     if (qlcg_claims_at(w,cx,cz)) {gen->rejected_claims++;return false;}
-    if (!qlcg_natural_flag_terrain(w,cx,cz)) {gen->rejected_slope++;return false;}
+    if (!qlcg_natural_center_terrain(w,cx,cz)) {gen->rejected_slope++;return false;}
     int id=w->faction_count;
     TerritoryFaction flag={.active=true,.id=id,.flag_cell=cell,.cx=cx,.cz=cz,
                            .wx=(cx+.5f)*CHUNK_SIZE,.wz=(cz+.5f)*CHUNK_SIZE};
@@ -68,7 +68,7 @@ bool qlcg_civ_try_site(MacroWorld *w,int cell,int cx,int cz,int gap) {
     w->factions[id]=flag;
     w->faction_count++;
     gen->placed++;
-    qlcg_claims_refresh_flag_cell(w,cell);
+    qlcg_claims_refresh_center_cell(w,cell);
     return true;
 }
 

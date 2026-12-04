@@ -328,21 +328,6 @@ static void water_fill(const MacroWorld *w, float annual_temp, const HydrologySa
     out->vz    = -nw->vn * speed;
 }
 
-/* 点级自然水：供 3D 水面、探针与玩家共用 */
-void qlcg_sample_water_at(const MacroWorld *w, float wx, float wz, int season_idx,
-                          float bed, float wl, SurfaceWater *out, IceSite *out_ice) {
-    if (!out) return;
-    SurfaceMacroContext c=qlcg_macro_context(w,wx,wz);
-    int idx[4]={c.a,c.b,c.c,c.d};
-    float temp=(float)qlcg_read_macro(w,&c,w->temperature);
-    HydrologySample nw;
-    LakeShoreField lf = qlcg_lake_field(w, wx, wz);
-    float natural=(float)qlcg_natural_detail_coast_context(w,wx,wz,&c,NULL);
-    if (!isfinite(natural)) natural = bed;
-    qlcg_hydrology_sample(w,idx,wx,wz,natural,&lf,&nw,1);
-    water_fill(w, temp, &nw, wx, wz, bed, wl, season_idx, &lf, out, out_ice);
-}
-
 void qlcg_sample_water_reference(const MacroWorld *w, float wx, float wz, int season_idx,
                        SurfaceWater *out, IceSite *out_ice) {
     if(!out) return;

@@ -18,6 +18,7 @@
 
 /* 生成可平铺材质：需 px*px*3 字节 */
 void qlcg_ground_tex_build(uint8_t *rgb, int px, float span, int band, uint32_t seed);
+void qlcg_ground_tex_build_bands(uint8_t *const rgb[QLCG_GROUND_BAND_N], int px, float span, uint32_t seed);
 void qlcg_cave_soil_build(uint8_t *rgb, int px, uint32_t seed);
 bool qlcg_ground_grain_build(uint8_t *rgba, uint32_t seed);
 bool qlcg_water_detail_build(uint8_t *rgba, uint32_t seed);

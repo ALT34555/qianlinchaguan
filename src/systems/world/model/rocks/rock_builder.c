@@ -39,7 +39,7 @@ static double rnd(RockBuilder *b) {
 }
 
 void qlcg_rock_push(RockBuilder *b, const double *pos, int n, LpRgb col,
-                    const double nrm[3], int mat, int raw) {
+                    int mat, int raw) {
     if (b->count >= b->cap) {
         int next = b->cap ? b->cap * 2 : 64;
         RockFace *nf = (RockFace *)realloc(b->faces, (size_t)next * sizeof(RockFace));
@@ -52,14 +52,13 @@ void qlcg_rock_push(RockBuilder *b, const double *pos, int n, LpRgb col,
     if (!f->pos) return;
     memcpy(f->pos, pos, (size_t)n * 3 * sizeof(double));
     f->n = n;
-    double s = raw ? 1.0 : qlcg_lp_shade_of(nrm[0], nrm[1], nrm[2]);
     /* 与 base 一致：每面消耗一次随机数做颜色微扰 */
     double k = 1.0 + (rnd(b) * 2.0 - 1.0) * COLOR_JITTER;
-    f->col[0] = (unsigned char)qlcg_lp_clamp_byte(col.r * s * k);
-    f->col[1] = (unsigned char)qlcg_lp_clamp_byte(col.g * s * k);
-    f->col[2] = (unsigned char)qlcg_lp_clamp_byte(col.b * s * k);
-    f->nrm[0] = nrm[0]; f->nrm[1] = nrm[1]; f->nrm[2] = nrm[2];
+    f->col[0] = col.r * k;
+    f->col[1] = col.g * k;
+    f->col[2] = col.b * k;
     f->mat = mat;
+    f->raw = raw;
     for (int i = 0; i < n; i++) track(b, f->pos[i * 3], f->pos[i * 3 + 1], f->pos[i * 3 + 2]);
     b->count++;
 }
@@ -67,9 +66,7 @@ void qlcg_rock_push(RockBuilder *b, const double *pos, int n, LpRgb col,
 void qlcg_rock_tri(RockBuilder *b, const double a[3], const double bb[3], const double c[3],
                    LpRgb color, int mat) {
     double pos[9] = { a[0], a[1], a[2], bb[0], bb[1], bb[2], c[0], c[1], c[2] };
-    double nrm[3];
-    qlcg_lp_face_normal(a, bb, c, nrm);
-    qlcg_rock_push(b, pos, 3, color, nrm, mat, 0);
+    qlcg_rock_push(b, pos, 3, color, mat, 0);
 }
 
 void qlcg_rock_quad(RockBuilder *b, const double a[3], const double bb[3],
@@ -164,17 +161,16 @@ void qlcg_rock_shell(RockBuilder *b, const RockShellOpts *o) {
             double tri[9] = { top[0], top[1], top[2],
                               top[i * 3 + 0], top[i * 3 + 1], top[i * 3 + 2],
                               top[(i + 1) * 3 + 0], top[(i + 1) * 3 + 1], top[(i + 1) * 3 + 2] };
-            qlcg_rock_push(b, tri, 3, col, up, m, 0);
+            qlcg_rock_push(b, tri, 3, col, m, 0);
         }
     }
     /* 底盖 */
     if (!(o->bottom_cap == 0.0)) {
-        double down[3] = { -up[0], -up[1], -up[2] };
         for (int i = 1; i < n - 1; i++) {
             double tri[9] = { bot[0], bot[1], bot[2],
                               bot[(i + 1) * 3 + 0], bot[(i + 1) * 3 + 1], bot[(i + 1) * 3 + 2],
                               bot[i * 3 + 0], bot[i * 3 + 1], bot[i * 3 + 2] };
-            qlcg_rock_push(b, tri, 3, bottom_color, down, mat, 0);
+            qlcg_rock_push(b, tri, 3, bottom_color, mat, 0);
         }
     }
     free(top);
@@ -226,20 +222,20 @@ void qlcg_rock_column(RockBuilder *b, const RockColumnOpts *o) {
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             double nrm[3];
-            qlcg_lp_face_normal(&ring_bot[i * 3], &ring_bot[j * 3], &ring_top[j * 3], nrm);
+            qlcg_lp_face_normal(&ring_bot[i * 3], &ring_top[j * 3], &ring_bot[j * 3], nrm);
             LpRgb col; int m;
             crust_face(s * 0x40 + i, seg_color, nrm, mat, o->has_crust ? &o->crust : NULL, &col, &m, 1.0);
-            qlcg_rock_quad(b, &ring_bot[i * 3], &ring_bot[j * 3], &ring_top[j * 3], &ring_top[i * 3], col, m);
+            qlcg_rock_tri(b,&ring_bot[i*3],&ring_top[j*3],&ring_bot[j*3],col,m);
+            qlcg_rock_tri(b,&ring_bot[i*3],&ring_top[i*3],&ring_top[j*3],col,m);
         }
         LpRgb face_col = (s == segs - 1) ? tip_color : mixc(color, tip_color, t1 * 0.6);
-        double upv[3] = { 0.0, 1.0, 0.0 };
         for (int i = 1; i < n - 1; i++) {
             LpRgb col; int m;
-            crust_face(0x200 + s * 0x40 + i, face_col, upv, mat, o->has_crust ? &o->crust : NULL, &col, &m, 1.0);
-            double tri[9] = { ring_top[0], ring_top[1], ring_top[2],
-                              ring_top[i * 3 + 0], ring_top[i * 3 + 1], ring_top[i * 3 + 2],
-                              ring_top[(i + 1) * 3 + 0], ring_top[(i + 1) * 3 + 1], ring_top[(i + 1) * 3 + 2] };
-            qlcg_rock_push(b, tri, 3, col, upv, m, 0);
+            const double *a=ring_top,*c=ring_top+3*i,*b2=c+3;
+            double normal[3];
+            qlcg_lp_face_normal(a,b2,c,normal);
+            crust_face(0x200 + s * 0x40 + i, face_col, normal, mat, o->has_crust ? &o->crust : NULL, &col, &m, 1.0);
+            qlcg_rock_tri(b,a,b2,c,col,m);
         }
         cx = next_x;
         cz = next_z;
@@ -365,12 +361,11 @@ void qlcg_rock_blob(RockBuilder *b, const RockBlobOpts *o) {
 
 void qlcg_rock_build(RockBuilder *b, RockGeometry *out) {
     memset(out, 0, sizeof(*out));
-    int vertex_count = 0, index_count = 0;
-    for (int i = 0; i < b->count; i++) {
-        vertex_count += b->faces[i].n;
+    int index_count = 0;
+    for (int i = 0; i < b->count; i++)
         index_count += (b->faces[i].n - 2) * 3;
-    }
-    if (vertex_count <= 0 || index_count <= 0) return;
+    if (index_count <= 0) return;
+    const int vertex_count = index_count;
 
     out->positions = (float *)malloc((size_t)vertex_count * 3 * sizeof(float));
     out->normals = (float *)malloc((size_t)vertex_count * 3 * sizeof(float));
@@ -384,15 +379,14 @@ void qlcg_rock_build(RockBuilder *b, RockGeometry *out) {
     out->index_count = index_count;
     out->triangle_count = index_count / 3;
 
-    int v = 0, idx = 0;
+    int idx = 0;
     double snow_points[ROCK_SNOW_SITES][3] = {0};
     for (int mat = 0; mat < 4; mat++) {
         int start = idx;
         for (int fi = 0; fi < b->count; fi++) {
-            RockFace *f = &b->faces[fi];
+            const RockFace *f = &b->faces[fi];
             if (f->mat != mat) continue;
             int n = f->n;
-            for (int i = 0; i < n * 3; i++) out->positions[v * 3 + i] = (float)f->pos[i];
             double nrm[3];
             qlcg_lp_face_normal(&f->pos[0], &f->pos[3], &f->pos[6], nrm);
             if (nrm[1] >= 0.42) {
@@ -403,20 +397,21 @@ void qlcg_rock_build(RockBuilder *b, RockGeometry *out) {
                 if (center[1] > snow_points[quadrant][1])
                     memcpy(snow_points[quadrant], center, sizeof(center));
             }
-            for (int i = 0; i < n; i++) {
-                out->normals[(v + i) * 3 + 0] = (float)nrm[0];
-                out->normals[(v + i) * 3 + 1] = (float)nrm[1];
-                out->normals[(v + i) * 3 + 2] = (float)nrm[2];
-                out->colors[(v + i) * 3 + 0] = f->col[0];
-                out->colors[(v + i) * 3 + 1] = f->col[1];
-                out->colors[(v + i) * 3 + 2] = f->col[2];
-            }
             for (int i = 2; i < n; i++) {
-                out->indices[idx++] = (uint32_t)v;
-                out->indices[idx++] = (uint32_t)(v + i - 1);
-                out->indices[idx++] = (uint32_t)(v + i);
+                const double *triangle[3] = {f->pos,f->pos+3*(i-1),f->pos+3*i};
+                qlcg_lp_face_normal(triangle[0],triangle[1],triangle[2],nrm);
+                double shade=f->raw?1.0:qlcg_lp_shade_of(nrm[0],nrm[1],nrm[2]);
+                unsigned char color[3];
+                for(int axis=0;axis<3;axis++) color[axis]=(unsigned char)qlcg_lp_clamp_byte(f->col[axis]*shade);
+                for (int j = 0; j < 3; j++,idx++) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        out->positions[3*idx+axis]=(float)triangle[j][axis];
+                        out->normals[3*idx+axis]=(float)nrm[axis];
+                        out->colors[3*idx+axis]=color[axis];
+                    }
+                    out->indices[idx]=(uint32_t)idx;
+                }
             }
-            v += n;
         }
         if (idx > start) {
             out->group_mat[out->group_n] = mat;

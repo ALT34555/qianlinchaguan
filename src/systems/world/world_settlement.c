@@ -5,12 +5,14 @@
 #include "world_infinite.h"
 #include "world_civ_economy.h"
 #include "world_claims.h"
+#include "world_polity.h"
 #include "world_delta.h"
 #include "surface_stream.h"
 #include "model/buildings/building_model.h"
 #include "../dolls/doll_life.h"
 #include "core/math_util.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 int qlcg_settlement_claim_type(const MacroWorld *w,int cx,int cz) {
@@ -30,7 +32,7 @@ const TerritoryFaction *qlcg_settlement_chunk(const MacroWorld *w,int cx,int cz)
     if(!w||!w->opt.artificial_enabled) return NULL;
     if(w->chunk_claims) {
         QlcgCivTerritory territory;
-        return qlcg_civ_territory_at(w,cx,cz,&territory)&&territory.type==QLCG_FLAG_CHUNK?territory.faction:NULL;
+        return qlcg_civ_territory_at(w,cx,cz,&territory)&&territory.type==QLCG_CENTER_CHUNK?territory.faction:NULL;
     }
     double x=((double)cx+.5)*CHUNK_SIZE,z=((double)cz+.5)*CHUNK_SIZE,lx=x,lz=z;
     const MacroWorld *owner=qlcg_world_flat(w)?qlcg_infinite_resolve(w,x,z,&lx,&lz):w;
@@ -42,13 +44,13 @@ const TerritoryFaction *qlcg_settlement_chunk(const MacroWorld *w,int cx,int cz)
         int id=cell>=0&&cell<owner->cell_count?owner->claim_faction[cell]:-1;
         if(id>=0&&id<owner->faction_count) {
             const TerritoryFaction *f=owner->factions+id;int dx=fx-f->cx;
-            if(f->active&&fz==f->cz&&(dx==0||(!qlcg_world_flat(owner)&&period>0&&dx%period==0))) return f;
+            if(qlcg_faction_has_territory(f)&&fz==f->cz&&(dx==0||(!qlcg_world_flat(owner)&&period>0&&dx%period==0))) return f;
         }
     }
     for(int i=0;i<owner->faction_count;i++) {
         const TerritoryFaction *f=owner->factions+i;
         int dx=fx-f->cx;
-        if(f->active&&fz==f->cz&&(dx==0||(!qlcg_world_flat(owner)&&period>0&&dx%period==0))) return f;
+        if(qlcg_faction_has_territory(f)&&fz==f->cz&&(dx==0||(!qlcg_world_flat(owner)&&period>0&&dx%period==0))) return f;
     }
     return NULL;
 }
@@ -113,9 +115,88 @@ bool qlcg_settlement_part_base(const RegionData *chunk,const QlcgSettlementPart 
         *height=p->base_y;*dx=p->slope_x;*dz=p->slope_z;
         return true;
     }
+    float x,z;
+    if (qlcg_compound_manor_offset(p,&x,&z)) {
+        if (!qlcg_settlement_base(chunk,p->x-x,p->z-z,height,dx,dz)) return false;
+        *height+=x*(*dx)+z*(*dz);
+        return true;
+    }
     if (!qlcg_settlement_base(chunk,p->x,p->z,height,dx,dz)) return false;
     if (p->flags&QLCG_PART_FLAT) *dx=*dz=0;
     return true;
+}
+
+static float anchor_surface(const RegionData *chunk,const QlcgSettlementPart *p,float x,float z) {
+    float c=cosf(p->yaw),s=sinf(p->yaw);
+    return qlcg_region_height_at(chunk,p->x+(c*x-s*z)*p->scale,p->z+(s*x+c*z)*p->scale);
+}
+
+QlcgGroundPose qlcg_settlement_ground_pose(const RegionData *chunk,const QlcgSettlementPart *part,
+    const QlcgBuildingModel *model,unsigned index) {
+    if(!chunk || !model->grounding || !index || index>model->grounding->anchor_count) return (QlcgGroundPose){0};
+    const QlcgBuildingGround *anchor=model->grounding->anchors+index-1;
+    if(anchor->mode==QLCG_GROUND_DRAPE) return (QlcgGroundPose){.mode=anchor->mode};
+    if(anchor->mode==QLCG_GROUND_HEM)
+        return (QlcgGroundPose){anchor->bottom,1.f/(anchor->top-anchor->bottom),anchor->mode};
+    float surface=anchor_surface(chunk,part,anchor->x,anchor->z);
+    if(!isfinite(surface)) return (QlcgGroundPose){0};
+    /* 上坡柱脚留隙且屋架保持整体 */
+    for(size_t i=0;i<model->grounding->anchor_count;i++) {
+        const QlcgBuildingGround *foot=model->grounding->anchors+i;
+        if(foot->mode!=QLCG_GROUND_FOOT || foot->x!=anchor->x || foot->z!=anchor->z) continue;
+        const float land=anchor_surface(chunk,part,foot->foot_x,foot->foot_z);
+        if(isfinite(land))
+            surface=fmaxf(surface,land+(foot->bottom-foot->top)*part->scale+.025f);
+    }
+    if(anchor->mode==QLCG_GROUND_RIGID)
+        return (QlcgGroundPose){surface+part->y,part->scale,anchor->mode};
+    const float contact=anchor_surface(chunk,part,anchor->foot_x,anchor->foot_z);
+    if(!isfinite(contact) || anchor->top<=anchor->bottom) return (QlcgGroundPose){0};
+    const float top=surface+part->y+anchor->top*part->scale;
+    const float bottom=contact+part->y+anchor->bottom*part->scale;
+    const float step=(top-bottom)/(anchor->top-anchor->bottom);
+    return (QlcgGroundPose){bottom-step*anchor->bottom,step,anchor->mode};
+}
+
+float qlcg_settlement_ground_y(const RegionData *chunk,const QlcgSettlementPart *part,
+    QlcgGroundPose pose,float x,float y,float z,float fallback) {
+    if(pose.mode==QLCG_GROUND_HEM) {
+        const float weight=qlcg_clampf(1.f-(y-pose.intercept)*pose.step,0.f,1.f);
+        if(!weight) return fallback;
+        const float ground=qlcg_region_height_at(chunk,part->x+x,part->z+z);
+        const float hem=ground+part->y+y*part->scale-.02f;
+        return isfinite(ground)?fallback+(hem-fallback)*weight:fallback;
+    }
+    if(pose.mode==QLCG_GROUND_DRAPE) {
+        const float at=qlcg_region_height_at(chunk,part->x+x,part->z+z);
+        return isfinite(at)?at+part->y+y*part->scale:fallback;
+    }
+    return pose.mode?pose.intercept+pose.step*y:fallback;
+}
+
+float *qlcg_settlement_grounded_positions(const RegionData *chunk,const QlcgSettlementPart *part,
+    const QlcgBuildingModel *model,float base,float dx,float dz) {
+    if(!chunk || !model->grounding || !(part->scale>0)) return NULL;
+    const LpGeometry *geometry=model->geometry;
+    float *positions=malloc((size_t)geometry->vertex_count*3*sizeof(*positions));
+    if(!positions) return NULL;
+    const float c=cosf(part->yaw),s=sinf(part->yaw),scale=part->scale;
+    int draw=0,end=0;
+    QlcgGroundPose pose={0};
+    for(int i=0;i<geometry->index_count;i++) {
+        while(i>=end && draw<model->draw_count) {
+            const QlcgBuildingDraw *range=model->draws+draw++;
+            end=range->start+range->count;
+            pose=qlcg_settlement_ground_pose(chunk,part,model,range->ground);
+        }
+        const unsigned vertex=3*geometry->indices[i];
+        const float *point=geometry->positions+vertex;
+        const float x=(c*point[0]-s*point[2])*scale,z=(s*point[0]+c*point[2])*scale;
+        const float y=qlcg_settlement_ground_y(chunk,part,pose,x,point[1],z,
+            base+scale*point[1]+dx*x+dz*z);
+        positions[vertex]=point[0];positions[vertex+1]=(y-base)/scale;positions[vertex+2]=point[2];
+    }
+    return positions;
 }
 
 const QlcgDollLifeCamp *qlcg_settlement_auto_tea(const MacroWorld *world,const RegionData *chunk,
@@ -258,7 +339,13 @@ static inline const BuildingCollider *building_collider_at(BuildingColliderView 
 bool qlcg_building_collider_at(const QlcgBuildingModel *model,int ordinal,BuildingCollider *out) {
     BuildingCollider fallback;
     BuildingColliderView view=building_colliders(model,&fallback);
-    if(!out || ordinal<0 || ordinal>=view.count)return false;
+    if(!out || ordinal<0)return false;
+    if(ordinal>=view.count) {
+        const unsigned at=(unsigned)(ordinal-view.count);
+        if(!model || !model->grounding || at>=model->grounding->collider_count) return false;
+        *out=model->grounding->colliders[at].box;
+        return true;
+    }
     const BuildingCollider *box=building_collider_at(view,ordinal,out);
     if(box!=out)*out=*box;
     return true;
@@ -267,11 +354,10 @@ bool qlcg_building_collider_at(const QlcgBuildingModel *model,int ordinal,Buildi
 bool qlcg_settlement_yard_footprint(const QlcgSettlementPart *part,float center[2],float half[2]) {
     const QlcgBuildingModel *model=qlcg_lot_model(part->model);
     if(!model||model->kind!=QLCG_BUILDING_YARD)return false;
-    BuildingCollider fallback,temp;
-    BuildingColliderView boxes=building_colliders(model,&fallback);
+    BuildingCollider temp;
     float min_x=INFINITY,min_z=INFINITY,max_x=-INFINITY,max_z=-INFINITY;
-    for(int i=0;i<boxes.count;i++) {
-        const BuildingCollider *box=building_collider_at(boxes,i,&temp);
+    for(int i=0;qlcg_building_collider_at(model,i,&temp);i++) {
+        const BuildingCollider *box=&temp;
         if(box->top<=.01f || box->bottom>=1.7f)continue;
         min_x=fminf(min_x,box->x-box->half_x);max_x=fmaxf(max_x,box->x+box->half_x);
         min_z=fminf(min_z,box->z-box->half_z);max_z=fmaxf(max_z,box->z+box->half_z);
@@ -345,7 +431,7 @@ QlcgSeatKind qlcg_settlement_seat_socket(const char *name) {
     return QLCG_SEAT_NONE;
 }
 
-static bool query_part_seat(const QlcgBuildingModel *model,const QlcgSettlementPart *part,float lx,float lz,
+static bool query_part_seat(const RegionData *chunk,const QlcgBuildingModel *model,const QlcgSettlementPart *part,float lx,float lz,
                             float y,float base,float dx,float dz,bool picking,QlcgSeatMount *out) {
     float c=cosf(part->yaw),s=sinf(part->yaw);
     for (int i=0;i<model->socket_count;i++) {
@@ -354,8 +440,11 @@ static bool query_part_seat(const QlcgBuildingModel *model,const QlcgSettlementP
         if (!kind) continue;
         const float *p=socket->position,*q=socket->quaternion;
         float x=(float)(p[0]*c-p[2]*s)*part->scale,z=(float)(p[0]*s+p[2]*c)*part->scale;
-        float floor=base+part->y+x*dx+z*dz+socket->seat_floor*part->scale;
-        float top=floor+((float)p[1]-socket->seat_floor)*part->scale;
+        const QlcgGroundPose pose=qlcg_settlement_ground_pose(chunk,part,model,socket->ground);
+        const float socket_base=base+part->y+x*dx+z*dz;
+        float floor=qlcg_settlement_ground_y(chunk,part,pose,x,socket->seat_floor,z,
+            socket_base+socket->seat_floor*part->scale);
+        float top=qlcg_settlement_ground_y(chunk,part,pose,x,p[1],z,socket_base+p[1]*part->scale);
         float angle=(float)atan2(2*(q[3]*q[1]+q[0]*q[2]),1-2*(q[1]*q[1]+q[0]*q[0]));
         QlcgSeatMount candidate={kind,part->x+x,top,part->z+z,floor,part->yaw-angle+QLCG_PI,false};
         if (!seat_near(lx,y,lz,&candidate,picking,part->scale)) continue;
@@ -417,21 +506,28 @@ static float query_lot(const MacroWorld *w,const RegionData *chunk,const QlcgLot
 
         BuildingCollider door,temp;
         BuildingColliderView boxes=building_colliders(model,&door);
-        if(!boxes.count && !(seat && model->socket_count))continue;
-        const QlcgSettlementPart *parent=part;
+        const int grounded=model->grounding?(int)model->grounding->collider_count:0;
+        if(!boxes.count && !grounded && !(seat && model->socket_count))continue;
+        const QlcgSettlementPart *parent=parts+i;
         while(parent->parent>=0) parent=&parts[parent->parent];
         float base,dx,dz;
         if(!qlcg_settlement_part_base(chunk,parent,&base,&dx,&dz)) continue;
-        if (seat && query_part_seat(model,part,lx,lz,(lo+hi)*.5f,
+        if (seat && query_part_seat(chunk,model,part,lx,lz,(lo+hi)*.5f,
                                    base+(part->x-parent->x)*dx+(part->z-parent->z)*dz,dx,dz,half>0,seat)) {
             seat_occupancy(w,chunk,seat);
             return 1;
         }
         float y=base+(lx-parent->x)*dx+(lz-parent->z)*dz+part->y;
-        for(int j=0;j<boxes.count;j++) {
-            const BuildingCollider *box=building_collider_at(boxes,j,&temp);
+        for(int j=0;j<boxes.count+grounded;j++) {
+            const QlcgGroundCollider *anchored=j>=boxes.count?model->grounding->colliders+j-boxes.count:NULL;
+            const BuildingCollider *box=anchored?&anchored->box:building_collider_at(boxes,j,&temp);
             if(!collider_overlaps(box,local_x,local_z,margin))continue;
             float bottom=y+box->bottom*part->scale,top=y+box->top*part->scale;
+            if(anchored) {
+                const QlcgGroundPose pose=qlcg_settlement_ground_pose(chunk,part,model,anchored->ground);
+                bottom=qlcg_settlement_ground_y(chunk,part,pose,hx,box->bottom,hz,bottom);
+                top=qlcg_settlement_ground_y(chunk,part,pose,hx,box->top,hz,top);
+            }
             if(query==BUILDING_OVERLAP && lo<top-epsilon && hi>bottom+epsilon) {
                 if(workbench && !parts[i].planned && !parts[i].work_left) {
                     const QlcgBuildingItem *item=qlcg_building_item_from_handle(part->model);

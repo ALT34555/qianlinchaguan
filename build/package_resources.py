@@ -2,6 +2,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -23,12 +24,21 @@ parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
 source=args.source.resolve()
 output=args.output.resolve()
-if source==output or (source in output.parents and output.relative_to(source).parts[0]!='obj' and '902temp' not in output.parts):
+if source==output or source in output.parents and '902temp' not in output.parts:
     raise SystemExit('Package output must be outside the source tree')
 manifest_file=output/'resources.json'
 previous=json.loads(manifest_file.read_bytes()) if manifest_file.exists() else {}
 managed={entry['path']:entry for entry in previous.get('files',[])}
 allowed={'.json','.blm','.png','.ico','.ttf','.otf'}
+buildings=source/'src/systems/world/model/buildings'
+def released_mesh(path):
+    if path.parent.name=='manors':
+        return (buildings/path.stem.split('_')[0]/path.stem/'manor/models.inc').is_file()
+    header=buildings/(path.stem+'.inc')
+    if path.stem.endswith(('_buildings','_sites')) and header.is_file():
+        return bool(re.search(r'^#include "(?:house|tent|temple|flag)/',header.read_text(encoding='utf-8'),re.M))
+    return True
+
 paths=list((source/'content').rglob('*'))
 paths+=list((source/'src/systems/world/model').rglob('*.png'))
 example=source/'userdata/mods/l10n/ja'
@@ -44,6 +54,8 @@ for path in sorted(paths):
     if not path.is_file() or suffix not in allowed:
         continue
     logical=example_paths.get(path, path.relative_to(source).as_posix())
+    if logical.startswith('content/data/world/') and suffix=='.blm' and not released_mesh(path):
+        continue
     if logical.casefold() in seen:
         raise SystemExit('Case-colliding asset: '+logical)
     seen.add(logical.casefold())

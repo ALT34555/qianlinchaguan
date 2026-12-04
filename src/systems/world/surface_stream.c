@@ -400,6 +400,9 @@ RegionData *qlcg_region_sample(const MacroWorld *w, int cx, int cz,
     RegionData *reg = calloc(1, sizeof(*reg));
     RegionStream *st = calloc(1, sizeof(*st));
     if (!reg || !st) { free(reg); free(st); return NULL; }
+    /* 仅场景线程创建区域 */
+    static uint64_t next_identity;
+    st->identity = ++next_identity;
     reg->stream = st;
     reg->water_world=w;
     reg->center_cx = cx; reg->center_cz = cz;

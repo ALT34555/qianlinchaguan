@@ -1,6 +1,7 @@
 #include "atlas/atlas_vegetation.h"
 /* 世界生命周期：生成 / 进入 / 载入 / 空降 */
 #include "app/app_state.h"
+#include "ui/pages/game/army_ui.h"
 #include "systems/world/world_water_claims.h"
 #include "systems/world/world_caves.h"
 #include "app/app_doll_control.h"
@@ -128,6 +129,7 @@ void app_toggle_world_view(void) {
 }
 
 void app_release_world(void) {
+    game_army_ui_reset();
     app_reset_tutorial_toasts(true);
     game_build_close();
     game_doll_panel_close();

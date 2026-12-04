@@ -107,7 +107,7 @@ typedef struct {
 
 typedef struct {
     int16_t parent[MAX_FACTIONS],order[MAX_FACTIONS];
-    uint8_t depth[MAX_FACTIONS],children[MAX_FACTIONS];
+    uint8_t depth[MAX_FACTIONS];
     int count,groups;
     int64_t length;
 } Crown;
@@ -183,8 +183,8 @@ static void grow_crown(Assembly *s,int root,int quota,int style) {
     offer(s,root,style,&queued);
     while (queued && t->count<quota) {
         Link e=s->graph->links[pop(s->heap,&queued).link];
-        if (t->depth[e.b] || t->children[e.a]>=4) continue;
-        t->parent[e.b]=(int16_t)e.a;t->depth[e.b]=t->depth[e.a]+1;t->children[e.a]++;
+        if (t->depth[e.b]) continue;
+        t->parent[e.b]=(int16_t)e.a;t->depth[e.b]=t->depth[e.a]+1;
         t->order[t->count++]=(int16_t)e.b;t->length+=e.distance;
         if (s->world->civ_sites[e.b].group!=group) t->groups=1;
         offer(s,e.b,style,&queued);

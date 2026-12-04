@@ -348,8 +348,6 @@ static void tunnel_field(QlCodec *io,const MacroWorld *w,QlcgTunnelShortcut *tun
     if (w && (!qlcg_claims_canonical(w,&cx,tunnel->cz) || cx!=tunnel->cx)) io->ok=false;
 }
 
-enum { CARAVAN_FLAG_ISSUED_BIT=0x80 };
-
 static void caravan_fields(QlCodec *io,QlcgDollLifeCamp *camp,const MacroWorld *w) {
     QlcgCaravan *g=&camp->caravan;
     g->members=resident_mask(io,g->members);
@@ -362,12 +360,22 @@ static void caravan_fields(QlCodec *io,QlcgDollLifeCamp *camp,const MacroWorld *
     {
         g->wagon=qlcg_io_bool(io,g->wagon);
         g->road_minutes=qlcg_io_i32(io,g->road_minutes);
-        if(g->road_minutes<0) io->ok=false;
+        g->road_camp_step=qlcg_io_i32(io,g->road_camp_step);
+        if(g->road_minutes<0 || g->road_camp_step<0 || g->road_camp_step>g->road_minutes) io->ok=false;
     }
-    if (qlcg_lot_tent_half(g->tent_style)<=0) io->ok=false;
-    uint8_t phase=(uint8_t)qlcg_io_uint(io,g->phase|(g->flag_issued?CARAVAN_FLAG_ISSUED_BIT:0),1);
-    g->phase=phase&~CARAVAN_FLAG_ISSUED_BIT;
-    g->flag_issued=(phase&CARAVAN_FLAG_ISSUED_BIT)!=0;
+    if (!qlcg_lot_tent_for(g->tent_style,false)) io->ok=false;
+    g->phase=(uint8_t)qlcg_io_uint(io,g->phase,1);
+    g->home_faction=camp->faction_id;
+    g->resume_phase=(uint8_t)qlcg_io_uint(io,g->resume_phase,1);
+    g->travel_steps=(uint8_t)qlcg_io_uint(io,g->travel_steps,1);
+    g->packed_flag=qlcg_io_bool(io,g->packed_flag);
+    g->flag_x=qlcg_io_f32(io,g->flag_x);g->flag_z=qlcg_io_f32(io,g->flag_z);
+    g->center_paid=qlcg_io_i32(io,g->center_paid);
+    g->center_complete_day=qlcg_io_f64(io,g->center_complete_day);
+    if (g->resume_phase>CARAVAN_HOME || !isfinite(g->flag_x) || !isfinite(g->flag_z) ||
+        fabsf(g->flag_x)>CHUNK_SIZE*.5f || fabsf(g->flag_z)>CHUNK_SIZE*.5f ||
+        g->center_paid<0 || g->center_paid>QLCG_CIV_RESOURCE_MAX || !isfinite(g->center_complete_day) ||
+        (g->phase!=CARAVAN_CAMPED && g->center_paid) || (g->phase==CARAVAN_CAMPED && g->packed_flag)) io->ok=false;
     g->cx=qlcg_io_i32(io,g->cx);g->cz=qlcg_io_i32(io,g->cz);
     g->goal_x=qlcg_io_i32(io,g->goal_x);g->goal_z=qlcg_io_i32(io,g->goal_z);
     g->next_minute=minute_field(io,g->next_minute);
@@ -391,9 +399,11 @@ static void caravan_fields(QlCodec *io,QlcgDollLifeCamp *camp,const MacroWorld *
         if (r->id==g->leader_id && qlcg_doll_named(r)) chief=true;
     }
     if (!chief || (g->members&~camp->active_slots) || g->phase>CARAVAN_HOME || g->next_minute<0 ||
-        (g->phase==CARAVAN_CAMPED && (g->length || g->cx!=g->goal_x || g->cz!=g->goal_z)) ||
-        (g->phase==CARAVAN_JOIN && !g->destination[0]) ||
-        (g->phase==CARAVAN_HOME && strcmp(g->destination,camp->faction_uid))) io->ok=false;
+        (g->phase==CARAVAN_CAMPED && (g->length || (g->resume_phase==CARAVAN_CAMPED &&
+          (g->cx!=g->goal_x || g->cz!=g->goal_z)))) ||
+        ((g->phase==CARAVAN_JOIN || (g->phase==CARAVAN_CAMPED && g->resume_phase==CARAVAN_JOIN)) && !g->destination[0]) ||
+        ((g->phase==CARAVAN_HOME || (g->phase==CARAVAN_CAMPED && g->resume_phase==CARAVAN_HOME)) &&
+         strcmp(g->destination,camp->faction_uid))) io->ok=false;
     if (w) {
         int x=g->cx,gx=g->goal_x;
         if (!qlcg_claims_canonical(w,&x,g->cz) || x!=g->cx ||
@@ -614,6 +624,7 @@ static bool write_independents(QlCodec *io,const MacroWorld *w,uint32_t count,Re
     for (const QlcgDollLifeResident *item=w->independent;item && io->ok;item=item->next_independent) {
         QlcgDollLifeResident r=*item;
         resident_record(io,&r,w->clan_serial,block);
+        qlcg_io_string(io,r.affiliation,sizeof(r.affiliation));
     }
     return io->ok;
 }
@@ -622,14 +633,14 @@ static bool keeps_unique_item(const Inventory *inv) {
     if (!inventory_has_items(inv)) return false;
     for (int i=0;i<INV_SLOT_COUNT;i++) {
         InventoryItem item=inventory_equipped(inv,(InventorySlot)i);
-        if (item==INV_ITEM_FLAG || item>=INV_BUILTIN_END) return true;
+        if (item==INV_ITEM_FLAG || item==INV_ITEM_TIGER_TALLY || item==INV_ITEM_SCEPTER || item>=INV_BUILTIN_END) return true;
     }
     for (int grid=INV_GRID_PACK;grid<=INV_GRID_POCKET;grid++) {
         int width,height;
         inventory_grid_dimensions(inv,grid,&width,&height);
         for (int z=0;z<height;z++) for (int x=0;x<width;x++) {
             InventoryItem item=inventory_grid_item(inv,grid,x,z);
-            if (item==INV_ITEM_FLAG || item>=INV_BUILTIN_END) return true;
+            if (item==INV_ITEM_FLAG || item==INV_ITEM_TIGER_TALLY || item==INV_ITEM_SCEPTER || item>=INV_BUILTIN_END) return true;
         }
     }
     return false;
@@ -642,6 +653,7 @@ bool qlcg_doll_life_identity_retained(const MacroWorld *w,const TerritoryFaction
     bool saved_host=host_here && host.id==r->id && !strcmp(host.camp_uid,f->uid);
     int32_t today=qlcg_doll_game_day(w->life_minute);
     return qlcg_doll_contact_age(r,today)<=7 || r->following_player || r->battle_opponent.id ||
+        qlcg_doll_reputation_active(r,today) ||
         r->family_id || r->home_bound || qlcg_doll_named(r) || r->travelled || r->controlled ||
         r->mined || r->cave_mode || r->cave_feet || saved_host || r->id==f->leader_id || r->placed ||
         inventory_has_custom_data(&r->inventory) || inventory_overloaded(&r->inventory) ||
@@ -654,7 +666,27 @@ bool qlcg_doll_life_resident_retained(const MacroWorld *w,const TerritoryFaction
         r->task==DOLL_LIFE_RECOVER || r->combat.struck || r->prayer.completed;
 }
 
-bool qlcg_doll_life_write_retained(FILE *file,const MacroWorld *w,const uint32_t *retained) {
+static uint32_t saved_residents(const MacroWorld *w,const TerritoryFaction *f,const QlcgDollLifeCamp *camp) {
+    uint32_t mask=qlcg_doll_away(camp);
+    uint32_t heir=qlcg_doll_heir(w,f,camp);
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
+        const QlcgDollLifeResident *r=camp->residents+i;
+        if (qlcg_doll_life_resident_retained(w,f,r) || inventory_has_items(&r->inventory) ||
+            r->gestation_minutes || r->work_lease || r->work.active || r->physiology_rest ||
+            r->id==camp->guard_owner || r->id==camp->chair_owner || r->id==heir ||
+            r->combat.quiet || r->combat.bleeding || r->combat.unconscious)
+            mask|=1u<<i;
+    }
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (mask&(1u<<i)) {
+        const QlcgDollLifeResident *r=camp->residents+i;
+        if (!r->partner_id || (!r->closeness && r->task!=DOLL_LIFE_TEA)) continue;
+        for (int j=0;j<QLCG_LIFE_RESIDENTS;j++) if ((camp->active_slots&(1u<<j)) &&
+            camp->residents[j].id==r->partner_id) {mask|=1u<<j;break;}
+    }
+    return mask&camp->active_slots;
+}
+
+bool qlcg_doll_life_write(FILE *file,const MacroWorld *w) {
     unsigned count=0;
     uint32_t masks[MAX_FACTIONS]={0};
     uint32_t independents=0;
@@ -664,15 +696,7 @@ bool qlcg_doll_life_write_retained(FILE *file,const MacroWorld *w,const uint32_t
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(w,i);
         if (!camp) continue;
         ++count;
-        for (int j=0;j<QLCG_LIFE_RESIDENTS;j++) {
-            uint32_t bit=1u<<j;
-            if (!(camp->active_slots&bit)) continue;
-            const QlcgDollLifeResident *r=camp->residents+j;
-            bool keep=w->doll_tiered || (retained?(retained[i]&bit)!=0:
-                ((w->districts && f->level) || qlcg_doll_life_resident_retained(w,f,r)));
-            if (!keep) continue;
-            masks[i]|=bit;
-        }
+        masks[i]=saved_residents(w,f,camp);
     }
     long begin=qlcg_section_begin_ver(file,"DLL4",QLCG_DOLL_SAVE_VERSION);
     if (begin<0) return false;
@@ -730,7 +754,7 @@ bool qlcg_doll_life_write_retained(FILE *file,const MacroWorld *w,const uint32_t
     }
     qlcg_doll_family_write(&io,w);
     write_caves(&io,w);
-    return io.ok && qlcg_section_finish(file,begin);
+    return io.ok && qlcg_section_finish(file,begin) && qlcg_doll_reputation_write(file,w,masks);
 }
 
 static bool sample_demographics(CampDemographics *people,unsigned total,uint32_t *rng,QlcgDollLifeResident *r) {
@@ -827,10 +851,6 @@ static bool refill(MacroWorld *world,QlcgDollLifeCamp *c,uint32_t retained,int64
     return !fillers;
 }
 
-bool qlcg_doll_life_write(FILE *file,const MacroWorld *w) {
-    return qlcg_doll_life_write_retained(file,w,NULL);
-}
-
 static bool clan_at_home(const MacroWorld *w,const QlcgDollLifeResident *r) {
     return !w || !r->clan.serial || (r->clan.plane_x==w->opt.plane_x && r->clan.plane_z==w->opt.plane_z);
 }
@@ -843,6 +863,7 @@ static void read_independents(QlCodec *io,MacroWorld *stage,const MacroWorld *w,
     for (unsigned i=0;i<count && io->ok;i++) {
         QlcgDollLifeResident r={0};
         resident_record(io,&r,stage->clan_serial,block);
+        qlcg_io_string(io,r.affiliation,sizeof(r.affiliation));
         restore_sim_clock(io,stage,&r);
         if (!io->ok || r.id<=previous || !clan_at_home(w,&r)) {
             io->ok=false;
@@ -953,13 +974,16 @@ bool qlcg_doll_life_read(FILE *file,long limit,MacroWorld *w,const char owners[M
         }
         if (io.ok) io.ok=qlcg_doll_family_reindex(stage,false);
     }
-    bool ok=io.ok && ftell(file)==end;
+    uint32_t retained[MAX_FACTIONS];
+    for (size_t i=0;i<MAX_FACTIONS;i++) retained[i]=caves[i].residents;
+    bool ok=io.ok && ftell(file)==end && qlcg_doll_reputation_read(file,limit,stage,retained,w!=NULL);
     if (w && ok) {
         qlcg_doll_life_free(w);
         w->doll_life=stage->doll_life;stage->doll_life=NULL;
         w->caravan_sites=stage->caravan_sites;stage->caravan_sites=NULL;
         w->caravan_revision++;
         w->doll_family=stage->doll_family;stage->doll_family=NULL;
+        w->doll_reputation=stage->doll_reputation;stage->doll_reputation=NULL;
         w->independent=stage->independent;stage->independent=NULL;
         w->placed_count=stage->placed_count;w->independent_serial=stage->independent_serial;
         w->clan_serial=stage->clan_serial;

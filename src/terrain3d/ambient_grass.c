@@ -21,11 +21,11 @@ const QlcgGrassShape qlcg_grass_seasons[4] = {
 static const float WORLD_DENSITY[4] = {0.43f, 1.00f, 0.20f, 0.00f};
 
 static void grass_attributes(void) {
-    const int widths[] = {3, 2, 4, 4, 4, 1, 4};
+    const int widths[] = {3, 2, 4, 4, 1, 1, 4};
     const size_t members[] = {
         offsetof(QlcgGrassInstance, x), offsetof(QlcgGrassInstance, rot),
         offsetof(QlcgGrassInstance, root), offsetof(QlcgGrassInstance, tip),
-        offsetof(QlcgGrassInstance, norm), offsetof(QlcgGrassInstance, season),
+        offsetof(QlcgGrassInstance, norm)+3, offsetof(QlcgGrassInstance, season),
         offsetof(QlcgGrassInstance, water)
     };
     for (GLuint i = 0; i < sizeof(members) / sizeof(*members); ++i) {
@@ -239,6 +239,7 @@ typedef struct {
     QlcgGrassInstance *instances, *visible;
     const MacroWorld *world;
     const RegionStream *stream;
+    uint64_t stream_identity;
     uint64_t revision;
     uint8_t cover[WAVE_MASK_SIZE * WAVE_MASK_SIZE];
     GrassCoverTile tiles[WAVE_CHUNKS * WAVE_CHUNKS];
@@ -256,6 +257,7 @@ typedef struct TerrainGrass {
     TerrainGrassWave *wave;
     uint64_t nearby_revision;
     const RegionStream *stream;
+    uint64_t stream_identity;
     double anchor_x, anchor_z;
     float x, z, distance;
     int day, forced, count;
@@ -368,7 +370,6 @@ static void grass_instance(QlcgGrassInstance *out, const GrassTuft *p, const Reg
     for (int j = 0; j < 3; j++) {
         out->root[j] = qlcg_grass_unorm(root[j]);
         out->tip[j] = qlcg_grass_unorm(tip[j]);
-        out->norm[j] = qlcg_grass_unorm(normal[j] * 0.5f + 0.5f);
     }
     out->tip[3] = qlcg_grass_unorm(frost);
     out->norm[3] = p->rank;
@@ -412,7 +413,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
     float dx = cam[0] - grass->x, dz = cam[2] - grass->z;
     const float range=distance+GRASS_CACHE_STEP;
     int bounds[4];
-    if (grass->stream==st && grass->anchor_x==tr->anchor_x && grass->anchor_z==tr->anchor_z &&
+    if (grass->stream==st && grass->stream_identity==st->identity && grass->anchor_x==tr->anchor_x && grass->anchor_z==tr->anchor_z &&
         grass->day==day && grass->forced==forced && grass->distance==distance &&
         dx*dx+dz*dz<GRASS_CACHE_STEP*GRASS_CACHE_STEP) {
         grass_chunk_bounds(tr,grass->x,grass->z,range,bounds);
@@ -452,6 +453,7 @@ static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const Regio
         glBindBuffer(GL_ARRAY_BUFFER, 0);
     }
     grass->stream = st;
+    grass->stream_identity = st->identity;
     grass->nearby_revision=grass_revision(tr,st,bounds,false);
     grass->anchor_x = tr->anchor_x;
     grass->anchor_z = tr->anchor_z;

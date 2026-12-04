@@ -49,6 +49,8 @@ static const BuiltinPair k_builtin[] = {
     { "build.collapseCatalog", "收起列表", "Hide list" },
     { "build.materialLabel", "材质", "Material" },
     { "build.colorLabel", "颜色", "Color" },
+    { "build.color.factionMain", "阵营主色", "Faction primary" },
+    { "build.color.factionTrim", "阵营辅助色", "Faction secondary" },
     { "build.roundBrush", "圆刷", "Round" },
     { "build.squareBrush", "方刷", "Square" },
     { "build.brushRadius", "半径 %.0fm", "Radius %.0fm" },
@@ -57,8 +59,21 @@ static const BuiltinPair k_builtin[] = {
     { "build.item.room", "房屋", "Rooms" },
     { "build.item.yard", "庭院", "Courtyards" },
     { "build.item.frame", "框架", "Frames" },
+    { "build.item.roofFrame", "屋顶框架", "Roof frames" },
+    { "build.item.roofDecor", "屋顶装饰", "Roof ornaments" },
+    { "build.item.foundation", "地基", "Foundations" },
+    { "build.item.floorTile", "地砖", "Floor tiles" },
+    { "build.floorTile.wood", "木", "Wood" },
+    { "build.floorTile.stone", "石", "Stone" },
+    { "build.floorTile.brick", "砖", "Brick" },
+    { "build.floorTile.earth", "泥沙", "Earth and sand" },
+    { "build.floorTile.other", "其它", "Other" },
+    { "build.foundationLift", "提升高度", "Raise height" },
+    { "build.foundationAutoLevel", "自动找平", "Auto-level" },
+    { "build.removeFoundationBody", "地基上还有建筑物，是否连带建筑一同拆除？",
+                                      "Remove this foundation and the structures it supports?" },
     { "build.item.pillar", "柱子", "Pillars" },
-    { "build.item.roof", "屋顶", "Roofs" },
+    { "build.item.roof", "屋顶瓦面", "Roof tiles" },
     { "build.item.wall", "墙体", "Walls" },
     { "build.item.fence", "围栏", "Fences" },
     { "build.item.platform", "平台", "Platforms" },
@@ -163,6 +178,7 @@ static const BuiltinPair k_builtin[] = {
     { "build.frameWidth", "宽", "Width" },
     { "build.frameDepth", "长", "Length" },
     { "build.frameHeight", "高", "Height" },
+    { "build.frameEave", "屋檐", "Eaves" },
     { "build.workProgress", "工程量 %d/%d · 工匠 %d/%d · 用地 %d 级（日耗能 %d） · 建材 %d", "Work %d/%d · Crew %d/%d · Lot Lv.%d (%d energy/day) · Materials %d" },
     { "build.workAdvanced", "工匠已推进这块用地的工程，无法撤回此前的编辑", "Construction has advanced on this lot since this edit" },
     { "civ.constructionCrew", "在工地施工 %d 人 · 外出采石 %d 人", "Building on site %d · Gathering stone %d" },
@@ -213,14 +229,14 @@ static const BuiltinPair k_builtin[] = {
     { "doll.role.forager", "采集者", "Forager" },
     { "inv.item.grain.name", "谷物", "Grain" },
     { "inv.item.produce.name", "蔬果", "Produce" },
-    { "inv.item.grain.help", "在己方主旗提交，每份增加 3 点粮草。", "Contribute at your flag for 3 provisions." },
-    { "inv.item.produce.help", "在己方主旗提交，每份增加 2 点粮草。", "Contribute at your flag for 2 provisions." },
+    { "inv.item.grain.help", "在己方社区中心提交，每份增加 3 点粮草。", "Contribute at your community center for 3 provisions." },
+    { "inv.item.produce.help", "在己方社区中心提交，每份增加 2 点粮草。", "Contribute at your community center for 2 provisions." },
     { "inv.use.grain.done", "收得谷物", "Collected grain" },
     { "inv.use.produce.done", "收得蔬果", "Collected produce" },
     { "inv.use.field.done", "收成已存入领地仓库", "Harvest stored in the settlement" },
     { "caravan.cargo", "随团粮草 %d", "Carried provisions %d" },
     { "civ.block.ready", "可发展", "Ready" },
-    { "civ.block.noFlag", "领地主旗失效", "Inactive main flag" },
+    { "civ.block.noFlag", "社区中心尚未启用", "Community center inactive" },
     { "civ.block.food", "粮草不足", "Not enough provisions" },
     { "civ.block.wood", "木材不足", "Not enough wood" },
     { "civ.block.fiber", "纤维不足", "Not enough fiber" },
@@ -245,6 +261,16 @@ static const BuiltinPair k_builtin[] = {
     { "doll.give", "给予物品", "Give item" },
     { "doll.possess", "切换", "Switch" },
     { "doll.viewStatus", "查看状态", "View status" },
+    { "doll.influence", "影响力", "Influence" },
+    { "doll.fame", "美名", "Fame" },
+    { "doll.infamy", "恶名", "Infamy" },
+    { "history.faction", "阵营历史", "Faction history" },
+    { "history.diplomacy", "结盟与战争", "Alliances and wars" },
+    { "history.deceased", "已故名人", "Notable deceased" },
+    { "history.declareWar", "宣战", "Declared war" },
+    { "history.peace", "停战", "Made peace" },
+    { "history.alliance", "结盟", "Formed an alliance" },
+    { "history.endAlliance", "解盟", "Ended the alliance" },
     { "doll.switchPrompt", "是否切换到此角色？", "Switch to this character?" },
     { "doll.no", "否", "No" },
     { "doll.release", "结束附身", "Leave doll" },
@@ -321,21 +347,21 @@ static const BuiltinPair k_builtin[] = {
     { "seat.occupied", "座位已有人", "Seat occupied" },
     { "seat.next", "%s · 换姿势", "%s · Change pose" },
     { "seat.stand", "移动或跳跃起身", "Move or jump to stand" },
-    { "seat.pose.sit_1", "坐1", "Sit 1" },
-    { "seat.pose.sit_2", "坐2", "Sit 2" },
-    { "seat.pose.sit_3", "坐3", "Sit 3" },
-    { "seat.pose.sit_4", "坐4", "Sit 4" },
-    { "seat.pose.sit_5", "坐5", "Sit 5" },
-    { "seat.pose.sit_6", "坐6", "Sit 6" },
-    { "seat.pose.cross_1", "盘腿坐1", "Cross-legged 1" },
-    { "seat.pose.cross_2", "盘腿坐2", "Cross-legged 2" },
-    { "seat.pose.cross_3", "盘腿坐3", "Cross-legged 3" },
-    { "seat.pose.kneel_1", "跪坐1", "Kneel 1" },
-    { "seat.pose.kneel_2", "跪坐2", "Kneel 2" },
-    { "seat.pose.kneel_3", "跪坐3", "Kneel 3" },
-    { "seat.pose.casual_1", "随意坐1", "Relaxed sit 1" },
-    { "seat.pose.casual_2", "随意坐2", "Relaxed sit 2" },
-    { "seat.pose.casual_3", "随意坐3", "Relaxed sit 3" },
+    { "seat.pose.pose_sit_chair_1_upright", "坐姿_椅坐_1_端坐", "Chair · Upright" },
+    { "seat.pose.pose_sit_chair_2_wide", "坐姿_椅坐_2_岔腿", "Chair · Wide" },
+    { "seat.pose.pose_sit_chair_3_cross_l", "坐姿_椅坐_3_左倾翘腿", "Chair · Cross L" },
+    { "seat.pose.pose_sit_chair_4_cross_r", "坐姿_椅坐_4_右倾翘腿", "Chair · Cross R" },
+    { "seat.pose.pose_sit_chair_5_perch_l", "坐姿_椅坐_5_单足搭椅", "Chair · Perch L" },
+    { "seat.pose.pose_sit_chair_6_squat", "坐姿_椅坐_6_蹲坐椅面", "Chair · Squat" },
+    { "seat.pose.pose_ground_cross_1_normal", "坐姿_盘腿_1_常盘", "Cross-legged · Normal" },
+    { "seat.pose.pose_ground_cross_2_lotus", "坐姿_盘腿_2_合掌禅坐", "Cross-legged · Lotus" },
+    { "seat.pose.pose_ground_cross_3_loose", "坐姿_盘腿_3_舒足", "Cross-legged · Loose" },
+    { "seat.pose.pose_ground_kneel_1_formal", "坐姿_跪坐_1_正襟危坐", "Kneel · Formal" },
+    { "seat.pose.pose_ground_kneel_2_lean_l", "坐姿_跪坐_2_向左斜倚", "Kneel · Lean L" },
+    { "seat.pose.pose_ground_kneel_3_lean_r", "坐姿_跪坐_3_向右斜倚", "Kneel · Lean R" },
+    { "seat.pose.pose_ground_casual_1_stretch", "坐姿_随意_1_双腿伸直", "Relaxed · Stretch" },
+    { "seat.pose.pose_ground_casual_2_tuck_l", "坐姿_随意_2_屈左伸右", "Relaxed · Tuck L" },
+    { "seat.pose.pose_ground_casual_3_tuck_r", "坐姿_随意_3_屈右伸左", "Relaxed · Tuck R" },
     { "creator.initialDoll", "创建初始人偶", "Create initial doll" },
     { "doll.quality", "人偶质量", "Doll quality" },
     { "doll.quality.veryTough", "极其坚韧", "Very tough" },
@@ -380,9 +406,109 @@ static const BuiltinPair k_builtin[] = {
     { "caravan.role.scout", "勘察者", "Caravan scout" },
     { "caravan.role.guard", "保卫者", "Caravan guard" },
     { "caravan.role.craft", "工匠", "Caravan craftsperson" },
+    { "flag.governance", "政治面板", "Political panel" },
+    { "flag.buildingSite", "正在建设的社区中心", "Community center under construction" },
+    { "gov.border_child", "边境子阵营", "Border subfaction" },
+    { "gov.border_caravan", "边境置旗地", "Border campsite" },
+    { "gov.regimes", "体制", "Regime" },
+    { "gov.orders", "政令", "Orders" },
+    { "gov.traits", "属性", "Traits" },
+    { "gov.resources", "资源", "Resources" },
+    { "gov.diplomacy", "外交", "Diplomacy" },
+    { "gov.degree", "文明程度", "Civilization degree" },
+    { "gov.slot.civic", "民生", "Civic" },
+    { "gov.slot.admin", "治理", "Administration" },
+    { "gov.slot.military", "军务", "Defense" },
+    { "gov.slot.foreign", "外务", "Foreign affairs" },
+    { "gov.slot.wild", "通配", "Wildcard" },
+    { "gov.regime.clan", "氏族议事制", "Clan council" },
+    { "gov.regime.tribe", "部落首领制", "Tribal chieftainship" },
+    { "gov.regime.camps", "营地联盟制", "Alliance of settlements" },
+    { "gov.regime.priest", "祭司制", "Priesthood" },
+    { "gov.regime.chiefdom", "酋邦制", "Chiefdom" },
+    { "gov.regime.city", "城邦议事制", "City-state council" },
+    { "gov.regime.county", "郡县制", "Commandery system" },
+    { "gov.regime.lords", "封建领主制", "Feudal lordship" },
+    { "gov.regime.merchants", "商人共和制", "Merchant republic" },
+    { "gov.regime.monarchy", "官僚君主制", "Bureaucratic monarchy" },
+    { "gov.regime.assembly", "议会制", "Parliamentary system" },
+    { "gov.regime.federation", "联邦制", "Federation" },
+    { "gov.policy.exclusion", "绝对排外", "Strict exclusion" },
+    { "gov.policy.prayer", "早间祈祷", "Morning prayers" },
+    { "gov.policy.food", "加储口粮", "Extra food reserves" },
+    { "gov.policy.farm", "农务优先", "Farm work first" },
+    { "gov.policy.materials", "工程备料", "Construction reserves" },
+    { "gov.policy.energy", "储备能源", "Energy reserves" },
+    { "gov.policy.local", "本地先办", "Local orders first" },
+    { "gov.policy.parent", "上令优先", "Superior orders first" },
+    { "gov.policy.construction", "集中施工", "Concentrated construction" },
+    { "gov.policy.watch", "轮值守境", "Border watch rotation" },
+    { "gov.policy.defensive", "守势优先", "Defensive posture" },
+    { "gov.policy.report", "通报余缺", "Report supply and demand" },
+    { "gov.policy.allies", "盟友优先", "Allies first" },
+    { "gov.order.food", "补足粮储", "Fill food reserves" },
+    { "gov.order.harvest", "收获粮田", "Harvest a grain field" },
+    { "gov.order.claim", "拓展无主地", "Claim vacant land" },
+    { "gov.order.watch", "边境值守", "Stand border watch" },
+    { "gov.order.match", "核实供需", "Verify supply and demand" },
+    { "gov.order.altar", "建成祭坛", "Complete an altar" },
+    { "gov.order.road", "建成道路", "Complete a road" },
+    { "gov.order.child_food", "辖地补粮", "Fill subordinate food reserves" },
+    { "gov.order.link", "连接聚落", "Connect settlements" },
+    { "gov.order.works", "验收公共工程", "Complete public works" },
+    { "gov.order.energy", "补充能源", "Fill energy reserves" },
+    { "gov.order.report", "汇总辖地供需", "Gather subordinate resource reports" },
+    { "gov.order.import", "核实可供资源", "Verify an available import" },
+    { "gov.expansion", "扩张度", "Expansion" },
+    { "gov.militancy", "好战度", "Militancy" },
+    { "gov.centralization", "集权度", "Centralization" },
+    { "gov.obedience", "服从度", "Obedience" },
+    { "gov.openness", "包容度", "Openness" },
+    { "gov.conservatism", "保守度", "Conservatism" },
+    { "gov.need", "需要的资源", "Needed resources" },
+    { "gov.production", "可生产的资源", "Producible resources" },
+    { "gov.export", "可出口的资源", "Exportable resources" },
+    { "gov.local", "本阵营", "Local faction" },
+    { "gov.subtree", "辖区汇总", "Jurisdiction total" },
+    { "gov.forecast_harvest", "近七日 %d 点 · 距下次收获约 %d 日", "%d points in 7 days · harvest in about %d days" },
+    { "gov.forecast", "近七日 %d 点", "%d points in 7 days" },
+    { "gov.units", "%d 件", "%d items" },
+    { "gov.points", "%d 点", "%d points" },
+    { "gov.choose", "选用", "Select" },
+    { "gov.inherit", "继承", "Inherit" },
+    { "gov.on", "开启", "Enable" },
+    { "gov.off", "关闭", "Disable" },
+    { "gov.active", "生效", "Active" },
+    { "gov.inactive", "未生效", "Inactive" },
+    { "gov.issue", "下达", "Issue" },
+    { "gov.no_target", "无可用目标", "No eligible target" },
+    { "gov.running", "执行中", "In progress" },
+    { "gov.waiting", "等待条件", "Pending" },
+    { "gov.complete", "已完成", "Completed" },
+    { "gov.cancelled", "已撤回", "Cancelled" },
+    { "gov.accept", "接受", "Accept" },
+    { "gov.decline", "拒绝", "Decline" },
+    { "gov.withdraw", "撤回", "Withdraw" },
+    { "gov.neutral", "无约往来", "No treaty" },
+    { "gov.war", "敌对", "Hostile" },
+    { "gov.allied", "军事联盟", "Military alliance" },
+    { "gov.friendly", "友好", "Friendly" },
+    { "gov.end_friend", "结束友好", "End friendship" },
+    { "gov.inherit_relation", "恢复继承", "Restore inherited relation" },
+    { "gov.friction", "摩擦", "Friction" },
+    { "gov.match", "供需匹配", "Resource match" },
+    { "gov.ally", "结盟", "Ally" },
+    { "gov.declare", "宣战", "Declare war" },
+    { "gov.peace", "议和", "Offer peace" },
+    { "gov.end_ally", "解盟", "End alliance" },
     { "flag.buildSite", "建设社区中心", "Build community center" },
-    { "flag.provisionalSite", "置旗地", "Flag Site" },
-    { "flag.actions", "主旗操作", "Main flag" },
+    { "flag.provisionalSite", "置旗地", "Temporary campsite" },
+    { "flag.actions", "社区中心", "Community center" },
+    { "camp.mainFlag", "主旗", "Main flag campsite" },
+    { "camp.stores", "营地物资", "Camp supplies" },
+    { "camp.buildUnavailable", "此处暂无法建设社区中心。", "A community center cannot be built here right now." },
+    { "build.moveCommunityCenter", "迁移社区中心", "Relocate community center" },
+    { "history.territoryEstablished", "领地确立", "Territory established" },
     { "flag.housing", "住所安排", "Housing assignments" },
     { "caravan.dispatch", "派遣旅团", "Dispatch caravan" },
     { "caravan.dispatch.tent", "选择帐篷", "Choose a tent" },
@@ -391,7 +517,7 @@ static const BuiltinPair k_builtin[] = {
     { "caravan.dispatch.away", "该领地已有旅团在外。", "This settlement already has a caravan away." },
     { "caravan.dispatch.adults", "至少需要两名可出行的成年居民。", "At least two available adult residents are needed." },
     { "caravan.dispatch.route", "附近没有适合这款帐篷的可达营地。", "No suitable campsite for this tent is within reach." },
-    { "caravan.dispatch.unavailable", "当前无法从这面主旗派遣。", "This flag cannot dispatch a caravan right now." },
+    { "caravan.dispatch.unavailable", "当前无法从社区中心派遣旅团。", "The community center cannot dispatch a caravan right now." },
     { "tent_0001", "流民临时居所", "Refugee shelter" },
     { "tent_0002", "游猎行帐营地", "Roving hunters’ camp" },
     { "tent_0003", "逐水耕作营地", "Riverside growers’ camp" },
@@ -509,9 +635,9 @@ static const BuiltinPair k_builtin[] = {
     { "inv.item.halberd.name", "长戟", "Halberd" },
     { "inv.item.halberd.help", "长柄重击，出手较慢。每击基础伤害 22。", "A slow, heavy polearm strike. Base damage 22." },
     { "inv.item.soil.name", "土块", "Soil" },
-    { "inv.item.soil.help", "用铲子挖得，可拿在手里回填。提交主旗可得 1 点建材。", "Dig with a shovel, then equip to place the soil. Contribute at your flag for 1 material." },
+    { "inv.item.soil.help", "用铲子挖得，可拿在手里回填。提交至社区中心可得 1 点建材。", "Dig with a shovel, then equip to place the soil. Contribute at your community center for 1 material." },
     { "inv.item.wood.name", "木材", "Wood" },
-    { "inv.item.wood.help", "用斧头砍得，可拿在手里放置工作台。提交主旗可得 3 点建材。", "Gather with an axe, then equip to place a workbench. Contribute at your flag for 3 materials." },
+    { "inv.item.wood.help", "用斧头砍得，可拿在手里放置工作台。提交至社区中心可得 3 点建材。", "Gather with an axe, then equip to place a workbench. Contribute at your community center for 3 materials." },
     { "inv.item.stone.name", "石料", "Stone" },
     { "inv.item.coal.name", "煤", "Coal" },
     { "inv.item.copper_ore.name", "铜矿石", "Copper ore" },
@@ -520,9 +646,18 @@ static const BuiltinPair k_builtin[] = {
     { "inv.item.iron_ore.name", "铁矿石", "Iron ore" },
     { "inv.item.torch.name", "火把", "Torch" },
     { "inv.item.flag.name", "旗帜", "Flag" },
-    { "inv.item.stone.help", "用镐子开采地表岩石所得。提交主旗可得 3 点建材。", "Mined from exposed rocks with a pickaxe. Contribute at your flag for 3 materials." },
+    { "inv.item.tiger_tally.name", "虎符", "Tiger tally" },
+    { "inv.item.scepter.name", "节杖", "Scepter" },
+    { "army.dispatch", "派遣军队", "Dispatch army" },
+    { "army.center", "社区中心", "Community center" },
+    { "army.camp", "扎营", "Encamp" },
+    { "army.occupy", "占领", "Occupy" },
+    { "army.subjugate", "改隶", "Subordination" },
+    { "army.independent", "自立", "Declare independence" },
+    { "army.annex", "吞并", "Annexation" },
+    { "inv.item.stone.help", "用镐子开采地表岩石所得。提交至社区中心可得 3 点建材。", "Mined from exposed rocks with a pickaxe. Contribute at your community center for 3 materials." },
     { "inv.item.fiber.name", "纤维", "Fiber" },
-    { "inv.item.fiber.help", "用镰刀或小刀采割植物所得。提交主旗可得 1 点建材。", "Harvested from plants with a sickle or knife. Contribute at your flag for 1 material." },
+    { "inv.item.fiber.help", "用镰刀或小刀采割植物所得。提交至社区中心可得 1 点建材。", "Harvested from plants with a sickle or knife. Contribute at your community center for 1 material." },
     { "inv.item.sapling.name", "槐树苗", "Pagoda tree sapling" },
     { "inv.item.sapling.help", "拿在任一手中，种到干燥地面。", "Hold in either hand and plant on dry ground." },
     { "inv.category.packs", "背包", "Packs" },
@@ -860,7 +995,7 @@ static const BuiltinPair k_builtin[] = {
     { "calendar.yuan",                  "元历",                         "Yuan Calendar" },
     { "settings.speed",                 "时间流速",                     "Time speed" },
     { "creator.fold.humanFull",         "人间",                         "Humanity" },
-    { "creator.independence",           "允许远方势力置旗自立",         "Allow distant factions to establish flag sites" },
+    { "creator.independence",           "允许远方势力自立",         "Allow distant factions to become independent" },
     { "creator.mapAdjustHint",          "在右侧舆图上拖动浏览，滚轮缩放。", "Drag to browse the atlas; wheel to zoom." },
     { "atlas.spawn",                    "回到出生点",                   "Jump to spawn" },
     { "atlas.overview",                 "全览星球",                     "Planet overview" },
@@ -1748,7 +1883,7 @@ static const BuiltinPair k_builtin[] = {
     { "chunk.owned_land.name", "有主之地", "Claimed Land" },
     { "chunk.owned_land.desc", "属于某个阵营的土地", "Land belonging to a faction" },
     { "chunk.flag_land.name", "社区中心", "Community Center" },
-    { "chunk.flag_land.desc", "设有聚落主旗的社区中心", "The settlement's community center and main flag" },
+    { "chunk.flag_land.desc", "已确立领地的公共与治理中心", "The civic and administrative center of an established territory" },
     { "chunk.private_residence.name", "私人住宅", "Private Residence" },
     { "chunk.private_residence.desc", "私人住宅", "Private Residence" },
     { "climate.0", "热带", "Tropical" },
@@ -1757,7 +1892,7 @@ static const BuiltinPair k_builtin[] = {
     { "climate.3", "温带", "Temperate" },
     { "climate.4", "寒带", "Cold" },
     { "atlas.filter.none", "无筛查", "No filter" },
-    { "atlas.filter.flag", "9001 主旗区块", "9001 Main Flags" },
+    { "atlas.filter.flag", "9001 社区中心", "9001 Community Centers" },
     { "atlas.filter.owned", "9000 有主之地", "9000 Claimed Land" },
     { "atlas.filter.water", "水体与湿地 0xx", "Water and Wetlands 0xx" },
     { "atlas.filter.frozen", "常年冰封 1xx", "Permanently Frozen 1xx" },
@@ -1911,6 +2046,33 @@ static const BuiltinPair k_builtin[] = {
 };
 
 #define BUILTIN_COUNT ((int)(sizeof(k_builtin) / sizeof(k_builtin[0])))
+enum { BUILTIN_INDEX_SIZE = 2 * BUILTIN_COUNT + 1 };
+static const BuiltinPair *g_builtin_index[BUILTIN_INDEX_SIZE];
+static bool g_builtin_index_ready;
+
+static size_t builtin_slot(const char *key) {
+    size_t slot=qlcg_hash_str(key)%BUILTIN_INDEX_SIZE;
+    while (g_builtin_index[slot] && strcmp(g_builtin_index[slot]->key,key))
+        slot=(slot+1)%BUILTIN_INDEX_SIZE;
+    return slot;
+}
+
+static void index_builtins(void) {
+    if (g_builtin_index_ready) return;
+    for (int i=0;i<BUILTIN_COUNT;i++) {
+        size_t slot=builtin_slot(k_builtin[i].key);
+        if (!g_builtin_index[slot]) g_builtin_index[slot]=k_builtin+i;
+    }
+    g_builtin_index_ready=true;
+}
+
+static const BuiltinPair *builtin_pair(const char *key) {
+    if (g_builtin_index_ready) return g_builtin_index[builtin_slot(key)];
+    for (int i=0;i<BUILTIN_COUNT;i++)
+        if (!strcmp(k_builtin[i].key,key)) return k_builtin+i;
+    return NULL;
+}
+
 static const QlLocaleMeta k_builtin_locales[] = {
     [QLCG_LOCALE_HANS] = { "hans", "简体中文" },
     [QLCG_LOCALE_EN] = { "en", "English" },
@@ -2026,23 +2188,23 @@ static bool same_format_args(const char *source, const char *translation, int ar
 
 /* 扫描时剔除参数不匹配的译文 */
 static void validate_pack_ui(JsVal *ui) {
-    for (int i = 0; i < BUILTIN_COUNT; ++i) {
-        const char *source = k_builtin[i].zh;
+    for (int j = 0; j < ui->count; ++j) {
+        const char *key = qlcg_js_key(ui, j);
+        const BuiltinPair *pair = key ? builtin_pair(key) : NULL;
+        if (!pair) continue;
+        const char *source = pair->zh;
         int arg = next_format_arg(&source);
         if (arg <= 0) continue;
-        for (int j = 0; j < ui->count; ++j) {
-            if (strcmp(qlcg_js_key(ui, j), k_builtin[i].key) != 0) continue;
-            const char *translation = qlcg_js_str(ui->items[j], NULL);
-            if (translation && !same_format_args(source, translation, arg)) {
-                qlcg_js_free(ui->items[j]);
-                ui->items[j] = NULL;
-            }
-            break;
+        const char *translation = qlcg_js_str(ui->items[j], NULL);
+        if (translation && !same_format_args(source, translation, arg)) {
+            qlcg_js_free(ui->items[j]);
+            ui->items[j] = NULL;
         }
     }
 }
 
 int qlcg_i18n_rescan(const wchar_t *mod_dir) {
+    index_builtins();
     char saved_code[32];
     snprintf(saved_code, sizeof(saved_code), "%s", qlcg_i18n_get_locale());
     for (int i = 0; i < g_mod_count; ++i) qlcg_locale_pack_free(&g_mod_packs[i]);
@@ -2169,13 +2331,10 @@ const char *qlcg_t(const char *key) {
         if (value) return value;
     }
     /* 外置语言缺词时取简体原文 */
-    for (int i = 0; i < BUILTIN_COUNT; i++) {
-        if (strcmp(k_builtin[i].key, key) == 0) {
-            if (g_cur_idx == QLCG_LOCALE_EN && k_builtin[i].en && k_builtin[i].en[0]) {
-                return k_builtin[i].en;
-            }
-            return qlcg_i18n_content_text(k_builtin[i].zh);
-        }
+    const BuiltinPair *pair=builtin_pair(key);
+    if (pair) {
+        if (g_cur_idx==QLCG_LOCALE_EN && pair->en && *pair->en) return pair->en;
+        return qlcg_i18n_content_text(pair->zh);
     }
     return key;
 }

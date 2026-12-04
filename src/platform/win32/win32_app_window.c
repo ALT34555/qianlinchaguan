@@ -505,5 +505,6 @@ void qlcg_platform_window_close(void) {
     if (g_app.hdc) ReleaseDC(g_app.hwnd, g_app.hdc);
     if (g_app.hwnd) DestroyWindow(g_app.hwnd);
     g_app.hglrc = g_app.hdc = g_app.hwnd = NULL;
+    win32_wic_shutdown();
 }
 #endif

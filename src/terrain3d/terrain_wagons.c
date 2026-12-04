@@ -7,15 +7,14 @@
 #include <string.h>
 
 typedef struct {float x,y,z;} Point;
-typedef struct {Point p,n;float color[3];} WagonVertex;
+typedef struct {Point p;float color[3];} WagonVertex;
 typedef struct {WagonVertex v[4096];int count;} WagonMesh;
 static void triangle(WagonMesh *m,Point a,Point b,Point c,unsigned rgb) {
     Point u={b.x-a.x,b.y-a.y,b.z-a.z},v={c.x-a.x,c.y-a.y,c.z-a.z};
     Point n={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
     float length=hypotf(hypotf(n.x,n.z),n.y);
     if(length<1.e-7f || m->count+3>4096) return;
-    n.x/=length;n.y/=length;n.z/=length;
-    WagonVertex p={.n=n,.color={((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f}};
+    WagonVertex p={.color={((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f}};
     p.p=a;m->v[m->count++]=p;p.p=b;m->v[m->count++]=p;p.p=c;m->v[m->count++]=p;
 }
 static void quad(WagonMesh *m,Point a,Point b,Point c,Point d,unsigned rgb) {
@@ -89,9 +88,8 @@ static bool upload(TerrainRenderer *tr) {
     glGenBuffers(1,&tr->wagon_mesh);glBindBuffer(GL_ARRAY_BUFFER,tr->wagon_mesh);
     glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)(m->count*sizeof(*m->v)),m->v,GL_STATIC_DRAW);free(m);
     glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(WagonVertex),0);
-    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(WagonVertex),(void*)offsetof(WagonVertex,n));
     glVertexAttribPointer(5,3,GL_FLOAT,GL_FALSE,sizeof(WagonVertex),(void*)offsetof(WagonVertex,color));
-    glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(5);
+    glEnableVertexAttribArray(0);glEnableVertexAttribArray(5);
     glGenBuffers(1,&tr->wagon_poses);glBindBuffer(GL_ARRAY_BUFFER,tr->wagon_poses);
     glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,sizeof(PropInstGPU),0);
     glVertexAttribPointer(3,3,GL_FLOAT,GL_FALSE,sizeof(PropInstGPU),(void*)offsetof(PropInstGPU,sx));

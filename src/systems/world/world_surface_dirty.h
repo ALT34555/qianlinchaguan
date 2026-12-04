@@ -26,6 +26,7 @@ typedef struct {
 
 void qlcg_world_surface_dirty(struct MacroWorld *w, uint32_t before_delta, uint32_t before_surface,
                              double x0, double z0, double x1, double z1, bool wrap_x);
+void qlcg_world_prop_dirty(struct MacroWorld *w,double x,double z);
 void qlcg_world_tunnel_dirty(struct MacroWorld *w,double ax,double az,double bx,double bz,double pad);
 void qlcg_world_surface_appearance(struct MacroWorld *w,uint32_t before_surface);
 int qlcg_world_surface_changes(const struct MacroWorld *w, uint32_t delta, uint32_t surface,

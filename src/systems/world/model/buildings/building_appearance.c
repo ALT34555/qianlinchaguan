@@ -60,9 +60,15 @@ int qlcg_surface_material(QlcgSurfaceFinish finish, int source) {
     return code ? (int)code - 1 : source;
 }
 
+uint32_t qlcg_surface_dye_rgb(QlcgSurfaceFinish finish, uint32_t main_color, uint32_t trim_color) {
+    if (finish & QLCG_DYE_FACTION)
+        return ((finish & 1u) ? trim_color : main_color) & QLCG_DYE_RGB;
+    return (uint32_t)finish & QLCG_DYE_RGB;
+}
+
 QlcgSurfaceFinish qlcg_surface_replace(QlcgSurfaceFinish finish, int source, int material) {
     if ((unsigned)material >= QLCG_BMAT_COUNT) return finish;
-    return (finish & (QLCG_DYE_SET | QLCG_DYE_RGB)) |
+    return (finish & QLCG_DYE_MASK) |
         (material == source ? 0u : ((uint32_t)material + 1u) << 24);
 }
 
@@ -95,7 +101,9 @@ QlcgMaterialControls qlcg_surface_controls(QlcgSurfaceFinish finish, int source,
 
 bool qlcg_surface_assign_with_depth(QlcgBuildingAppearance *appearance, int source, QlcgSurfaceFinish finish, uint8_t depth) {
     uint32_t controls = (uint32_t)(finish >> 32);
-    if ((unsigned)source >= QLCG_BMAT_COUNT || (finish & (1u << 31)) ||
+    uint32_t dye = (uint32_t)finish & QLCG_DYE_MASK;
+    if ((unsigned)source >= QLCG_BMAT_COUNT ||
+        ((dye & QLCG_DYE_FACTION) && dye != QLCG_DYE_FACTION_MAIN && dye != QLCG_DYE_FACTION_TRIM) ||
         (!(finish & QLCG_FINISH_CUSTOM) && controls) || !valid_controls(controls) ||
         !valid_texture_depth(controls,depth) ||
         (!(finish & QLCG_DYE_SET) && (finish & QLCG_DYE_RGB))) return false;

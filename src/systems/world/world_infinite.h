@@ -4,6 +4,7 @@
 #include <stdio.h>
 typedef struct InfiniteWorld {
     MacroWorld **items;
+    struct QlcgChronicle *chronicle;
     size_t count, capacity;
     int32_t min_x,max_x,min_z,max_z;
 } InfiniteWorld;

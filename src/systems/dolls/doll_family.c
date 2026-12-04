@@ -67,6 +67,10 @@ static QlcgDollFamilyRef enroll(MacroWorld *home,QlcgDollRef ref,QlcgDollLifeRes
     return qlcg_doll_family_ref(home,r);
 }
 
+QlcgDollFamilyRef qlcg_doll_family_register(MacroWorld *home,int faction,QlcgDollLifeResident *r) {
+    return enroll(home,qlcg_doll_ref(home,faction,r->id),r);
+}
+
 bool qlcg_doll_conceive(const MacroWorld *root,QlcgDollRef mother_ref,QlcgDollRef other_ref) {
     MacroWorld *home=NULL,*other_home=NULL;
     QlcgDollLifeResident *mother=qlcg_doll_resolve(root,mother_ref,&home,NULL);

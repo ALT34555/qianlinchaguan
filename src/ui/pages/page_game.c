@@ -2,6 +2,7 @@
 #include "app/app_state.h"
 #include "game/hud_layout.h"
 #include "game/terrain_tunnel.h"
+#include "game/army_ui.h"
 
 bool game_scene_over_ui(UiContext *ui) {
     UiRect menu=game_menu_bounds(ui);
@@ -54,6 +55,7 @@ bool render_screen_in_game(UiContext *ui) {
     render_debug_overlay_f12(ui);
     if(g_app.view_mode==VIEW_MODE_TERRAIN) game_doll_panel_draw(ui);
     game_build_prompt(ui);
+    game_army_orders(ui);
     ui_touch_draw(&g_app.touch, ui);   /* 虚拟按键压在 HUD 之上 */
     ui->input_blocked = saved_blocked || settings_confirm_active() || g_app.touch_layout_edit ||
                         covered || game_inventory_modal();

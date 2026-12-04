@@ -2,7 +2,6 @@
 #include "world_prop_edit.h"
 #include "planet_macro.h"
 #include "surface_internal.h"
-#include "surface_detail.h"
 #include "local_terrain_edits.h"
 #include "world_claims.h"
 #include "world_town.h"
@@ -694,6 +693,60 @@ void qlcg_chd_visit_planted(const MacroWorld *w,int cx,int cz,ChdPropVisit visit
         }
     }
 }
+bool qlcg_chd_lot_has_placed(const MacroWorld *w,int cx,int cz) {
+    const Block *b=world_block(w,cx,cz);
+    for(unsigned i=0;b && i<b->count;i++)
+        if(b->props[i].kind!=CHD_PROP_WORKBENCH && planted_state(b->props+i)) return true;
+    return false;
+}
+static bool placed_in_rect(const Prop *p,int x,int z,int width,int depth) {
+    return p->kind!=CHD_PROP_WORKBENCH && planted_state(p) && p->x>=x && p->x<x+width && p->z>=z && p->z<z+depth;
+}
+void qlcg_chd_lot_clear_placed(ChdLotSnapshot *tile,int x,int z,int width,int depth) {
+    Block *b=&tile->block;
+    unsigned kept=0;
+    for(unsigned i=0;i<b->count;i++) {
+        Prop p=b->props[i];
+        if(placed_in_rect(&p,x,z,width,depth)) {
+            if(p.state<CHD_PROP_REPLANTED) continue;
+            p.state=CHD_PROP_REMOVED;p.shape=(ChdPlantShape){0};clear_renewal(&p);
+        }
+        b->props[kept++]=p;
+    }
+    b->count=kept;
+}
+bool qlcg_chd_lot_translate_placed(ChdLotSnapshot *to,const ChdLotSnapshot *from,
+                                  int x,int z,int width,int depth,int dx,int dz) {
+    Block *target=&to->block;
+    const Block *source=&from->block;
+    for(unsigned i=0;i<source->count;i++) {
+        Prop p=source->props[i];
+        if(!placed_in_rect(&p,x,z,width,depth)) continue;
+        int px=p.x+dx,pz=p.z+dz;
+        if(px<0 || px>=3200 || pz<0 || pz>=3200) continue;
+        p.x=(uint16_t)px;p.z=(uint16_t)pz;
+        if(p.state>=CHD_PROP_REPLANTED) p.state-=2;
+        int index=prop_index(target,&p);
+        if(index>=0) {
+            if(planted_state(target->props+index)) return false;
+            p.state+=2;
+        } else {
+            if(target->count>=UINT16_MAX) return false;
+            if(target->count==target->capacity) {
+                unsigned capacity=target->capacity?target->capacity*2:4;
+                Prop *props=realloc(target->props,capacity*sizeof(*props));
+                if(!props) return false;
+                target->props=props;target->capacity=capacity;
+            }
+            index=-1-index;
+            memmove(target->props+index+1,target->props+index,(target->count-index)*sizeof(p));
+            target->count++;
+        }
+        target->props[index]=p;keep_earlier(&target->next_expiry,p.expires);
+    }
+    return true;
+}
+
 unsigned qlcg_chd_workbench_count(const MacroWorld *w,int cx,int cz) {
     const Block *b=w?world_block(w,cx,cz):NULL;
     return b?b->workbenches:0;
@@ -708,9 +761,7 @@ void qlcg_chd_visit_workbenches(const MacroWorld *w,int cx,int cz,ChdPropVisit v
     }
 }
 static bool dirty_prop(MacroWorld *w,float x,float z) {
-    uint32_t prior=w->surface_revision++;
-    qlcg_terrain_detail_keep_after_prop_edit(w,prior);
-    qlcg_world_surface_dirty(w,w->delta_version,prior,x-2,z-2,x+2,z+2,!qlcg_world_flat(w));
+    qlcg_world_prop_dirty(w,x,z);
     return true;
 }
 static bool change_prop(MacroWorld *w,float x,float z,int kind,int state,bool harvest) {

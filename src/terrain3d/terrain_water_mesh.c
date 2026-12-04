@@ -28,15 +28,11 @@ static void build_water_verts(const RegionData *reg,ChunkWaterMesh *mesh) {
         float lz = z*reg->step - CHUNK_SIZE*0.5f;
         wv[dst].x = lx;
         wv[dst].z = lz;
-        wv[dst].y = qlcg_chunk_water_vertex(reg,x+1,z+1);
+        float flow_scale;
+        wv[dst].y = qlcg_chunk_water_vertex_flow(reg,src,&flow_scale);
         wv[dst].h_ground = reg->heights[src];
-        wv[dst].flow_x = reg->flow_x ? reg->flow_x[src] : 0.0f;
-        wv[dst].flow_z = reg->flow_z ? reg->flow_z[src] : 0.0f;
-        if(reg->river_stations){
-            RiverVertexFlow station=reg->river_stations[src];
-            float residual=qlcg_cave_reach_water_in_chunk(reg,station.station,station.supply).flow;
-            wv[dst].flow_x*=sqrtf(residual);wv[dst].flow_z*=sqrtf(residual);
-        }
+        wv[dst].flow_x = reg->flow_x ? reg->flow_x[src]*flow_scale : 0.0f;
+        wv[dst].flow_z = reg->flow_z ? reg->flow_z[src]*flow_scale : 0.0f;
         wv[dst].fall = 0;
         if(reg->water_kind && (reg->water_kind[src]==WATER_KIND_FALL || reg->water_kind[src]==WATER_KIND_RIVER)) {
             float fx=wv[dst].flow_x,fz=wv[dst].flow_z,speed=fmaxf(.01f,hypotf(fx,fz));

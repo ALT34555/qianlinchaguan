@@ -40,10 +40,11 @@ static void tick_plane(MacroWorld *w,double ms) {
         qlcg_cave_water_changed(w);
     CaveWaterWorld *s=w->cave_water;
     if(!s)return;
-    if(s->surface!=w->surface_revision || s->delta!=w->delta_version)s->dirty=true;
+    uint32_t surface=qlcg_world_terrain_revision(w);
+    if(s->surface!=surface || s->delta!=w->delta_version)s->dirty=true;
     if(s->dirty){
         if(!qlcg_water_graph_rebuild(w,s))return;
-        s->settled=false;s->dirty=false;s->revision++;s->topology++;s->surface=w->surface_revision;s->delta=w->delta_version;
+        s->settled=false;s->dirty=false;s->revision++;s->topology++;s->surface=surface;s->delta=w->delta_version;
     }
     if(!simulate)return;
     if(!s->clock_set || ms<s->clock){s->clock=ms;s->clock_set=true;}

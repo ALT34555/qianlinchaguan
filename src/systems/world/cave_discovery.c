@@ -56,7 +56,11 @@ bool qlcg_cave_record(MacroWorld *w,const QlcgCave *c,unsigned flags) {
     CaveDiscoveries *d=w->cave_discoveries;
     int at=find_record(d,key);
     if(d && at<d->count && !compare(d->records[at],key)) {
-        d->records[at].flags|=(uint8_t)flags;
+        uint8_t combined=d->records[at].flags|(uint8_t)flags;
+        if(combined!=d->records[at].flags) {
+            d->records[at].flags=combined;
+            w->cave_discovery_revision++;
+        }
         return true;
     }
     if(!d || d->count==d->cap) {
@@ -71,6 +75,7 @@ bool qlcg_cave_record(MacroWorld *w,const QlcgCave *c,unsigned flags) {
     key.flags=(uint8_t)flags;
     memmove(d->records+at+1,d->records+at,(size_t)(d->count-at)*sizeof(key));
     d->records[at]=key;d->count++;
+    w->cave_discovery_revision++;
     return true;
 }
 void qlcg_cave_forget_route(MacroWorld *w,uint32_t id) {
@@ -79,6 +84,7 @@ void qlcg_cave_forget_route(MacroWorld *w,uint32_t id) {
     for(int i=0;i<d->count;i++) {
         if(d->records[i].id!=id || d->records[i].kind!=CAVE_KIND_CIV_TUNNEL)continue;
         memmove(d->records+i,d->records+i+1,(size_t)(--d->count-i)*sizeof(*d->records));
+        w->cave_discovery_revision++;
         break;
     }
 }
@@ -103,7 +109,9 @@ bool qlcg_cave_discovery_read(FILE *file,long limit,MacroWorld *w) {
     if(pos<0 || pos>limit)return false;
     if(pos!=limit && (limit-pos<4 || fread(tag,1,4,file)!=4 || fseek(file,pos,SEEK_SET)))return false;
     if(pos==limit || memcmp(tag,"CDV1",4)) {
-        if(w){free(w->cave_discoveries);w->cave_discoveries=NULL;}
+        if(w && w->cave_discoveries){
+            free(w->cave_discoveries);w->cave_discoveries=NULL;w->cave_discovery_revision++;
+        }
         return true;
     }
     if(!qlcg_section_open(file,"CDV1",limit,&end))return false;
@@ -120,7 +128,10 @@ bool qlcg_cave_discovery_read(FILE *file,long limit,MacroWorld *w) {
            (i && compare(prior,r)>=0)){free(fresh);return false;}
         prior=r;if(fresh)fresh->records[i]=r;
     }
-    if(fresh){fresh->cap=fresh->count=(int)count;free(w->cave_discoveries);w->cave_discoveries=fresh;}
+    if(fresh){
+        fresh->cap=fresh->count=(int)count;
+        free(w->cave_discoveries);w->cave_discoveries=fresh;w->cave_discovery_revision++;
+    }
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "app/app_doll_control.h"
 #include "app/app_state.h"
+#include "ui/pages/game/army_ui.h"
 #include "core/dev_tools.h"
 #include "ui/pages/game/terrain_tunnel.h"
 #include "systems/world/climate_season.h"
@@ -127,7 +128,14 @@ static bool quick_inventory_key(unsigned key) {
 }
 
 void app_input_key_down(unsigned key, bool repeat) {
-            if(game_build_open()) {game_build_key(key,repeat);return;}
+            if(game_build_open()) {
+                if (game_build_editing() && g_app.ui.input_id) {
+                    if (key==QL_KEY_RETURN) g_app.ui.input_commit=true;
+                    else if (key==QL_KEY_ESCAPE && !repeat) app_text_focus_clear();
+                    else app_text_key_edit(key);
+                } else game_build_key(key,repeat);
+                return;
+            }
             if(game_civ_deficit_open() && game_civ_deficit_key(key,repeat)) return;
             if (settings_confirm_active()) {
                 if (key == QL_KEY_ESCAPE && !repeat) settings_confirm_cancel();
@@ -178,7 +186,7 @@ void app_input_key_down(unsigned key, bool repeat) {
                     return;
                 }
             }
-            if (app_road_key(key,repeat) || game_tunnel_key(key,repeat)) return;
+            if (game_army_key(key,repeat) || app_road_key(key,repeat) || game_tunnel_key(key,repeat)) return;
             /* 2) Esc：先放掉文本键盘占用，再关当前叠层 */
             if (key == QL_KEY_ESCAPE) {
                 if (repeat) return;

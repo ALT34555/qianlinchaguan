@@ -74,11 +74,10 @@ int qlcg_batch_visible(PlantBatch *b,const float m[16],const TerrainFrustum *fru
     const PlantInstGPU *all=b->all_instances;PlantInstGPU *out=b->visible_instances;
     int count=0;
     float mid_y=(b->low_y+b->high_y)*.5f;
-    float unit_r=hypotf(b->radius,(b->high_y-b->low_y)*.5f);
-    float pad_r=b->wind_pad+1.0f;
+    float unit_r=hypotf(b->radius,(b->high_y-b->low_y)*.5f)+b->wind_pad;
     for(int i=0;i<b->inst_count;i++) {
         const PlantInstGPU *v=all+i;
-        if(qlcg_frustum_sphere(frustum,v->x,v->y+mid_y*v->scale,v->z,unit_r*v->scale+pad_r))out[count++]=*v;
+        if(qlcg_frustum_sphere(frustum,v->x,v->y+mid_y*v->scale,v->z,unit_r*v->scale+1.0f))out[count++]=*v;
     }
     qlcg_metrics.culled_instances+=b->inst_count-count;
     if(count){

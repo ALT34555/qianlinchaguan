@@ -171,7 +171,7 @@ static const ChunkTypeDef CHUNK_DEFS[] = {
     {  554, "554", "land_5_5_4", "热带砾陡峭", 0xA49D8BFFu, false, false, false, false, false, "陆地"},
     {  555, "555", "land_5_5_5", "热带砾雕刻", 0xA49D8BFFu, false, false, false, false, false, "陆地"},
     { 9000, "9000", "owned_land", "有主之地", 0x8B6D47FFu, false, false, false, false, true,  "属于某个阵营的土地"},
-    { 9001, "9001", "flag_land",  "社区中心", 0x8B614DFFu, false, false, false, false, true,  "设有聚落主旗的社区中心"},
+    { 9001, "9001", "flag_land",  "社区中心", 0x8B614DFFu, false, false, false, false, true,  "已确立领地的公共与治理中心"},
     { QLCG_CHUNK_PRIVATE_RESIDENCE, "9301", "private_residence", "私人住宅", 0x668C71FFu, false, false, false, false, true, "私人住宅"},
     { 9510, "9510", "dry_field", "旱田", 0x705135FFu, false, false, false, false, true, "人工开垦的旱作耕地"},
     { 9511, "9511", "paddy_field", "水田", 0x514A35FFu, false, false, false, false, true, "人工管理的水稻耕地"},

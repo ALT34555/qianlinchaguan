@@ -32,6 +32,7 @@ typedef struct { float h,wl,temp,depth,source_depth,coast_tint,wet_gain; } Surfa
 void qlcg_sample_surface_detail_map(const MacroWorld *w,double wx,double wz,SurfaceMapPoint *out);
 void qlcg_water_ice_state(const MacroWorld *w, float wz, int season, float bed, float level,
                           float annual_temperature, SurfaceWater *out);
+float qlcg_chunk_water_vertex_flow(const RegionData *reg, int index, float *flow_scale);
 float qlcg_chunk_water_vertex(const RegionData *reg, int x, int z);
 int   qlcg_lake_shore_at(const MacroWorld *w, float wx, float wz, float *out_level, float *out_d);
 bool  push_sparse_delta(MacroWorld *w, EngToolType tool, float wx, float wz,

@@ -1,4 +1,4 @@
-enum { WALL_SECTION_MAX = 128 };
+enum { WALL_SECTION_MAX = 256 };
 typedef struct { double y, depth; } WallSectionPoint;
 typedef struct { WallSectionPoint a,b; LpRgb color; } WallSectionEdge;
 

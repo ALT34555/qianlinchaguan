@@ -15,13 +15,14 @@ static float sample_air_local(const RegionData *reg, float lx, float y, float lz
 }
 
 static bool emit_tri_oriented(TerrainCaveMesh *mesh, TerrainVert a, TerrainVert b,
-                              TerrainVert c, const float avg_n[3]) {
+                              TerrainVert c, int axis, bool toward_positive) {
     float ax = b.x - a.x, ay = b.y - a.y, az = b.z - a.z;
     float bx = c.x - a.x, by = c.y - a.y, bz = c.z - a.z;
     float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
     float area2 = nx * nx + ny * ny + nz * nz;
     if (area2 <= 1e-12f) return true;
-    if (nx * avg_n[0] + ny * avg_n[1] + nz * avg_n[2] < 0.0f) {
+    const float cross[3]={nx,ny,nz};
+    if (cross[axis]*(toward_positive?1.f:-1.f)<0) {
         TerrainVert tmp = b;
         b = c;
         c = tmp;
@@ -40,14 +41,9 @@ static bool emit_tri_oriented(TerrainCaveMesh *mesh, TerrainVert a, TerrainVert 
 }
 
 static bool emit_quad(TerrainCaveMesh *mesh, TerrainVert a, TerrainVert b,
-                      TerrainVert c, TerrainVert d) {
-    float avg_n[3] = {
-        a.nx + b.nx + c.nx + d.nx,
-        a.ny + b.ny + c.ny + d.ny,
-        a.nz + b.nz + c.nz + d.nz
-    };
-    return emit_tri_oriented(mesh, a, b, c, avg_n) &&
-           emit_tri_oriented(mesh, a, c, d, avg_n);
+                      TerrainVert c, TerrainVert d, int axis, bool toward_positive) {
+    return emit_tri_oriented(mesh, a, b, c, axis, toward_positive) &&
+           emit_tri_oriented(mesh, a, c, d, axis, toward_positive);
 }
 
 static void build_cutout_ebo(uint32_t *indices, int *count, bool *has_cutout,
@@ -133,14 +129,6 @@ static TerrainVert make_cave_vertex(const RegionData *reg, const MacroWorld *w,
     }
     sky = qlcg_lerpf(sky,1.0f,surface);
 
-    const float eps = 0.25f;
-    float nx = sample_air_local(reg, lx + eps, vy, lz, qlcg_region_height_at(reg, lx + eps, lz)) -
-               sample_air_local(reg, lx - eps, vy, lz, qlcg_region_height_at(reg, lx - eps, lz));
-    float ny = sample_air_local(reg, lx, vy + eps, lz, h) - sample_air_local(reg, lx, vy - eps, lz, h);
-    float nz = sample_air_local(reg, lx, vy, lz + eps, qlcg_region_height_at(reg, lx, lz + eps)) -
-               sample_air_local(reg, lx, vy, lz - eps, qlcg_region_height_at(reg, lx, lz - eps));
-    qlcg_vec3_norm(&nx, &ny, &nz);
-
     float surf_rgb[3], surf_paint[4];
     sample_surface_attr(reg, surface_tv, lx, lz, surf_rgb, surf_paint);
     CliffRockColor cc = qlcg_cliff_color_at(w, (double)reg->center_x + lx, (double)reg->center_z + lz);
@@ -155,9 +143,6 @@ static TerrainVert make_cave_vertex(const RegionData *reg, const MacroWorld *w,
     v.x = (float)(ox + lx);
     v.y = vy;
     v.z = (float)(oz + lz);
-    v.nx = nx;
-    v.ny = ny;
-    v.nz = nz;
     float r_rock = qlcg_lerpf(ROCK_BAND[cc][0], ROCK_BODY[cc][0], strata) * shade;
     float g_rock = qlcg_lerpf(ROCK_BAND[cc][1], ROCK_BODY[cc][1], strata) * shade;
     float b_rock = qlcg_lerpf(ROCK_BAND[cc][2], ROCK_BODY[cc][2], strata) * shade;
@@ -365,7 +350,7 @@ static bool build_cave_band(TerrainCaveMesh *mesh, const RegionData *reg, const 
                         int c2 = cell_vert[((size_t)gy * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)gx];
                         int c3 = cell_vert[((size_t)(gy - 1) * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)gx];
                         if (c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0 &&
-                            !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3])) goto cleanup;
+                            !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3],0,s1)) goto cleanup;
                     }
                 }
                 if (gz < 33 && col_active[(gz + 1) * SN_NX + gx]) {
@@ -376,7 +361,7 @@ static bool build_cave_band(TerrainCaveMesh *mesh, const RegionData *reg, const 
                         int c2 = cell_vert[((size_t)gy * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)gx];
                         int c3 = cell_vert[((size_t)gy * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)(gx - 1)];
                         if (c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0 &&
-                            !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3])) goto cleanup;
+                            !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3],2,s1)) goto cleanup;
                     }
                 }
             }
@@ -394,7 +379,7 @@ static bool build_cave_band(TerrainCaveMesh *mesh, const RegionData *reg, const 
                     int c2 = cell_vert[((size_t)gy * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)gx];
                     int c3 = cell_vert[((size_t)gy * SN_NCZ + (size_t)gz) * SN_NCX + (size_t)(gx - 1)];
                     if (c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0 &&
-                        !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3])) goto cleanup;
+                        !emit_quad(mesh, verts[c0], verts[c1], verts[c2], verts[c3],1,grid_air[i1]>0)) goto cleanup;
                 }
             }
         }

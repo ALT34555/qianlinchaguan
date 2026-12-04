@@ -6,6 +6,15 @@
 #include "lot_grid_shader.h"
 #include "build_zone_shader.h"
 
+/* 屏幕导数求面法线并依绕序校正 */
+#define QLCG_FACET_NORMAL \
+    "vec3 qlcgFacetNormal(vec3 position) {\n" \
+    "    vec3 n=cross(dFdx(position),dFdy(position));\n" \
+    "    float length2=dot(n,n);\n" \
+    "    if(!(length2>1e-30)) return vec3(0.0,1.0,0.0);\n" \
+    "    return n*inversesqrt(length2)*(gl_FrontFacing?1.0:-1.0);\n" \
+    "}\n"
+
 #define QLCG_SHADOW_RANGE \
     "uniform vec4 uShadowRange;\n" \
     "float qlcgShadowWeight(vec2 p) {\n" \
@@ -36,9 +45,6 @@
     "            sum += texture(uTerrainShadowTex, vec3(pt.xy + vec2(float(i), float(j)) * stepUv, pt.z - bias));\n" \
     "    float vis = mix(sum / 9.0, 1.0, smoothstep(.84, 1.0, d));\n" \
     "    return mix(1.0, vis, uTerrainShadowParams.z);\n" \
-    "}\n" \
-    "float qlcgTerrainShadowPos(vec3 wp) {\n" \
-    "    return qlcgTerrainShadow(wp, vec3(0.0, 1.0, 0.0));\n" \
     "}\n"
 
 /* 合并相邻的帐篷滤波权重 */
@@ -91,11 +97,8 @@
     "    float vis = inNear ? mix(qlcgNearShadow(pn), farVis, smoothstep(.82, 1.0, nearDist)) : farVis;\n" \
     "    return mix(1.0, vis, weight);\n" \
     "}\n" \
-    "float qlcgShadowWithWeight(vec3 wp, float weight) {\n" \
-    "    return min(qlcgDetailShadow(wp, weight), qlcgTerrainShadowPos(wp));\n" \
-    "}\n" \
-    "float qlcgShadow(vec3 wp) {\n" \
-    "    return qlcgShadowWithWeight(wp, qlcgShadowWeight(wp.xz));\n" \
+    "float qlcgShadow(vec3 wp,vec3 face) {\n" \
+    "    return min(qlcgDetailShadow(wp,qlcgShadowWeight(wp.xz)),qlcgTerrainShadow(wp,face));\n" \
     "}\n"
 
 #define QLCG_BUILDING_FRAG_INPUTS \

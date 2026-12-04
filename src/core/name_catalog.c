@@ -1,4 +1,4 @@
-/* 内置置旗地地名与命名模板 */
+/* 内置阵营地名与命名模板 */
 #include "name_catalog.h"
 #include "i18n.h"
 #include <stdio.h>

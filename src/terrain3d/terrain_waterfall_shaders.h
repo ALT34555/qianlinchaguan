@@ -17,6 +17,7 @@ static const char *WATERFALL_FS =
     "#version 330 core\n"
     QLCG_EQUIPMENT_VISION
     QLCG_BUILD_ZONE_SHADER
+    QLCG_FACET_NORMAL
     "uniform vec3 uCamPos,uSunDir;\n"
     QLCG_CAVE_LIGHT_FACTORS
     "in vec4 vStream,vFoam;in vec3 vRay;out vec4 FragColor;\n"
@@ -27,9 +28,10 @@ static const char *WATERFALL_FS =
     "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);\n"
     " return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}\n"
     "void main(){\n"
+    "    vec3 face=qlcgFacetNormal(vRay);\n"
     "    int zoneMaterial=qlcgBuildMaterial((vRay+uCamPos).xz);\n"
     "    if(zoneMaterial==0)discard;\n"
-    "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,vec3(0.,.7,0.),uSunDir),.92);return;}\n"
+    "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,face,uSunDir),.92);return;}\n"
     " float x=vStream.x,s=vStream.y,side=abs(vStream.z),supply=vStream.w;\n"
     " float air=vFoam.x,impact=vFoam.y,foam,alpha;vec3 col;\n"
     " float time=uTime;float dist=length(vRay);\n"
@@ -67,7 +69,7 @@ static const char *WATERFALL_FS =
     " if(alpha<.007)discard;\n"
     " vec3 deep=uDeep,white=uSpume;\n"
     " float sky=clamp(1.-vFoam.w,0.,1.);\n"
-    " float light=(.16+.84*clamp(uLightScale,0.,1.2))*qlcgCaveAmbient(sky);\n"
+    " float light=(.16+.84*clamp(uLightScale,0.,1.2))*qlcgCaveAmbient(sky)*(.86+.14*abs(dot(face,uSunDir)));\n"
     " if(uPaint!=0)foam=mix(foam,smoothstep(.26,.75,foam),.48);\n"
     " col=mix(deep,white,smoothstep(.13,.84,foam))*light;\n"
     " if(vFoam.z>.5)col=mix(deep,white,.57+.43*foam)*light;\n"

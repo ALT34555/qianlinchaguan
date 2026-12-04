@@ -25,6 +25,7 @@ typedef struct RoadNetwork {
     int nodes_used,edges_used,points_used,node_cap,edge_cap,point_cap;
     int *node_table,node_slots,owned[MAX_FACTIONS];
     struct RoadIndex *index;
+    struct RoadSearch *route_search;
     uint32_t revision;
 } RoadNetwork;
 
@@ -71,8 +72,10 @@ bool qlcg_road_build(MacroWorld *w,const RoadPoint *points,int count,const Terri
 typedef struct {
     const RoadPoint *points;
     int count,tier,style;
-    int remove_id; /* Used when count is zero. */
+    int remove_id; /* 用于拆路与改形 */
+    bool reshape;
 } RoadPlanOp;
+bool qlcg_road_built_parcel_clear(const MacroWorld *w,int x,int z,int width,int depth);
 bool qlcg_road_plan_line(const MacroWorld *w,const TerritoryFaction *f,RoadPoint a,RoadPoint b,int tier);
 bool qlcg_road_plan_prepare(MacroWorld *w,const TerritoryFaction *f,const RoadPlanOp *ops,int count,RoadNetwork **result,int *materials);
 void qlcg_road_plan_install(MacroWorld *w,RoadNetwork *prepared);

@@ -1,6 +1,7 @@
 #include "app/app_state.h"
 #include <stddef.h>
 #include "hud_layout.h"
+#include "history_view.h"
 #include "app/app_doll_control.h"
 #include "ui/ui_sprite.h"
 #include "ui/ui_scroll.h"
@@ -404,6 +405,11 @@ static void draw_family(UiContext *ui,UiRect body,const QlcgDollLifeResident *re
             next=family_view.origin;
         y+=row+gap;
     }
+    const QlcgHistoryEntry *death=qlcg_chronicle_find_death(world,family_view.focus);
+    if (death) {
+        game_reputation_line(ui,body.x+10*z,y,body.w-20*z,px,death->deceased.levels);
+        y+=row;
+    }
     if (focus->parents[0].id) {
         ui_draw_text_ellipsis(ui,UI_FACE_BODY,px,false,body.x,y,body.w,0,tr("doll.family.parents"),ui->pal.text_sub);
         y+=px*1.6f;
@@ -451,6 +457,12 @@ static void status_details(UiContext *ui,UiRect r,const TerrainDollRef *ref,cons
     uint32_t ink=ui->pal.text_main,muted=ui->pal.text_sub;
     char text[384];
     ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,false,x,y,text_w,0,faction?qlcg_faction_display_name(faction):tr("doll.independent"),muted);y+=line;
+    QlcgDollRef viewer={0};
+    app_doll_controlled(&viewer);
+    if (qlcg_doll_reputation_visible(viewer,*ref,resident,g_app.world->opt.play_mode==PLAY_MODE_LEISURE)) {
+        game_reputation_line(ui,x,y,text_w,font,qlcg_doll_levels(resident));
+        y+=line;
+    }
     if (resident->gestation_minutes) {
         int days=(resident->gestation_minutes+1439)/1440;
         snprintf(text,sizeof(text),tr("doll.pregnancy"),days);
@@ -465,7 +477,7 @@ static void status_details(UiContext *ui,UiRect r,const TerrainDollRef *ref,cons
         routine_name(resident->routine_state):task_name(resident->task);
     if (!watching && resident->task==DOLL_LIFE_ROUTINE && resident->routine_state==DOLL_STATE_CRAFT &&
         (resident->role==DOLL_ROLE_MASON || resident->role==DOLL_ROLE_CARPENTER) &&
-        camp && !(camp->caravan.members&(1u<<resident->slot))) work=tr("doll.state.build");
+        camp && !(qlcg_doll_away(camp)&(1u<<resident->slot))) work=tr("doll.state.build");
     if(resident->routine_state==DOLL_STATE_SLEEP && qlcg_caravan_role_key(qlcg_caravan_role(camp,resident)))
         work=tr("doll.state.campSleep");
     if (resident->combat.unconscious) work=tr("doll.wound.unconscious");
@@ -575,12 +587,13 @@ void game_doll_panel_draw(UiContext *ui) {
     const TerrainDollRef *ref=&g_app.doll_panel.resident;
     const QlcgDollLifeResident *resident=find_resident(ref,&faction,&camp,&owner);
     if (!resident && !(page==DOLL_FAMILY && family_view.focus.id)) {game_doll_panel_close();return;}
-    int occupation=resident?qlcg_caravan_role(camp,resident):-1;
-    const QlcgDollType *type=resident?qlcg_doll_type_for(occupation,resident->id):NULL;
+    const QlcgDollType *type=qlcg_doll_resident_type(owner,faction,resident);
+    int occupation=type?type->role:-1;
     const char *role_key=qlcg_doll_job_key(occupation);
     if (!role_key) role_key=qlcg_caravan_role_key(occupation);
-    const char *role=type?qlcg_i18n_content_text(type->name):tr("doll.resident");
-    if(role_key && type && !strcmp(type->name,qlcg_doll_role_name(occupation))) role=tr(role_key);
+    const char *role=type?qlcg_i18n_content_text(qlcg_doll_profession_name(type)):tr("doll.resident");
+    if (role_key && type && !type->profession_group && !strcmp(type->name,qlcg_doll_role_name(occupation)))
+        role=tr(role_key);
     char identity[QLCG_DOLL_FULL_NAME_BYTES+96],name[QLCG_DOLL_FULL_NAME_BYTES];
     snprintf(name,sizeof(name),"%s",resident?resident->name:"");
     if (name[0]) snprintf(identity,sizeof(identity),"%s · %s",name,role);

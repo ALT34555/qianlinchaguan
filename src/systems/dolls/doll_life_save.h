@@ -4,10 +4,9 @@
 #include "doll_life.h"
 #include <stdio.h>
 
-enum { QLCG_DOLL_SAVE_VERSION=29 };
+enum { QLCG_DOLL_SAVE_VERSION=31 };
 
 bool qlcg_doll_life_write(FILE *file,const MacroWorld *world);
-bool qlcg_doll_life_write_retained(FILE *file,const MacroWorld *world,const uint32_t *retained);
 bool qlcg_doll_life_read(FILE *file,long limit,MacroWorld *world,const char owners[MAX_FACTIONS][17]);
 
 unsigned qlcg_doll_age_band(double age_days);

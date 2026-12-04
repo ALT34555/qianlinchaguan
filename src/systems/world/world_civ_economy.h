@@ -58,6 +58,7 @@ bool qlcg_civ_economy_update(MacroWorld *w,int previous_day,int current_day,bool
 void qlcg_civ_temple_observances(MacroWorld *w,double unix_ms);
 void qlcg_civ_economy_free(MacroWorld *w);
 bool qlcg_civ_economy_has_household(const MacroWorld *w,const TerritoryFaction *f);
+uint32_t qlcg_civ_economy_revision(const MacroWorld *w);
 bool qlcg_civ_economy_snapshot(const MacroWorld *w,const TerritoryFaction *f,QlcgCivEconomySnapshot *out);
 bool qlcg_civ_jurisdiction_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out);
 bool qlcg_civ_territory_at(const MacroWorld *w,int cx,int cz,QlcgCivTerritory *out);
@@ -92,7 +93,6 @@ float qlcg_civ_economy_labor_scale(const MacroWorld *w,const TerritoryFaction *f
 float qlcg_civ_labor_efficiency(const MacroWorld *w,const TerritoryFaction *f);
 const char *qlcg_civ_economy_block_name(int block);
 bool qlcg_civ_economy_write(FILE *file,const MacroWorld *w);
-bool qlcg_civ_economy_write_retained(FILE *file,const MacroWorld *w,uint32_t *retained);
 bool qlcg_civ_economy_read(FILE *file,long limit,MacroWorld *w);
 bool qlcg_civ_economy_read_mem(const void *data,size_t size,MacroWorld *w);
 #endif

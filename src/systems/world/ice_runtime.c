@@ -2,6 +2,7 @@
 #include "ice_runtime.h"
 #include "core/dev_tools.h"
 #include "surface_internal.h"
+#include "world_infinite.h"
 #include "../../core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -125,7 +126,7 @@ void qlcg_ice_cell_key(const MacroWorld *w, float wx, float wz, int64_t *gx, int
         double n = floor((double)w->circumference / (double)ICE_CELL_M + .5);
         if (n > 1.0 && qlcg_world_flat(w)) {
             double west = floor(n * .5);
-            /* 保留根片旧键，副片不再取模。 */
+            /* 平面片内索引保持单射 */
             if (cx >= -west && cx < 0) cx += n;
             else if (cx >= n - west) cx += west;
         } else if (n > 1.0) {
@@ -136,6 +137,13 @@ void qlcg_ice_cell_key(const MacroWorld *w, float wx, float wz, int64_t *gx, int
     }
     if (gx) *gx = (int64_t)cx;
     if (gz) *gz = (int64_t)cz;
+}
+
+static const MacroWorld *edit_plane(const MacroWorld *w,float wx,float wz,int64_t *gx,int64_t *gz) {
+    double lx=wx,lz=wz;
+    const MacroWorld *owner=w->planes?qlcg_infinite_resolve(w,wx,wz,&lx,&lz):w;
+    if (owner && gx && gz) qlcg_ice_cell_key(owner,(float)lx,(float)lz,gx,gz);
+    return owner;
 }
 
 void qlcg_ice_set_time(MacroWorld *w, const IceTime *t) {
@@ -176,7 +184,6 @@ static bool occupied(const IceWorldState *st, float wx, float wz) {
 
 static void set_open_bit(IceChunkData *c, int ix, int iz, bool on);
 static void cell_world(const RegionData *reg, int ix, int iz, float *wx, float *wz);
-static void merge_edits(const MacroWorld *w, IceChunkData *c, RegionData *reg);
 
 void qlcg_ice_cache_site(IceChunkData *c, int vertex, const IceSite *site) {
     if (!c || !site || vertex < 0 || vertex >= ICE_VERTS) return;
@@ -311,8 +318,8 @@ void qlcg_ice_break_cells(const MacroWorld *w, RegionData *reg, const IceContact
     for (int i = 0; i < count; i++) {
         const IceContact *k = &cells[i];
         int64_t gx, gz;
-        qlcg_ice_cell_key(w, k->wx, k->wz, &gx, &gz);
-        IceWorldState *st = w->ice_state;
+        const MacroWorld *owner=edit_plane(w,k->wx,k->wz,&gx,&gz);
+        IceWorldState *st=owner?owner->ice_state:NULL;
         if (!st) continue;
         IceEdit *e = edit_get(st, gx, gz, true);
         if (!e) continue;
@@ -351,8 +358,8 @@ void qlcg_ice_add_damage(const MacroWorld *w, RegionData *reg, const IceContact 
         c->ice->revision++;
         c->ice_revision = c->ice->revision;
         int64_t gx, gz;
-        qlcg_ice_cell_key(w, k->wx, k->wz, &gx, &gz);
-        IceWorldState *st = w->ice_state;
+        const MacroWorld *owner=edit_plane(w,k->wx,k->wz,&gx,&gz);
+        IceWorldState *st=owner?owner->ice_state:NULL;
         if (st) {
             IceEdit *e = edit_get(st, gx, gz, true);
             if (e) { e->damage = dmg; e->flags |= ICE_EDIT_DAMAGE; st->edit_revision++; }
@@ -470,8 +477,8 @@ float qlcg_ice_cell_regrow(const MacroWorld *w, const IceChunkData *c,
     float wx, wz;
     cell_world(reg, ix, iz, &wx, &wz);
     int64_t gx, gz;
-    qlcg_ice_cell_key(w, wx, wz, &gx, &gz);
-    const IceEdit *e = qlcg_ice_edit_find(w, gx, gz);
+    const MacroWorld *owner=edit_plane(w,wx,wz,&gx,&gz);
+    const IceEdit *e=owner?qlcg_ice_edit_find(owner,gx,gz):NULL;
     if (!e || !(e->flags & ICE_EDIT_HOLE)) {
         if (out_quality) *out_quality = .08f;
         return 0.0f;
@@ -498,18 +505,37 @@ bool qlcg_ice_chunk_stale(const MacroWorld *w, const RegionData *reg) {
     return fabs(w->ice_time.climate_day - reg->ice->refreshed_day) >= (1.0 / 24.0);
 }
 
-/* 首次刷新时把世界稀疏编辑合并进块掩码 */
-static void merge_edits(const MacroWorld *w, IceChunkData *c, RegionData *reg) {
+static uint64_t chunk_edits(const MacroWorld *w,const RegionData *reg,bool *has_edits) {
+    if (!w->planes) {
+        *has_edits=w->ice_state && w->ice_state->count;
+        return w->ice_state?w->ice_state->edit_revision:0;
+    }
+    uint64_t stamp=0;
+    *has_edits=false;
+    for (int i=0;i<4;i++) {
+        float x,z;
+        cell_world(reg,i&1?ICE_GRID_CELLS-1:0,i&2?ICE_GRID_CELLS-1:0,&x,&z);
+        const MacroWorld *owner=edit_plane(w,x,z,NULL,NULL);
+        const IceWorldState *state=owner?owner->ice_state:NULL;
+        uint64_t part=state?mix64(((uint64_t)(uint32_t)owner->opt.plane_x<<32)|(uint32_t)owner->opt.plane_z):0;
+        stamp=stamp*1099511628211ull+(part^(state?state->edit_revision:0));
+        *has_edits|=state && state->count;
+    }
+    return stamp;
+}
+
+/* 块内按单元归属合并冰洞 */
+static void merge_edits(const MacroWorld *w,IceChunkData *c,const RegionData *reg,bool has_edits) {
     memset(c->open, 0, sizeof(c->open));
     memset(c->damage, 0, sizeof(c->damage));
-    if (!w->ice_state || !w->ice_state->count) return;
+    if (!has_edits) return;
     for (int iz = 0; iz < ICE_GRID_CELLS; iz++) {
         for (int ix = 0; ix < ICE_GRID_CELLS; ix++) {
             float wx, wz;
             cell_world(reg, ix, iz, &wx, &wz);
             int64_t gx, gz;
-            qlcg_ice_cell_key(w, wx, wz, &gx, &gz);
-            const IceEdit *e = qlcg_ice_edit_find(w, gx, gz);
+            const MacroWorld *owner=edit_plane(w,wx,wz,&gx,&gz);
+            const IceEdit *e=owner?qlcg_ice_edit_find(owner,gx,gz):NULL;
             if (!e) continue;
             int bit = iz * ICE_GRID_CELLS + ix;
             if (e->flags & ICE_EDIT_HOLE) c->open[bit >> 5] |= 1u << (bit & 31);
@@ -525,8 +551,9 @@ void qlcg_ice_chunk_invalidate(RegionData *reg) {
 
 void qlcg_ice_chunk_attach(const MacroWorld *w, RegionData *reg) {
     if (!w || !reg || !reg->ice) return;
-    merge_edits(w, reg->ice, reg);
-    reg->ice->merged_edits = w->ice_state ? w->ice_state->edit_revision : 0u;
+    bool has_edits;
+    reg->ice->merged_edits=chunk_edits(w,reg,&has_edits);
+    merge_edits(w,reg->ice,reg,has_edits);
     reg->ice->revision = 1;
     reg->ice->refreshed_day = w->ice_time_valid ? w->ice_time.climate_day : -1e30;
     reg->ice_revision = reg->ice->revision;
@@ -543,13 +570,13 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
     if (!w || !reg || !reg->ice || !reg->ice_bottom || !reg->ice_coverage) return false;
     IceChunkData *c = reg->ice;
     double day = w->ice_time.climate_day;
-    uint32_t edits = w->ice_state ? w->ice_state->edit_revision : 0u;
-    /* 首次与版本变化共用一次编辑合并 */
-    if (!c->revision || c->merged_edits != edits) {
-        merge_edits(w, c, reg);
+    bool has_edits;
+    uint64_t edits=chunk_edits(w,reg,&has_edits);
+    int changed=!c->revision || c->merged_edits!=edits;
+    if (changed) {
+        merge_edits(w,c,reg,has_edits);
         c->merged_edits = edits;
     }
-    int changed = (int)(c->revision == 0);
     float span = (float)(reg->width - 1) * reg->step;
     float origin = -span * 0.5f;
 
@@ -600,8 +627,8 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
             float wx, wz;
             cell_world(reg, ix, iz, &wx, &wz);
             int64_t gx, gz;
-            qlcg_ice_cell_key(w, wx, wz, &gx, &gz);
-            const IceEdit *e = qlcg_ice_edit_find(w, gx, gz);
+            const MacroWorld *owner=edit_plane(w,wx,wz,&gx,&gz);
+            const IceEdit *e=owner?qlcg_ice_edit_find(owner,gx,gz):NULL;
             if (!e || !(e->flags & ICE_EDIT_HOLE)) { set_open_bit(c, ix, iz, false); changed = 1; continue; }
             IceSite site;
             int vi = (iz + 1) * reg->width + (ix + 1);
@@ -612,7 +639,7 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
             qlcg_ice_sample_params(&p, &site, day, &base);
             if (base.thickness <= 1e-6f) {
                 /* 暖季自然冰消失：清记录，立即失去支撑 */
-                edit_drop(w->ice_state, gx, gz);
+                edit_drop(owner->ice_state,gx,gz);
                 set_open_bit(c, ix, iz, false);
                 changed = 1;
                 continue;
@@ -621,7 +648,7 @@ bool qlcg_ice_chunk_refresh(MacroWorld *w, RegionData *reg) {
             double h = qlcg_ice_regrow(&site, e->broken_at, day, occupied(w->ice_state, wx, wz), &qq);
             /* 洞内冰面始终低于自然基线：达到基线才合回 */
             if (h >= (double)base.thickness - .002) {
-                edit_drop(w->ice_state, gx, gz);
+                edit_drop(owner->ice_state,gx,gz);
                 set_open_bit(c, ix, iz, false);
                 changed = 1;
             }

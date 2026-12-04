@@ -14,7 +14,7 @@ static const int texture_choices[]={
 };
 enum { MATERIAL_LIST_Y=87, MATERIAL_ROW=30, MATERIAL_EDITOR_HEADER=28, MATERIAL_TEXTURE_ROW=30, MATERIAL_CONTROL_ROW=26 };
 
-static const char *material_label(int material) {
+const char *build_material_label(int material) {
     const QlcgBuildingMaterialInfo *info=qlcg_building_material_info(material);
     char key[48];
     snprintf(key,sizeof(key),"build.surface.%s",info->key);
@@ -22,7 +22,7 @@ static const char *material_label(int material) {
 }
 
 static const char *texture_label(int texture) {
-    return texture==QLCG_MATERIAL_TEXTURE_NONE?tr("build.texture.none"):material_label(texture);
+    return texture==QLCG_MATERIAL_TEXTURE_NONE?tr("build.texture.none"):build_material_label(texture);
 }
 
 static int family_members(int family,int *members) {
@@ -44,7 +44,7 @@ BuildSurfaceHud build_surface_layout(UiContext *ui,const BuildHud *hud) {
     int entrance_h=entrance?30:0;
     float left=hud->left.x+hud->left.w+8*hud->unit,right=hud->right.x-8*hud->unit;
     float top=hud->left.y,bottom=(hud->dock.h?hud->dock.y:hud->toggle.y)-6*hud->unit;
-    int picker_height=166,editor_height=0;
+    int picker_height=edit->picker==SURFACE_COLOR?196:166,editor_height=0;
     if(edit->picker==SURFACE_MATERIAL) {
         const MacroWorld *home=qlcg_lot_material_world(build.world);
         int saved=(int)home->saved_material_count;
@@ -123,6 +123,7 @@ static void elbow(UiContext *ui,float x,float y,float tx,float ty,float thicknes
 
 static void color_picker(UiContext *ui,UiRect box,float u) {
     float pad=8*u,gap=3*u,w=box.w-2*pad;
+    uint32_t dye=(uint32_t)build.surface.draft.slots[build.surface.source]&QLCG_DYE_MASK;
     ui_draw_rect(ui,box.x+pad,box.y+pad,w,21*u,ui_rgb_hex(build.surface.rgb,255));
     float swatch=(w-7*gap)/8;
     for (int i=0;i<8;i++) {
@@ -130,12 +131,25 @@ static void color_picker(UiContext *ui,UiRect box,float u) {
         uint32_t rgb=colors[index];
         UiRect r={box.x+pad+i*(swatch+gap),box.y+34*u,swatch,20*u};
         ui_draw_rect(ui,r.x,r.y,r.w,r.h,ui_rgb_hex(rgb,255));
-        ui_draw_border(ui,r.x,r.y,r.w,r.h,rgb==build.surface.rgb?2*u:1,
-            tk_of(ui,rgb==build.surface.rgb?QL_PRIMARY_UI:QL_LINE));
+        bool selected=!(dye&QLCG_DYE_FACTION) && rgb==build.surface.rgb;
+        ui_draw_border(ui,r.x,r.y,r.w,r.h,selected?2*u:1,tk_of(ui,selected?QL_PRIMARY_UI:QL_LINE));
         if (build_hit(ui,r) && ui->mouse_clicked) {build_surface_stage(0,rgb,true);ui_pointer_consume(ui);}
     }
+    static const uint32_t faction_dyes[]={QLCG_DYE_FACTION_MAIN,QLCG_DYE_FACTION_TRIM};
+    static const char *const faction_labels[]={"build.color.factionMain","build.color.factionTrim"};
+    float half=(w-gap)*.5f;
+    for(int i=0;i<2;i++) {
+        UiRect r={box.x+pad+i*(half+gap),box.y+59*u,half,24*u};
+        bool selected=dye==faction_dyes[i];
+        if(build_button(ui,r,NULL,BI_NONE,selected)) build_surface_stage(0,faction_dyes[i],true);
+        uint32_t rgb=qlcg_surface_dye_rgb(faction_dyes[i],build.faction->main_color,build.faction->trim_color);
+        ui_draw_rect(ui,r.x+4*u,r.y+5*u,14*u,14*u,ui_rgb_hex(rgb,255));
+        ui_draw_border(ui,r.x+4*u,r.y+5*u,14*u,14*u,1,tk_of(ui,QL_LINE));
+        build_text(ui,(UiRect){r.x+21*u,r.y,r.w-24*u,r.h},11,selected,true,tr(faction_labels[i]),
+            tk_of(ui,selected?QL_ON_PRIMARY:QL_INK));
+    }
     for (int i=0;i<3;i++) {
-        UiRect row={box.x+pad,box.y+(59+33*i)*u,w,28*u};
+        UiRect row={box.x+pad,box.y+(89+33*i)*u,w,28*u};
         build_panel(ui,row,QL_SURFACE_HI);
         int shift=16-8*i,value=(build.surface.rgb>>shift)&255;
         float end=18*u,left=row.x+49*u,right=row.x+row.w-23*u;
@@ -243,7 +257,7 @@ static void material_picker(UiContext *ui,UiRect box,float u) {
         int material=members[i];
         float w=(region_w-gap)*.5f;
         UiRect r={box.x+pad+(i%2)*(w+gap),box.y+(MATERIAL_LIST_Y+(i/2)*MATERIAL_ROW)*u,w,26*u};
-        if(material_entry(ui,r,u,builtin_sample(material),material_label(material),material==build.surface.material))
+        if(material_entry(ui,r,u,builtin_sample(material),build_material_label(material),material==build.surface.material))
             build_surface_stage(material,0,false);
     }
 }
@@ -305,10 +319,13 @@ void build_surface_draw(UiContext *ui,const BuildSurfaceHud *floating) {
     UiRect mat={box.x+21*u,box.y+28*u,44*u,box.h-(floating->entrance?86:56)*u};
     UiRect color={mat.x+58*u,mat.y,mat.w,mat.h};
     int quick=floating->quick,mat_row=0,color_row=0,mats[6];
+    QlcgSurfaceFinish finish=edit->draft.slots[edit->source];
+    bool faction_dye=(finish&QLCG_DYE_FACTION)!=0;
+    if(faction_dye) edit->rgb=qlcg_surface_dye_rgb(finish,build.faction->main_color,build.faction->trim_color);
     for (int i=0;i<quick;i++) {
         mats[i]=materials[i];
         if (mats[i]==edit->material) mat_row=i+1;
-        if (colors[i]==edit->rgb) color_row=i+1;
+        if (!faction_dye && colors[i]==edit->rgb) color_row=i+1;
     }
     if (!mat_row) {mats[quick-1]=edit->material;mat_row=quick;}
     UiRect m=strip_cell(mat,u,mat_row),c=strip_cell(color,u,color_row);
@@ -331,7 +348,7 @@ void build_surface_draw(UiContext *ui,const BuildSurfaceHud *floating) {
     UiRect step={box.x+box.w*.49f,box.y+1*u,17*u,head.h-2*u};
     if (build_button(ui,step,NULL,BI_LEFT,false)) build_surface_step(-1);
     build_text(ui,(UiRect){step.x+step.w,box.y,box.w*.51f-2*step.w,head.h},11,true,true,
-        material_label(edit->source),tk_of(ui,QL_PRIMARY_TEXT));
+        build_material_label(edit->source),tk_of(ui,QL_PRIMARY_TEXT));
     step.x=box.x+box.w-step.w;
     if (build_button(ui,step,NULL,BI_RIGHT,false)) build_surface_step(1);
 

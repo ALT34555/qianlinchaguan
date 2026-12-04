@@ -19,11 +19,12 @@ struct RiverSurfaceCache {
 
 static struct RiverSurfaceCache *surface_cache_at(const MacroWorld *w) {
     MacroWorld *mutable=(MacroWorld *)w;
-    if (w->river_surface && w->river_surface->revision!=w->surface_revision) qlcg_river_surface_free(mutable);
+    uint32_t revision=qlcg_world_terrain_revision(w);
+    if (w->river_surface && w->river_surface->revision!=revision) qlcg_river_surface_free(mutable);
     if (!w->river_surface) {
         mutable->river_surface=calloc(1,sizeof(*w->river_surface));
         if (!w->river_surface) return NULL;
-        mutable->river_surface->revision=w->surface_revision;
+        mutable->river_surface->revision=revision;
     }
     return w->river_surface;
 }

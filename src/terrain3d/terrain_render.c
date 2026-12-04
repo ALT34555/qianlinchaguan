@@ -69,7 +69,7 @@ void qlcg_terrain_bind_edit_area(GLuint program,const TerrainRenderer *tr,const 
 void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const MacroWorld *w,
                          const CalendarClock *clk, int utc_offset_min,
                          const GameSettings *s, int win_w, int win_h) {
-    if (!reg || !reg->stream) {
+    if (!reg || !reg->stream || !qlcg_terrain_ensure_gpu(tr)) {
         tr->camera_reticle_on_flag=false;
         return;
     }
@@ -222,6 +222,17 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     TerrainVisualFrame visual;
     qlcg_visual_begin(tr,reg,s,&sky,wp,cam_pos,mvp,fog_near,fog_far,
         (st->radius+2)*CHUNK_SIZE*1.5f,w->sim_time,underwater,&visual);
+    if(tr->build_room_cell) {
+        qlcg_profile_begin(QL_GPU_PROPS);
+        glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+        GLuint program=qlcg_terrain_bind_settlement_program(tr,&visual,sky_bot);
+        qlcg_terrain_settlement_draw(tr,reg,w,&frustum,program,false);
+        qlcg_terrain_settlement_fire(tr,reg,w,&visual,&frustum,rgt,up);
+        qlcg_terrain_settlement_glass(tr,reg,w,&visual,&frustum,fwd,sky_bot);
+        qlcg_visual_end(tr);
+        qlcg_profile_end(QL_GPU_PROPS);qlcg_profile_begin(QL_GPU_UI);
+        return;
+    }
     qlcg_visual_build_zones(tr,reg,w);
     GLuint terrain_prog=qlcg_visual_program(tr,tr->terrain_prog,QL_VIS_TERRAIN);
 
@@ -278,14 +289,11 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     glDisable(GL_BLEND);
     qlcg_visual_bind(tr,terrain_prog);
     bool have_roads=w->roads && w->roads->edges_used;
-    bool normals=have_roads && visual.enhanced && !visual.paint;
     if(have_roads) {
-        qlcg_road_textures_load(&tr->road_textures,normals);
-        qlcg_road_textures_bind(&tr->road_textures,qlcg_gl_uniform(terrain_prog,"uRoadColorTexture"),
-            normals?qlcg_gl_uniform(terrain_prog,"uRoadNormalTexture"):-1);
+        qlcg_road_textures_load(&tr->road_textures);
+        qlcg_road_textures_bind(&tr->road_textures,qlcg_gl_uniform(terrain_prog,"uRoadColorTexture"));
     }
-    glUniform1i(qlcg_gl_uniform(terrain_prog,"uRoadReady"),have_roads && tr->road_textures.color?
-        (normals && tr->road_textures.normal?2:1):0);
+    glUniform1i(qlcg_gl_uniform(terrain_prog,"uRoadReady"),have_roads && tr->road_textures.color);
     qlcg_terrain_bind_edit_area(terrain_prog,tr,&edit_area,edit_opacity);
     glUniform4f(qlcg_gl_uniform(terrain_prog,"uLotGrid"),
         (float)(tr->lot_grid_x-tr->anchor_x),(float)(tr->lot_grid_z-tr->anchor_z),

@@ -1,11 +1,9 @@
 #include "systems/world/save_fields.h"
 #include "platform/platform.h"
 #include "game_settings.h"
-#include "settings_legacy_v4.h"
 #include "math_util.h"
 #include "i18n.h"
 #include <stdio.h>
-#include <stddef.h>
 #include <string.h>
 
 VegetationDensity qlcg_vegetation_density(int level) {
@@ -201,96 +199,28 @@ void qlcg_touch_layout_default(GameSettings *s) {
     memcpy(s->touch_action_layout, actions, sizeof(actions));
 }
 
-static unsigned char s_settings_raw[sizeof(GameSettings)];
-
-static void settings_migrate_v5(GameSettings *dst, size_t n) {
-    const size_t bind_end = offsetof(GameSettings, binds) + QLCG_SETTINGS_PREFIX_BINDS * sizeof(QlBind);
-    const size_t new_tail = offsetof(GameSettings, interface_main_color);
-    const size_t align = _Alignof(uint32_t);
-    const size_t old_tail = (bind_end + align - 1) / align * align;
-    const size_t tail_cap = offsetof(GameSettings, touch_action_layout) - new_tail;
-    memcpy(dst, s_settings_raw, n < bind_end ? n : bind_end);
-    if (n > old_tail) {
-        size_t tail_size = n - old_tail;
-        memcpy((unsigned char *)dst + new_tail, s_settings_raw + old_tail,
-               tail_size < tail_cap ? tail_size : tail_cap);
+static bool read_settings(const char *path,GameSettings *out) {
+    FILE *fp=qlcg_platform_fopen(path,"rb");
+    if (!fp) return false;
+    char magic[8];
+    long end,size=qlcg_file_size(fp);
+    bool ok=size>8 && size<65536 && fread(magic,1,sizeof(magic),fp)==sizeof(magic) &&
+        !memcmp(magic,QLCG_SETTINGS_MAGIC,sizeof(magic)) && qlcg_section_open(fp,"SETT",size,&end) && end==size;
+    if (ok) {
+        QlCodec io=qlcg_codec(fp,true,(uint64_t)(end-ftell(fp)));
+        qlcg_fields_settings(&io,out);
+        ok=io.ok && io.bytes==io.limit && ftell(fp)==size;
     }
-}
-
-/* v4 旧档搬到当前布局；短文件只补可用字节 */
-static void settings_migrate_v4(GameSettings *dst, size_t n) {
-    const size_t pre = offsetof(GameSettingsV4, binds);
-    const size_t old_tail = offsetof(GameSettingsV4, interface_main_color);
-    const size_t new_tail = offsetof(GameSettings, interface_main_color);
-    const size_t tail_cap = sizeof(GameSettingsV4) - old_tail;
-    if (n > pre) memcpy(dst, s_settings_raw, pre);
-    size_t bind_avail = n > pre ? n - pre : 0;
-    if (bind_avail > QLCG_LEGACY_ACT_COUNT * sizeof(QlBind))
-        bind_avail = QLCG_LEGACY_ACT_COUNT * sizeof(QlBind);
-    if (bind_avail) memcpy(dst->binds, s_settings_raw + pre, bind_avail);
-    if (n > old_tail) {
-        size_t tail_avail = n - old_tail;
-        if (tail_avail > tail_cap) tail_avail = tail_cap;
-        memcpy((unsigned char *)dst + new_tail, s_settings_raw + old_tail, tail_avail);
-    }
-    dst->binds[ACT_QUICKSAVE].key  = 'P';
-    dst->binds[ACT_QUICKSAVE].mods = QL_MOD_CTRL;
+    fclose(fp);
+    return ok;
 }
 
 void qlcg_load_settings_disk(GameSettings *s) {
     if (!s) return;
-    FILE *fp = qlcg_platform_fopen("userdata/settings.bin", "rb");
-    if (!fp) return;
-    /* 以传入值为底：旧文件读不满时，末尾新增字段保留默认 */
     GameSettings tmp = *s;
-    tmp.click_indicator = false;
-    tmp.aim_highlight = display_presets[DISPLAY_PRESET_DEFAULT].aim_highlight;
-    tmp.damage_numbers = true;
-    tmp.gameplay_hints = true;
-    tmp.shadow_distance = QLCG_DEFAULT_SHADOW_DISTANCE;
-    tmp.plant_detail_distance = QLCG_PROP_FULL_CHUNKS;
-    tmp.ambient_wind = false;
-    tmp.ambient_grass = true;
-    tmp.character_status = CHAR_STATUS_DETAILED;
+    if (!read_settings("userdata/settings.bin",&tmp)) return;
     QlBind defaults[ACT_COUNT];
     qlcg_binds_default(defaults);
-    memcpy(tmp.binds + QLCG_SETTINGS_PREFIX_BINDS, defaults + QLCG_SETTINGS_PREFIX_BINDS,
-           (ACT_COUNT - QLCG_SETTINGS_PREFIX_BINDS) * sizeof(QlBind));
-    char magic[8] = { 0 };
-    size_t got = fread(magic, 1, sizeof(magic), fp);
-    if (got != sizeof(magic)) {
-        fclose(fp);
-        return;
-    }
-    bool recent=!memcmp(magic,QLCG_SETTINGS_MAGIC,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V15,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V14,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V13,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V12,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V11,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V10,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V9,8) ||
-                !memcmp(magic,QLCG_SETTINGS_MAGIC_V8,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V7,8);
-    bool old_scale=!recent;
-    if (recent || !memcmp(magic,QLCG_SETTINGS_MAGIC_V6,8)) {
-        long end,size=qlcg_file_size(fp);
-        bool ok=size>8 && size<65536 && qlcg_section_open(fp,"SETT",size,&end) && end==size;
-        QlCodec io=qlcg_codec(fp,true,ok?(uint64_t)(end-ftell(fp)):0);
-        if(ok) qlcg_fields_settings(&io,&tmp);
-        ok=ok && io.ok && ftell(fp)==size; fclose(fp);
-        if(!ok) return;
-    } else {
-#ifdef _WIN32
-        size_t n=fread(s_settings_raw,1,sizeof(s_settings_raw),fp); fclose(fp);
-        if(!memcmp(magic,QLCG_SETTINGS_MAGIC_V4,8)) settings_migrate_v4(&tmp,n);
-        else if(!memcmp(magic,QLCG_SETTINGS_MAGIC_V5,8)) settings_migrate_v5(&tmp,n);
-        else return;
-        tmp.profile.name[sizeof(tmp.profile.name)-1]=0; tmp.ren_ming[sizeof(tmp.ren_ming)-1]=0;
-        tmp.font_id[sizeof(tmp.font_id)-1]=0; tmp.locale[sizeof(tmp.locale)-1]=0;
-        tmp.resolution[sizeof(tmp.resolution)-1]=0;
-#else
-        fclose(fp); return;
-#endif
-    }
 
     tmp.fov = qlcg_clampi(tmp.fov, 30, 120);
     tmp.render_distance = qlcg_clampi(tmp.render_distance, 4, 32);
@@ -302,7 +232,6 @@ void qlcg_load_settings_disk(GameSettings *s) {
     tmp.safe_y = qlcg_clampf(tmp.safe_y, 0.0f, 35.0f);
     tmp.text_scale  = qlcg_clampf(tmp.text_scale,  0.6f, 4.0f);
     tmp.ui_scale    = qlcg_clampf(tmp.ui_scale,    0.25f, 4.0f);
-    if(old_scale) tmp.hidpi_scale*=0.5f;
     tmp.hidpi_scale = qlcg_clampf(tmp.hidpi_scale, 0.5f, 4.0f);
     tmp.touch_opacity = qlcg_clampf(tmp.touch_opacity, 0.1f, 1.0f);
     for (int i = 0; i < QLCG_MOVE_LAYOUT_COUNT + QLCG_ACTION_LAYOUT_COUNT; i++) {
@@ -353,15 +282,6 @@ void qlcg_load_settings_disk(GameSettings *s) {
     *s = tmp;
 }
 
-static bool read_portable_settings(const char *path) {
-    FILE *fp=qlcg_platform_fopen(path,"rb"); if(!fp) return false;
-    char magic[8]; long end,size=qlcg_file_size(fp);
-    bool ok=size>8 && size<65536 && fread(magic,1,8,fp)==8 && !memcmp(magic,QLCG_SETTINGS_MAGIC,8) &&
-        qlcg_section_open(fp,"SETT",size,&end) && end==size;
-    GameSettings tmp={0}; QlCodec io=qlcg_codec(fp,true,ok?(uint64_t)(end-ftell(fp)):0);
-    if(ok) qlcg_fields_settings(&io,&tmp);
-    ok=ok && io.ok && ftell(fp)==size; fclose(fp); return ok;
-}
 bool qlcg_settings_write(const char *path, const GameSettings *s) {
     if(!path || !s) return false;
     char temporary[1024];
@@ -374,21 +294,7 @@ bool qlcg_settings_write(const char *path, const GameSettings *s) {
     qlcg_fields_settings(&io,&tmp);
     ok=ok && start==8 && io.ok && qlcg_section_finish(fp,start) && qlcg_platform_sync(fp);
     if(fclose(fp)) ok=false;
-    if(ok) ok=read_portable_settings(temporary);
-    if(ok && qlcg_platform_exists(path)) {
-        char magic[8]={0}; fp=qlcg_platform_fopen(path,"rb");
-        if(!fp || fread(magic,1,8,fp)!=8) ok=false;
-        if(fp) fclose(fp);
-        if(ok && (!memcmp(magic,QLCG_SETTINGS_MAGIC_V4,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V5,8) || !memcmp(magic,QLCG_SETTINGS_MAGIC_V6,8))) {
-            bool copied=false; char backup[1024];
-            for(int i=0;i<100 && !copied;i++) {
-                n=snprintf(backup,sizeof(backup),"%s.legacy-%d",path,i);
-                if(n<0 || n>=(int)sizeof(backup)) break;
-                if(!qlcg_platform_exists(backup)) { copied=qlcg_platform_copy(path,backup); break; }
-            }
-            ok=copied;
-        }
-    }
+    if(ok) ok=read_settings(temporary,&tmp);
     if(ok) ok=qlcg_platform_replace(temporary,path)==0;
     if(!ok) qlcg_platform_remove(temporary);
     return ok;

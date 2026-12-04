@@ -46,6 +46,8 @@ static const InventoryItemInfo builtin_items[INV_BUILTIN_END] = {
     ITEM(FLAG,flag,3,1,1,650,TOOLS,HANDS, .indestructible=true),
     ITEM(STEEL,steel,1,1,12,2000,MATERIALS,HANDS, .materials=6),
     ITEM(OIL,oil,1,1,12,900,MATERIALS,HANDS, .energy=12),
+    ITEM(TIGER_TALLY,tiger_tally,1,1,1,150,TOOLS,HANDS, .indestructible=true),
+    ITEM(SCEPTER,scepter,2,1,1,500,TOOLS,HANDS, .indestructible=true),
 };
 #undef HELP
 #undef ITEM

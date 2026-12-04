@@ -42,7 +42,7 @@ bool qlcg_doll_bucket_add(MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeCa
     if ((w->districts && f->level) || f->additional_residents || r->id==heir || r->durability<=0 ||
         r->gestation_minutes || r->will_shock || r->altar_minutes || r->task==DOLL_LIFE_RECOVER ||
         r->combat.struck || r->combat.quiet || r->combat.bleeding || r->combat.unconscious ||
-        (camp->caravan.members&bit) || r->id==camp->guard_owner ||
+        (qlcg_doll_away(camp)&bit) || r->id==camp->guard_owner ||
         r->id==camp->chair_owner || camp->bucket_count>=QLCG_LIFE_RESIDENTS ||
         qlcg_doll_life_identity_retained(w,f,r)) return false;
 
@@ -79,7 +79,7 @@ void qlcg_doll_buckets_expand(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp
         if (!qlcg_doll_refill_bucket(camp,&r,bucket,seed^++f->generations)) continue;
         QlcgDollSample pose;
         if (qlcg_doll_sample_resident(&layout,i,r.role,r.id,minute*60000.,offset,&pose)) {
-            r.x=pose.x;r.z=pose.z;r.yaw=pose.yaw;r.indoor=pose.indoor;r.routine_state=(uint8_t)pose.state;
+            r.x=pose.x;r.z=pose.z;r.yaw=pose.yaw;r.indoor=pose.indoor;r.routine_state=(uint8_t)pose.state;r.routine_motion=pose.motion;
         }
         r.pending_visibility=true;r.needs_placement=true;
         camp->residents[i]=r;camp->active_slots|=bit;

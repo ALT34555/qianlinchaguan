@@ -723,10 +723,11 @@ static void prepare_receiver_widths(const MacroWorld *w,SourceRiverNetwork *n) {
 
 static SourceRiverNetwork **network_slot(const MacroWorld *w,int cell) {
     MacroWorld *mutable=(MacroWorld *)w;
-    if(w->source_rivers&&w->source_rivers->revision!=w->surface_revision)qlcg_source_rivers_free(mutable);
+    uint32_t revision=qlcg_world_terrain_revision(w);
+    if(w->source_rivers&&w->source_rivers->revision!=revision)qlcg_source_rivers_free(mutable);
     if(!w->source_rivers) {
         mutable->source_rivers=calloc(1,sizeof(*w->source_rivers));if(!w->source_rivers)return NULL;
-        mutable->source_rivers->revision=w->surface_revision;
+        mutable->source_rivers->revision=revision;
         mutable->source_rivers->page_count=(w->cell_count+SOURCE_PAGE_SIZE-1)/SOURCE_PAGE_SIZE;
         mutable->source_rivers->pages=calloc(mutable->source_rivers->page_count,sizeof(*mutable->source_rivers->pages));
         if(!mutable->source_rivers->pages) { free(mutable->source_rivers);mutable->source_rivers=NULL;return NULL; }
@@ -1010,11 +1011,12 @@ const SourceRiverNetwork *qlcg_source_network(const MacroWorld *w,int cell,int b
     MacroWorld *mutable=(MacroWorld *)w;
     RiverBuffer stored={0};
     int saved=qlcg_river_archive_get(w,RIVER_RECORD_SOURCE,cell,&stored);
-    if(w->source_rivers&&w->source_rivers->revision!=w->surface_revision) qlcg_source_rivers_free(mutable);
+    uint32_t revision=qlcg_world_terrain_revision(w);
+    if(w->source_rivers&&w->source_rivers->revision!=revision) qlcg_source_rivers_free(mutable);
     if(!w->source_rivers) {
         if(!saved&&(!build||!qlcg_source_candidate(w,cell))) return NULL;
         mutable->source_rivers=calloc(1,sizeof(*w->source_rivers)); if(!w->source_rivers) return NULL;
-        mutable->source_rivers->revision=w->surface_revision;
+        mutable->source_rivers->revision=revision;
         mutable->source_rivers->page_count=(w->cell_count+SOURCE_PAGE_SIZE-1)/SOURCE_PAGE_SIZE;
         mutable->source_rivers->pages=calloc(mutable->source_rivers->page_count,sizeof(*mutable->source_rivers->pages));
         if(!mutable->source_rivers->pages) { free(mutable->source_rivers); mutable->source_rivers=NULL; return NULL; }

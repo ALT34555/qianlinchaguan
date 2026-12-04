@@ -111,7 +111,7 @@ bool qlcg_parcel_equal(QlcgParcel a,QlcgParcel b) {
 }
 bool qlcg_parcel_valid(QlcgParcel r) {
     if(r.type==LOT_PRESET) return r.width>=16 && r.width<=32 && r.width%8==0 &&
-        r.depth>=16 && r.depth<=32 && r.depth%8==0 && r.pack<qlcg_lot_style_count() && r.turn<4;
+        r.depth>=16 && r.depth<=32 && r.depth%8==0 && qlcg_lot_style_id(r.pack) && r.turn<4;
     if(r.type!=LOT_CUSTOM) return qlcg_chunk_is_farm(r.type) && r.width==32 && r.depth==32;
     return r.width>=QLCG_PARCEL_MIN && r.width<=QLCG_PARCEL_MAX && r.depth>=QLCG_PARCEL_MIN && r.depth<=QLCG_PARCEL_MAX;
 }
@@ -134,14 +134,24 @@ int qlcg_lot_farm_type(const QlcgLot *lot) {
     int type=p?p->type:lot->type;
     return qlcg_chunk_is_farm(type)?type:0;
 }
+int qlcg_parcel_required_purpose(int type,int style) {
+    if(qlcg_chunk_is_farm(type)) return LAND_FARM;
+    if(type==LOT_PRESET) {
+        const char *id=qlcg_lot_style_id(style);
+        if(qlcg_lot_style_is_altar(style)) return LAND_PUBLIC;
+        if(id && (!strncmp(id,"house_",6) || !strncmp(id,"tent_",5))) return LAND_HOUSING;
+    }
+    return LAND_UNASSIGNED;
+}
 bool qlcg_parcel_available(const MacroWorld *w,const TerritoryFaction *f,QlcgParcel p,const QlcgParcel *previous) {
     if(!w || !f || !qlcg_parcel_valid(p) || (w->circumference>0 && p.width>w->circumference)) return false;
     int x0=(int)floor(p.x/32.),z0=(int)floor(p.z/32.);
     int x1=(int)floor(((double)p.x+p.width-1)/32.),z1=(int)floor(((double)p.z+p.depth-1)/32.);
-    int purpose=-1;
+    int purpose=qlcg_parcel_required_purpose(p.type,p.pack);
+    if(purpose==LAND_UNASSIGNED) purpose=-1;
     for(int cz=z0;cz<=z1;cz++) for(int cx=x0;cx<=x1;cx++) {
         QlcgCivTerritory t;
-        if(!qlcg_civ_territory_at(w,cx,cz,&t) || t.faction!=f || t.type==QLCG_FLAG_CHUNK) return false;
+        if(!qlcg_civ_territory_at(w,cx,cz,&t) || t.faction!=f || t.type==QLCG_CENTER_CHUNK) return false;
         int value=qlcg_land_purpose(t.owner,t.cx,t.cz,f->id);
         if(purpose>=0 && purpose!=value) return false;
         purpose=value;

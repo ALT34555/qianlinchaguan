@@ -2,7 +2,6 @@
 #include "world_lot.h"
 #include "hydrology/hydrology_oxbow.h"
 /* planet */
-#include "core/dev_tools.h"
 #include "planet_macro.h"
 #include "world_delta.h"
 #include "local_terrain_edits.h"
@@ -12,6 +11,7 @@
 #include "world_water_claims.h"
 #include "world_civ_habitat.h"
 #include "world_polity.h"
+#include "world_governance.h"
 #include "faction_naming.h"
 #include "world_civ_economy.h"
 #include "hydrology/hydrology_lakes.h"
@@ -19,6 +19,7 @@
 #include "world_internal.h"
 #include "world_road.h"
 #include "world_infinite.h"
+#include "world_chronicle.h"
 #include "hydrology/hydrology_river.h"
 #include "hydrology/hydrology_sources.h"
 #include "hydrology/hydrology_archive.h"
@@ -37,7 +38,6 @@
 #include "gen/gen_islands.h"
 #include "gen/gen_valleys.h"
 #include "climate_zone.h"
-#include "gen/gen_validate.h"
 #include "hydrology/hydrology_dimensions.h"
 #include "../../core/math_util.h"
 #include "platform/platform.h"
@@ -191,17 +191,6 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     }
     qlcg_climate_zone_build(w);
 
-    /* 生成自检：仅开发版校验并回报 */
-    QLCG_DEV_ONLY({
-        WorldAudit audit;
-        qlcg_validate_world(w, &audit);
-        w->audit_ok = qlcg_audit_ok(&audit) ? 1 : 0;
-        if (!w->audit_ok) {
-            QLCG_DEV_TRACE("[world] audit: nan=%d rank=%d uphill=%d plate=%d lake=%d balance=%d conservation=%.3g area=%.3g\n",
-                    audit.nan_count, audit.bad_rank, audit.uphill, audit.bad_plate,
-                    audit.bad_lake, audit.bad_balance, audit.conservation, audit.area_error);
-        }
-    })
     /* 水文定稿后才允许建岛岸目录：之前不介入采样 */
     w->islands_ready = true;
     bool civ_ready=load_saved_state?build_initial_civilizations_for_load(w):build_initial_civilizations(w);
@@ -286,6 +275,9 @@ bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
     free(w->creator_links);w->creator_links=NULL;
     qlcg_doll_life_free(w);
     free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
+    free(w->annex_owners);w->annex_owners=NULL;
+    qlcg_chronicle_free(w);
+    qlcg_governance_free(w);
     qlcg_civ_growth_free(w);
     qlcg_civ_economy_free(w);
     qlcg_lot_free(w);
@@ -314,9 +306,12 @@ void qlcg_world_free(MacroWorld *w) {
     qlcg_water_claims_free(w);
     qlcg_doll_life_free(w);
     free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
+    free(w->annex_owners);w->annex_owners=NULL;
+    qlcg_governance_free(w);
     qlcg_civ_growth_free(w);
     qlcg_civ_economy_free(w);
     qlcg_infinite_free_others(w);
+    qlcg_chronicle_free(w);
     qlcg_precip_free(w->precip);
     w->precip = NULL;
     free(w->astra_events);
@@ -435,7 +430,7 @@ static void inspect_sampled_chunk(const MacroWorld *w,int cx,int cz,const QlcgNa
     out->artificial_type_id=qlcg_civ_artificial_chunk_type(root,cx,cz,-1);
     if (root->opt.artificial_enabled && kind!=WATER_KIND_DRY) {
         QlcgWaterTarget target;
-        if (out->artificial_type_id!=QLCG_CHUNK_FLAG && !qlcg_chunk_is_farm(out->artificial_type_id) &&
+        if (out->artificial_type_id!=QLCG_CHUNK_COMMUNITY_CENTER && !qlcg_chunk_is_farm(out->artificial_type_id) &&
             qlcg_water_target(w,wx,wz,&target)) {
             int owner=qlcg_water_owner(w,&target);
             out->artificial_type_id=owner>=0?QLCG_CHUNK_OWNED:0;
@@ -481,7 +476,7 @@ void qlcg_world_inspect_natural_chunk(const MacroWorld *w,int cx,int cz,ChunkIns
 
 const char *qlcg_inspect_display_name(const MacroWorld *w,const ChunkInspectInfo *info) {
     const ChunkTypeDef *type=qlcg_inspect_display_type(info);
-    if (type && type->id==QLCG_CHUNK_FLAG) return qlcg_flag_site_name(w,info->cx,info->cz);
+    if (type && type->id==QLCG_CHUNK_COMMUNITY_CENTER) return qlcg_site_display_name(w,info->cx,info->cz);
     return qlcg_chunk_type_name(type);
 }
 

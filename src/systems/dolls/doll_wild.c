@@ -1,9 +1,11 @@
 #include "doll_wild.h"
+#include "doll_social.h"
 #include "doll_tier.h"
 #include "systems/world/surface_stream.h"
 #include "platform/platform.h"
 #include "doll_affordance.h"
 #include "doll_caravan.h"
+#include "doll_army.h"
 #include "doll_family.h"
 #include "doll_combat.h"
 #include "../world/world_claims.h"
@@ -258,7 +260,7 @@ bool qlcg_wild_can_found(const MacroWorld *w, const QlcgDollLifeResident *r,
         int dcz = abs(cz - f->cz);
         if (dcx < 4 && dcz < 4) return false;
     }
-    return qlcg_flag_site_can_claim(w, r->wx, r->wz);
+    return qlcg_main_flag_can_place(w, r->wx, r->wz);
 }
 
 bool qlcg_wild_try_found(MacroWorld *w, QlcgDollLifeResident **prev_next, int64_t minute) {
@@ -302,7 +304,7 @@ bool qlcg_wild_try_found(MacroWorld *w, QlcgDollLifeResident **prev_next, int64_
     w->factions[fid] = nf;
     if (fid == prev_count) w->faction_count++;
     QlcgDollLifeCamp *camp = qlcg_doll_roster(w, fid, w->life_minute * 60000.0);
-    if (!camp || camp->active_slots || !qlcg_flag_site_claim(w, fid, r->wx, r->wz)) {
+    if (!camp || camp->active_slots || !qlcg_main_flag_place(w, fid, r->wx, r->wz)) {
         if (camp) qlcg_doll_life_drop_camp(w, fid);
         w->factions[fid] = prior;
         w->faction_count = prev_count;
@@ -343,7 +345,7 @@ bool qlcg_wild_try_found(MacroWorld *w, QlcgDollLifeResident **prev_next, int64_
 
 static void wild_set_feet(QlcgDollLifeResident *r,CavePoint feet) {
     r->wx=feet.x;r->wz=feet.z;r->cave_y=feet.y;
-    r->eye_y=feet.y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_type_for(r->role,r->id)));
+    r->eye_y=feet.y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_settlement_type(NULL,r->role,r->id)));
 }
 
 static void wild_leave_shelter(MacroWorld *w,QlcgDollLifeResident *r) {
@@ -598,7 +600,7 @@ void qlcg_wild_update(MacroWorld *home,const QlcgWildView *view,int64_t minute,i
         bool own=tiered?qlcg_doll_tier_owned(&tier_view,home,f):host.camp_uid[0]?host.plane_x==home->opt.plane_x && host.plane_z==home->opt.plane_z &&
             !strcmp(host.camp_uid,f->uid):f->is_player;
         int grace=(own?90:30)*1440;
-        uint32_t residents=camp->active_slots&~camp->caravan.members;
+        uint32_t residents=camp->active_slots&~qlcg_doll_away(camp);
         for (int i=0;i<QLCG_LIFE_RESIDENTS && residents;i++) {
             uint32_t bit=1u<<i;
             if (!(residents&bit)) continue;
@@ -638,7 +640,20 @@ void qlcg_wild_update(MacroWorld *home,const QlcgWildView *view,int64_t minute,i
             continue;
         }
         MacroWorld *place=r->placed?qlcg_infinite_find(home,r->plane_x,r->plane_z):home;
+        if (qlcg_army_travelling_independent(home,r->id)) {
+            link=&r->next_independent;
+            continue;
+        }
+        const TerritoryFaction *affiliation=qlcg_polity_find_faction(home,r->affiliation);
+        if (affiliation && day_changed && place==home && camp_distance_sq(home,affiliation,r)<=16.f*16.f &&
+            qlcg_doll_join_expedition_host(home,r,affiliation->id)) continue;
         update_wild_actor(place,view,r,NULL,minute,elapsed);
+        if (affiliation) {
+            if (active && r->placed && r->pipe_tier<=DOLL_PIPE_T1)
+                remember_active(active,qlcg_doll_ref(home,-1,r->id));
+            link=&r->next_independent;
+            continue;
+        }
         if (place==home && home==view->world && elapsed>0 &&
             (r->pipe_tier!=DOLL_PIPE_T3 || day_changed) && qlcg_wild_try_found(home,link,minute)) continue;
         if (retirement_due(r,minute,elapsed,30*1440)) {
@@ -666,7 +681,8 @@ void qlcg_wild_step_visible(const QlcgWildView *view,const QlcgWildActive *activ
         QlcgDollLifeResident *r=qlcg_doll_resolve(view->world,active->refs[i],&home,&faction);
         if (!r || !r->placed || r->controlled || r->combat.unconscious) continue;
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,faction);
-        if (camp && (camp->caravan.members&(1u<<r->slot))) continue;
+        if ((camp && (qlcg_doll_away(camp)&(1u<<r->slot))) ||
+            (faction<0 && qlcg_army_travelling_independent(home,r->id))) continue;
         MacroWorld *place=qlcg_infinite_find(home,r->plane_x,r->plane_z);
         bool tiered=view->scope->tiered && r->tier_ready;
         QlcgDollPipeTier tier=tiered?(QlcgDollPipeTier)r->pipe_tier:wild_tier(view,place,r);
@@ -678,11 +694,13 @@ void qlcg_wild_step_visible(const QlcgWildView *view,const QlcgWildActive *activ
             continue;
         }
         step_wild_action(place,r,dt,tier);
+        if (tiered && view->scope->active && !view->scope->atlas && place==view->world && view->scope->region)
+            qlcg_doll_social_step(place,home,faction,r,active->refs,active->count,home->life_minute,view->deadline);
         if (tiered && place==view->world && view->scope->region && !r->cave_feet) {
             const RegionData *region=view->scope->region;
             float x=view->x+qlcg_camp_wrap_dx(place,r->wx-view->x)-region->center_x,z=r->wz-region->center_z;
             float y=qlcg_region_height_at(region,x,z);
-            if (isfinite(y)) r->eye_y=y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_type_for(r->role,r->id)));
+            if (isfinite(y)) r->eye_y=y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_settlement_type(NULL,r->role,r->id)));
             if (r->following_player && qlcg_doll_contact_age(r,qlcg_doll_game_day(home->life_minute))>0 &&
                 hypotf(qlcg_camp_wrap_dx(place,r->wx-view->x),r->wz-view->z)<8)
                 qlcg_doll_record_contact(place,active->refs[i],home->life_minute*60000.,DOLL_CONTACT_FOLLOW);

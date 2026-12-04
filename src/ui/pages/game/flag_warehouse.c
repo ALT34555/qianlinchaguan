@@ -380,7 +380,8 @@ void flag_warehouse_draw(UiContext *ui) {
         ui_pointer_consume(ui);flag_warehouse_key(QL_KEY_ESCAPE);return;
     }
     char title[192], stock_line[160];
-    snprintf(title, sizeof(title), "%s · %s", tr("civ.stores"), qlcg_faction_display_name(build.faction));
+    const char *stores=tr(build.site_kind==BUILD_MAIN_FLAG?"camp.stores":"civ.stores");
+    snprintf(title, sizeof(title), "%s · %s", stores, qlcg_faction_display_name(build.faction));
     float tx = x + pad + 14 * u, title_w = back_x - tx - 8 * u;
     ui_draw_text_ellipsis(ui, UI_FACE_BODY, (narrow ? 19 : 21) * u, true, tx, y + 6 * u, title_w, 0, title, ui->pal.text_main);
     snprintf(stock_line, sizeof(stock_line), tr("civ.stock"), snap.food, snap.energy, snap.materials);
@@ -393,7 +394,7 @@ void flag_warehouse_draw(UiContext *ui) {
         bool drag_mv = wh.dragging && press_moved(ui);
         if (game_inventory_action_btn(ui, body_x, body_y, tw, 28 * u, tr("inv.pack.base"), 12 * u, !wh.right_page, false) ||
             (drag_mv && pointer_in(ui, body_x, body_y, tw, 28 * u))) wh.right_page = false;
-        if (game_inventory_action_btn(ui, body_x + tw + 5 * u, body_y, tw, 28 * u, tr("civ.stores"), 12 * u, wh.right_page, false) ||
+        if (game_inventory_action_btn(ui, body_x + tw + 5 * u, body_y, tw, 28 * u, stores, 12 * u, wh.right_page, false) ||
             (drag_mv && pointer_in(ui, body_x + tw + 5 * u, body_y, tw, 28 * u))) wh.right_page = true;
         body_y += 36 * u;body_h -= 36 * u;
     }

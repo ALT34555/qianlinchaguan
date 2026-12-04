@@ -1,5 +1,7 @@
 /* 初始政体树与派生归属 */
 #include "world_polity.h"
+#include "systems/dolls/doll_army.h"
+#include "world_governance.h"
 #include "world_internal.h"
 #include "core/math_util.h"
 #include <math.h>
@@ -153,7 +155,7 @@ bool qlcg_polity_contact(const MacroWorld *w,int first,int second,int64_t distan
 }
 
 static bool can_attach(const MacroWorld *w,const PolityTree *t,int child,int parent,int limit) {
-    if (t->parent[child]>=0 || t->reserved[child] || t->children[parent]>=4) return false;
+    if (t->parent[child]>=0 || t->reserved[child]) return false;
     if (w->factions[parent].era<=QLCG_CIV_PRIMITIVE || w->factions[parent].era<w->factions[child].era) return false;
     int depth=1;
     for (int i=parent;i>=0;i=t->parent[i],depth++) {
@@ -191,7 +193,8 @@ bool qlcg_polity_derive(TerritoryFaction *f,int count) {
     for (int i=0;i<count;i++) {
         if (!f[i].active || !f[i].parent_uid[0]) continue;
         int parent=slots[uid_slot(slots,f,f[i].parent_uid)]-1;
-        if (parent<0 || ++f[parent].direct_children>4) return false;
+        if (parent<0 || f[parent].provisional || f[i].provisional) return false;
+        f[parent].direct_children++;
         parents[i]=parent;f[i].polity_parent=(int16_t)parent;
     }
     for (int i=0;i<count;i++) {
@@ -203,6 +206,10 @@ bool qlcg_polity_derive(TerritoryFaction *f,int count) {
         }
         f[i].depth=(uint8_t)depth;f[i].polity_root=(uint16_t)root;
         memcpy(f[i].polity_uid,f[root].uid,sizeof(f[i].polity_uid));
+        if (root!=i && f[i].governance.regime && f[root].governance.regime) {
+            f[i].governance.regime=f[root].governance.regime;
+            f[i].governance.unlocked=f[root].governance.unlocked;
+        }
     }
     return true;
 }
@@ -212,7 +219,7 @@ void qlcg_polity_summary(MacroWorld *w) {
     w->civ_generation.polity_roots=0;
     for (int i=0;i<w->faction_count;i++) {
         const TerritoryFaction *f=w->factions+i;
-        if (!f->active || f->is_player || f->parent_uid[0]) continue;
+        if (!qlcg_faction_has_territory(f) || f->is_player || f->parent_uid[0]) continue;
         w->civ_generation.polity_roots++;
         int size=f->subtree_size;
         for (int j=0;j<3;j++) if (size>top[j]) {
@@ -271,12 +278,15 @@ bool qlcg_polity_generate(MacroWorld *w,int layers) {
 
 void qlcg_polity_disband(MacroWorld *w,const char *uid) {
     qlcg_polity_forget_faction(w,uid);
+    qlcg_governance_forget(w,uid);
     free(w->creator_links);w->creator_links=NULL;
     for (int i=0;i<w->faction_count;i++)
         if (w->factions[i].active && !strcmp(w->factions[i].parent_uid,uid)) w->factions[i].parent_uid[0]=0;
     qlcg_polity_derive(w->factions,w->faction_count);
     qlcg_polity_summary(w);
+    qlcg_governance_refresh(w);
     if (w->jurisdiction) qlcg_polity_jurisdictions(w);
+    qlcg_armies_revalidate(w);
 }
 
 const TerritoryFaction *qlcg_polity_at_depth(const MacroWorld *w,const TerritoryFaction *flag,int depth) {
@@ -296,29 +306,18 @@ const TerritoryFaction *qlcg_polity_root(const MacroWorld *w,const TerritoryFact
 }
 
 bool qlcg_faction_policy_set(MacroWorld *w,TerritoryFaction *f,QlcgFactionPolicy policy,QlcgFactionPolicyMode mode) {
-    if (!w || !f || !f->active || (unsigned)f->id>=(unsigned)w->faction_count || f!=w->factions+f->id ||
-        (policy!=QLCG_FACTION_POLICY_EXCLUSION && policy!=QLCG_FACTION_POLICY_PRAYER) ||
+    if (!w || !qlcg_faction_has_territory(f) || (unsigned)f->id>=(unsigned)w->faction_count || f!=w->factions+f->id ||
+        !(policy&QLCG_FACTION_POLICY_ALL) || (policy&(policy-1)) ||
         (unsigned)mode>QLCG_POLICY_OFF) return false;
-    uint8_t declared=f->policies_declared,enabled=f->policies_enabled;
-    if (mode==QLCG_POLICY_INHERIT) f->policies_declared&=(uint8_t)~policy;
-    else f->policies_declared|=(uint8_t)policy;
-    if (mode==QLCG_POLICY_ON) f->policies_enabled|=(uint8_t)policy;
-    else f->policies_enabled&=(uint8_t)~policy;
-    if (declared!=f->policies_declared || enabled!=f->policies_enabled) w->doll_importance_revision++;
+    uint16_t declared=f->policies_declared,enabled=f->policies_enabled;
+    if (mode==QLCG_POLICY_INHERIT) f->policies_declared&=(uint16_t)~policy;
+    else f->policies_declared|=(uint16_t)policy;
+    if (mode==QLCG_POLICY_ON) f->policies_enabled|=(uint16_t)policy;
+    else f->policies_enabled&=(uint16_t)~policy;
+    if (declared!=f->policies_declared || enabled!=f->policies_enabled) qlcg_governance_refresh(w);
     return true;
 }
 
-uint8_t qlcg_faction_policy_effective(const MacroWorld *w,const TerritoryFaction *f) {
-    uint8_t enabled=0, undecided=QLCG_FACTION_POLICY_MASK;
-    if (!w) return 0;
-    for (int depth=0;f && f->active && undecided && depth<QLCG_POLITY_DEPTH_MAX;depth++) {
-        uint8_t declared=f->policies_declared&undecided;
-        enabled|=f->policies_enabled&declared;
-        undecided&=(uint8_t)~declared;
-        int parent=f->polity_parent;
-        if (!f->parent_uid[0] || (unsigned)parent>=(unsigned)w->faction_count ||
-            strcmp(f->parent_uid,w->factions[parent].uid)) break;
-        f=w->factions+parent;
-    }
-    return enabled;
+uint16_t qlcg_faction_policy_effective(const MacroWorld *w,const TerritoryFaction *f) {
+    return qlcg_governance_policies(w,f);
 }

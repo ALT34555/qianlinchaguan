@@ -100,10 +100,10 @@ static void wave_sync_cover(TerrainGrassWave *wave, const TerrainRenderer *tr,
     uint64_t revision = grass_revision(tr, stream, bounds, true);
     int day = w->plant_calendar ? w->plant_calendar->jdn : 0;
     int forced = w->plant_season_forced ? qlcg_clampi(tr->plant_season, 0, 3) : -1;
-    if (wave->world == w && wave->stream == stream && wave->revision == revision &&
+    if (wave->world == w && wave->stream == stream && wave->stream_identity == stream->identity && wave->revision == revision &&
         wave->cx == cx && wave->cz == cz && wave->day == day && wave->forced == forced) return;
 
-    if (wave->world != w || wave->stream != stream) memset(wave->tiles, 0, sizeof(wave->tiles));
+    if (wave->world != w || wave->stream != stream || wave->stream_identity != stream->identity) memset(wave->tiles, 0, sizeof(wave->tiles));
     uint8_t pixels[WAVE_MASK_SIZE * WAVE_MASK_SIZE * 2] = {0};
     memset(wave->cover, 0, sizeof(wave->cover));
     wave->painted_cover = false;
@@ -144,6 +144,7 @@ static void wave_sync_cover(TerrainGrassWave *wave, const TerrainRenderer *tr,
     glActiveTexture(GL_TEXTURE0);
     wave->world = w;
     wave->stream = stream;
+    wave->stream_identity = stream->identity;
     wave->revision = revision;
     wave->cx = cx;
     wave->cz = cz;

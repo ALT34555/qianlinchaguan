@@ -72,6 +72,8 @@ typedef struct {
     int     group_count;
     LpSocket *sockets;
     int socket_count;
+    const struct QlcgRoofRun *roof_runs;
+    unsigned roof_run_count;
 } LpGeometry;
 
 /* 形状选项：NAN 未设，mat 用 -1 */
@@ -95,7 +97,7 @@ LpPlantInstance *qlcg_lp_plant_part(LpBuilder *b, int first, LpPlantOrgan organ,
 void qlcg_lp_flower_group(LpBuilder *b, unsigned first_instance);
 
 /* 提交面（外侧逆时针） */
-void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, const double nrm[3], int mat);
+void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, int mat);
 
 void qlcg_lp_triangle(LpBuilder *b, const double a[3], const double bb[3], const double c[3], LpRgb col, int mat);
 void qlcg_lp_quad(LpBuilder *b, const double a[3], const double bb[3], const double c[3], const double d[3], LpRgb col, int mat);

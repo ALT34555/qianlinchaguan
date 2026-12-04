@@ -2,6 +2,7 @@
 #include "../world/world_claims.h"
 #include "../world/world_civ_warehouse.h"
 #include "doll_life.h"
+#include "../world/world_governance.h"
 #include "doll_tier.h"
 #include "doll_population.h"
 #include "systems/world/world_polity.h"
@@ -10,8 +11,11 @@
 #include "doll_wild.h"
 #include "doll_family.h"
 #include "doll_caravan.h"
+#include "doll_army.h"
 #include "doll_watch.h"
+#include "doll_social.h"
 #include "../world/world_infinite.h"
+#include "../world/world_chronicle.h"
 #include "../world/climate_season.h"
 #include "../world/world_caves.h"
 #include "../world/cave_ore.h"
@@ -43,8 +47,12 @@ typedef struct {
     int faction;
     bool keep_materialized;
     uint32_t masks[DOLL_TIER_T9];
+    uint32_t movement;
+    size_t layout_slot;
+    bool crops_checked;
 } TierCamp;
 
+typedef struct TierLayout TierLayout;
 struct QlcgDollLife {
     QlcgDollLifeCamp *camp[MAX_FACTIONS];
     QlcgDollLifeStats stats;
@@ -66,6 +74,8 @@ struct QlcgDollLife {
     uint32_t independent_cursor[4];
     TierCamp *tier_camps;
     size_t tier_camp_count,tier_camp_capacity;
+    TierLayout *layouts;
+    size_t layout_count,layout_capacity;
     QlcgDollTierCandidate *candidates;
     size_t candidate_count,candidate_capacity;
     QlcgDollViewScope previous_scope;
@@ -84,9 +94,15 @@ typedef struct {
     QlcgSettlementPart tea;
     int chair_slot;
     float hearth_x,hearth_z,movement;
-    uint8_t policies;
+    uint16_t policies;
     bool has_tea,no_chair,t0_defer_move,tiered;
 } LifeLayout;
+
+struct TierLayout {
+    LifeLayout layout;
+    uint32_t land,work,surface,farms;
+    bool nav_ready;
+};
 
 static bool clock_minute(double unix_ms,int64_t *minute) {
     double t=floor(unix_ms/60000.0);
@@ -246,7 +262,10 @@ void qlcg_doll_retire_slot(MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeC
     TerritoryFaction *fm=w->factions+f->id;
     int job=qlcg_doll_job(camp->residents[slot].role);
     QlcgDollFamilyRef parent=qlcg_doll_family_ref(w,camp->residents+slot);
+    if (camp->residents[slot].durability<=0)
+        qlcg_chronicle_death(w,f,camp->residents+slot,w->life_minute);
     if (job>=0 && fm->occupations[job]) fm->occupations[job]--;
+    qlcg_armies_remove_members(w,f->id,1u<<slot);
     retire_resident(w,f,camp,slot);
     camp->active_slots&=~(1u<<slot);
     camp->revision++;
@@ -266,14 +285,16 @@ static void sync_population(MacroWorld *w,const TerritoryFaction *f,QlcgDollLife
     uint8_t remaining[DOLL_SETTLEMENT_JOBS];memcpy(remaining,f->occupations,sizeof(remaining));
     qlcg_doll_buckets_jobs(camp,remaining);
     unsigned mask=0;
-    for (int pass=0;pass<2;pass++) for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) {
+    for (int pass=0;pass<3;pass++) for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) {
         QlcgDollLifeResident *r=&camp->residents[i];
         int job=qlcg_doll_job(r->role);
         if (!(camp->active_slots&(1u<<i)) || !r->id || job<0) continue;
-        bool keep=(camp->caravan.members&(1u<<i)) || qlcg_doll_named(r) || r->combat.struck || r->gestation_minutes ||
+        bool keep=(qlcg_doll_away(camp)&(1u<<i)) || qlcg_doll_named(r) || r->combat.struck || r->gestation_minutes ||
                   r->controlled || r->id==f->leader_id || r->placed || r->following_player || r->battle_opponent.id ||
-                  qlcg_doll_contact_age(r,qlcg_doll_game_day(w->life_minute))<=7;
-        if (keep!=(pass==0) || remaining[job]<=0) continue;
+                  qlcg_doll_contact_age(r,qlcg_doll_game_day(w->life_minute))<=7 ||
+                  qlcg_doll_reputation_active(r,qlcg_doll_game_day(w->life_minute));
+        bool essential=r->controlled || r->id==f->leader_id || qlcg_doll_levels(r).influence>=DOLL_REPUTATION_PUBLIC;
+        if ((essential?0:keep?1:2)!=pass || remaining[job]<=0) continue;
         mask|=1u<<i;remaining[job]--;
     }
     qlcg_caravan_remove(w,camp,(camp->active_slots&~mask),true);
@@ -358,6 +379,7 @@ static void set_name(MacroWorld *w,int faction_id,QlcgDollLifeResident *r,const 
     if (!*name && (leader || (camp && camp->caravan.leader_id==r->id))) return;
     if (strcmp(r->name,name)) w->doll_importance_revision++;
     if (!r->name[0] && *name && !r->home_bound) r->home_slot=-1;
+    if (!*name) r->reputation.fame_xp=r->reputation.infamy_xp=0;
     memcpy(r->name,name,sizeof(r->name));
     if (leader) snprintf(w->factions[faction_id].leader_name,sizeof(r->name),"%s",name);
 }
@@ -426,7 +448,7 @@ bool qlcg_doll_appoint_priest(MacroWorld *w,TerritoryFaction *f,double unix_ms) 
     if (!camp) return false;
     QlcgDollLifeResident *best=NULL;
     int priority=-1;
-    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((camp->active_slots & ~camp->caravan.members)&(1u<<i)) {
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((camp->active_slots & ~qlcg_doll_away(camp))&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         if (r->controlled || r->placed || !qlcg_doll_adult(r)) continue;
         int score=2*(r->id!=f->leader_id)+(r->role!=DOLL_ROLE_FORAGER);
@@ -473,9 +495,11 @@ bool qlcg_doll_life_attach(MacroWorld *w,const QlcgDollLifeCamp *camp) {
     return true;
 }
 void qlcg_doll_life_free(MacroWorld *w) {
+    qlcg_armies_free(w);
     if (!w) return;
     qlcg_caravan_free_sites(w);
     qlcg_doll_family_free(w);
+    qlcg_doll_reputation_free(w);
     while (w->independent) {
         QlcgDollLifeResident *r=w->independent;
         w->independent=r->next_independent;
@@ -489,6 +513,7 @@ void qlcg_doll_life_free(MacroWorld *w) {
         free(w->doll_life->camp[i]);
     }
     free(w->doll_life->wild_active.refs);
+    free(w->doll_life->layouts);
     free(w->doll_life->tier_camps);free(w->doll_life->candidates);
     free(w->doll_life);
     w->doll_life=NULL;
@@ -587,7 +612,7 @@ static void setup_resident(QlcgDollLifeResident *r,const QlcgDollCamp *layout,Li
     qlcg_doll_init_adult(r);
     QlcgDollSample sample;
     if (qlcg_doll_sample_resident(layout,slot,r->role,r->id,time.minute*60000.0,time.offset,&sample)) {
-        r->x=sample.x;r->z=sample.z;r->yaw=sample.yaw;r->routine_state=(uint8_t)sample.state;r->indoor=sample.indoor&&rooms>0;
+        r->x=sample.x;r->z=sample.z;r->yaw=sample.yaw;r->routine_state=(uint8_t)sample.state;r->routine_motion=sample.motion;r->indoor=sample.indoor&&rooms>0;
         if (sample.indoor && rooms) {
             r->x=layout->parts[r->home].x;r->z=layout->parts[r->home].z;
         }
@@ -673,7 +698,7 @@ static QlcgDollLifeResident *move_town_resident(MacroWorld *w,TerritoryFaction *
     r->durability=r->max_days=qlcg_doll_lifespan(r->id);qlcg_doll_init_adult(r);
     r->home_cx=f->town_cx+incoming.dx;r->home_cz=f->town_cz+incoming.dz;
     r->x=(r->home_cx-f->cx)*CHUNK_SIZE+pose.x;r->z=(r->home_cz-f->cz)*CHUNK_SIZE+pose.z;
-    r->yaw=pose.yaw;r->indoor=pose.indoor;r->routine_state=(uint8_t)pose.state;
+    r->yaw=pose.yaw;r->indoor=pose.indoor;r->routine_state=(uint8_t)pose.state;r->routine_motion=pose.motion;
     const QlcgLot *lot=qlcg_lot_local(w,r->home_cx,r->home_cz);
     if (lot && lot->type==LOT_CUSTOM) {
         int door=qlcg_lot_primary_entrance(lot);
@@ -714,7 +739,7 @@ const QlcgDollLifeResident *qlcg_doll_life_ensure_resident(MacroWorld *w,const T
         return move_town_resident(w,w->factions+f->id,camp,index,i,unix_ms);
     for (int i=QLCG_LIFE_RESIDENTS-1;i>=0;i--) {
         const QlcgDollLifeResident *r=camp->residents+i;
-        if (!(camp->caravan.members&(1u<<i)) && !r->family_id && !r->gestation_minutes && qlcg_doll_adult(r) &&
+        if (!(qlcg_doll_away(camp)&(1u<<i)) && !r->family_id && !r->gestation_minutes && qlcg_doll_adult(r) &&
             r->id!=camp->guard_owner && r->id!=camp->chair_owner && !inventory_has_items(&r->inventory) &&
             !qlcg_doll_life_resident_retained(w,f,r))
             return move_town_resident(w,w->factions+f->id,camp,index,i,unix_ms);
@@ -790,6 +815,145 @@ QlcgDollLifeResident *qlcg_doll_new_body(MacroWorld *w,int faction,const char *n
     }
     return r;
 }
+static void unbind_transferred_home(QlcgDollLifeResident *r) {
+    r->home_bound=false;
+    r->home_part=0;
+    r->home_slot=r->seat_slot=-1;
+    r->work_lease=-1;
+    r->nav_count=r->nav_index=0;
+    r->walk_arrived=false;
+    r->moving=false;
+}
+
+static void set_transferred_host(MacroWorld *w,QlcgDollRef old,QlcgDollRef updated,
+                                 const QlcgDollLifeResident *r) {
+    if (qlcg_doll_ref_equal(&w->active_host,&old)) {
+        qlcg_world_set_active_host(w,updated);
+        if (w->active_host_inventory) *w->active_host_inventory=r->inventory;
+    }
+    if (qlcg_doll_ref_equal(&w->saved_host,&old)) w->saved_host=updated;
+}
+
+QlcgDollLifeResident *qlcg_doll_transfer_resident(MacroWorld *w,int from,int slot,int to,
+                                                 QlcgDollLifeResident *reserve,bool outside) {
+    QlcgDollLifeCamp *source=(QlcgDollLifeCamp *)qlcg_doll_life_camp_at(w,from);
+    QlcgDollLifeCamp *target=to<0?NULL:(QlcgDollLifeCamp *)qlcg_doll_life_camp_at(w,to);
+    if (!source || source==target || (unsigned)slot>=QLCG_LIFE_RESIDENTS || !(source->active_slots&(1u<<slot))) return NULL;
+    QlcgDollLifeResident *resident=source->residents+slot;
+    QlcgDollRef old=qlcg_doll_ref(w,from,resident->id);
+    QlcgDollRef new_ref=qlcg_doll_ref(w,to,resident->id);
+    int room=-1;
+    if (target && !resident_at(target,resident->id)) {
+        uint32_t used=target->active_slots|target->reclaim_slots;
+        for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (!(used&(1u<<i))) {room=i;break;}
+    }
+    if (room<0) {
+        if (!reserve || w->independent_serial==UINT32_MAX || qlcg_doll_member(w,-1,resident->id)) return NULL;
+        new_ref=qlcg_doll_ref(w,-1,resident->id);
+    }
+    QlcgDollLifeResident moved=*resident;
+    const Inventory *live=qlcg_doll_social_inventory(w,resident);
+    if (live) moved.inventory=*live;
+    bool placed=moved.controlled || outside;
+    if (!moved.placed) {
+        moved.wx=w->factions[from].wx+moved.x;moved.wz=w->factions[from].wz+moved.z;
+        moved.plane_x=w->opt.plane_x;moved.plane_z=w->opt.plane_z;
+    }
+    MacroWorld *place=qlcg_infinite_find(w,moved.plane_x,moved.plane_z);
+    if (placed && !qlcg_doll_index(place,new_ref,true)) return NULL;
+    qlcg_doll_unplace(w,w->factions+from,resident);
+    int job=qlcg_doll_job(moved.role);
+    if (job<0) job=DOLL_JOB_FORAGER;
+    if (w->factions[from].occupations[job]) w->factions[from].occupations[job]--;
+    source->active_slots&=~(1u<<slot);
+    *resident=(QlcgDollLifeResident){0};
+    unbind_transferred_home(&moved);
+    moved.placed=placed;moved.travelled=true;
+    if (room<0) {
+        moved.slot=0;
+        if (to>=0) memcpy(moved.affiliation,w->factions[to].uid,sizeof(moved.affiliation));
+        else moved.affiliation[0]=0;
+        *reserve=moved;
+        w->independent_serial++;
+        add_independent(&w->independent,reserve);
+        resident=reserve;
+    } else {
+        const TerritoryFaction *f=w->factions+to;
+        moved.affiliation[0]=0;moved.slot=(uint8_t)room;
+        moved.x=placed?moved.wx-f->wx:9.f;
+        moved.z=placed?moved.wz-f->wz:room*.7f-3.f;
+        if (!placed) {moved.wx=f->wx+moved.x;moved.wz=f->wz+moved.z;moved.indoor=false;moved.cave_feet=false;}
+        target->active_slots|=1u<<room;
+        resident=target->residents+room;*resident=moved;
+        if (placed) w->placed_count++;
+        w->factions[to].occupations[job]++;
+        target->revision++;qlcg_civ_population_changed(w,f);
+        qlcg_doll_repair_links(target);
+    }
+    qlcg_doll_family_move(w,room<0?-1:to,resident);
+    set_transferred_host(w,old,new_ref,resident);
+    source->revision++;
+    qlcg_doll_repair_links(source);
+    qlcg_civ_population_changed(w,w->factions+from);
+    return resident;
+}
+
+bool qlcg_doll_join_expedition_host(MacroWorld *w,QlcgDollLifeResident *resident,int faction) {
+    QlcgDollLifeCamp *camp=qlcg_doll_roster(w,faction,w->life_minute*60000.);
+    if (!camp || !resident) return false;
+    QlcgDollLifeResident **link=&w->independent;
+    while (*link && *link!=resident) link=&(*link)->next_independent;
+    if (!*link) return false;
+    TerritoryFaction *f=w->factions+faction;
+    memcpy(resident->affiliation,f->uid,sizeof(resident->affiliation));
+    uint32_t used=camp->active_slots|camp->reclaim_slots;
+    for (int slot=0;slot<QLCG_LIFE_RESIDENTS;slot++) {
+        if (used&(1u<<slot)) continue;
+        if (resident_at(camp,resident->id)) return false;
+        QlcgDollRef old=qlcg_doll_ref(w,-1,resident->id),ref=qlcg_doll_ref(w,faction,resident->id);
+        MacroWorld *place=qlcg_infinite_find(w,resident->plane_x,resident->plane_z);
+        if (resident->controlled && !qlcg_doll_index(place,ref,true)) return false;
+        qlcg_doll_index(place,old,false);
+        *link=resident->next_independent;
+        QlcgDollLifeResident *moved=camp->residents+slot;
+        *moved=*resident;
+        free(resident);
+        moved->slot=(uint8_t)slot;moved->affiliation[0]=0;moved->next_independent=NULL;
+        moved->x=moved->wx-f->wx;moved->z=moved->wz-f->wz;
+        moved->placed=moved->controlled;
+        if (moved->placed) w->placed_count++;
+        int job=qlcg_doll_job(moved->role);
+        f->occupations[job>=0?job:DOLL_JOB_FORAGER]++;
+        camp->active_slots|=1u<<slot;
+        camp->revision++;
+        qlcg_doll_family_move(w,faction,moved);
+        set_transferred_host(w,old,ref,moved);
+        qlcg_civ_population_changed(w,f);
+        return true;
+    }
+    return false;
+}
+
+void qlcg_doll_rekey_camp(MacroWorld *w,int faction,QlcgDollLifeCamp *camp,const char *old_uid) {
+    TerritoryFaction *f=w->factions+faction;
+    memcpy(camp->faction_uid,f->uid,sizeof(f->uid));
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
+        QlcgDollLifeResident *r=camp->residents+i;
+        QlcgDollRef next=qlcg_doll_ref(w,faction,r->id),old=next;
+        memcpy(old.camp_uid,old_uid,sizeof(old.camp_uid));
+        if (r->placed) {
+            MacroWorld *place=qlcg_infinite_find(w,r->plane_x,r->plane_z);
+            qlcg_doll_index(place,old,false);
+            qlcg_doll_index(place,next,true);
+        }
+        qlcg_doll_family_move(w,faction,r);
+        set_transferred_host(w,old,next,r);
+    }
+    for (QlcgDollLifeResident *r=w->independent;r;r=r->next_independent)
+        if (!strcmp(r->affiliation,old_uid)) memcpy(r->affiliation,f->uid,sizeof(r->affiliation));
+    camp->revision++;
+}
+
 static void routine(QlcgDollLifeResident *r) {
     r->task=DOLL_LIFE_ROUTINE;r->resume_task=DOLL_LIFE_ROUTINE;r->reason=DOLL_LIFE_SCHEDULE;
     r->target=DOLL_LIFE_NO_TARGET;r->until_minute=0;r->aid_target=0;
@@ -982,7 +1146,7 @@ static bool assigned_home(const QlcgDollLifeResident *r) {
 static void coarse_self_meal(QlcgDollLifeCamp *camp,QlcgDollLifeResident *r,const QlcgDollPersonalityProfile *p,
                              LifeTime time,bool ration) {
     uint8_t slot=claim_self_meal(r,p,time,ration,false);
-    if (slot && !eat_carried_meal(r,slot) && !r->placed && !(camp->caravan.members&(1u<<r->slot)) && assigned_home(r))
+    if (slot && !eat_carried_meal(r,slot) && !r->placed && !(qlcg_doll_away(camp)&(1u<<r->slot)) && assigned_home(r))
         eat_home_meal(r,slot);
 }
 
@@ -1060,7 +1224,7 @@ static void exit_home(const LifeLayout *layout,QlcgDollLifeResident *r) {
 }
 
 bool qlcg_doll_can_assign_home(const MacroWorld *w,const TerritoryFaction *f) {
-    if (!w || !f || !f->active || !f->leader_id || f->id<0 || f->id>=w->faction_count ||
+    if (!w || !qlcg_faction_has_territory(f) || !f->leader_id || f->id<0 || f->id>=w->faction_count ||
         w->factions+f->id!=f || w->active_host.id!=f->leader_id ||
         w->active_host.plane_x!=w->opt.plane_x || w->active_host.plane_z!=w->opt.plane_z ||
         strcmp(w->active_host.camp_uid,f->uid)) return false;
@@ -1382,7 +1546,8 @@ static bool sample_daily_routine(const QlcgDollCamp *layout,QlcgDollLifeResident
 
 static void act_routine(const LifeLayout *layout,QlcgDollLifeCamp *camp,QlcgDollLifeResident *r,
                         const QlcgDollSample *sample,LifeTime time,bool guard) {
-    if (sample->indoor || (sample->state==DOLL_STATE_WATCH&&!guard)) {
+    r->routine_motion=sample->motion;
+    if (sample->indoor || (sample->state==DOLL_STATE_WATCH && !guard && !sample->motion)) {
         sleep_inside(layout,camp,r);
         return;
     }
@@ -1405,9 +1570,10 @@ static void act_routine(const LifeLayout *layout,QlcgDollLifeCamp *camp,QlcgDoll
     bool arrived=walk_to(layout,r,x,z,sample->yaw);
     if (arrived && r->routine_state==DOLL_STATE_RUN) r->routine_state=(uint8_t)sample->state;
     if (!arrived && sample->state==DOLL_STATE_CRAFT) r->routine_state=DOLL_STATE_WALK;
+    if (!arrived) r->routine_motion=0;
 }
 
-static void guard_schedule(QlcgDollLifeCamp *camp,LifeTime time) {
+static void guard_schedule(const MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeCamp *camp,LifeTime time) {
     if (time.clock>=360 && time.clock<1260) {
         for (int i=0;i<QLCG_LIFE_RESIDENTS;i++)
             if (!camp->residents[i].controlled && camp->residents[i].task==DOLL_LIFE_SHIFT)
@@ -1422,7 +1588,10 @@ static void guard_schedule(QlcgDollLifeCamp *camp,LifeTime time) {
         if (guard && !guard->controlled && guard->task==DOLL_LIFE_SHIFT) routine(guard);
         int start=camp->guard_day==INT_MIN?DOLL_ROLE_PATROL:(int)((uint32_t)day%QLCG_LIFE_RESIDENTS);
         guard=NULL;
-        for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) {
+        int assigned=qlcg_governance_patrol_slot(w,f);
+        if (assigned>=0 && camp->residents[assigned].task==DOLL_LIFE_ROUTINE) guard=camp->residents+assigned;
+        else assigned=-1;
+        for (int i=0;assigned<0 && i<QLCG_LIFE_RESIDENTS;i++) {
             int slot=(start+i)%QLCG_LIFE_RESIDENTS;
             QlcgDollLifeResident *candidate=camp->residents+slot;
             if (!(camp->active_slots&(1u<<slot)) || candidate->controlled || candidate->placed ||
@@ -1628,7 +1797,7 @@ static bool owns_position(const MacroWorld *w,const TerritoryFaction *f,float x,
 
 static void resume_territory_care(MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeCamp *camp) {
     if (!w->placed_count) return;
-    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((camp->active_slots&~camp->caravan.members)&(1u<<i)) {
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((camp->active_slots&~qlcg_doll_away(camp))&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         if (!r->placed || r->controlled || r->combat.unconscious ||
             (r->role!=DOLL_ROLE_PRIEST && !qlcg_doll_work_blocked(r))) continue;
@@ -1656,7 +1825,7 @@ static bool recovery_step(const MacroWorld *w,QlcgDollLifeCamp *camp,const LifeL
         walk_to(layout,r,layout->camp.priest_center[0],layout->camp.priest_center[1],r->yaw);
     return true;
 }
-static void priest_step(const MacroWorld *w,QlcgDollLifeCamp *camp,const LifeLayout *layout,
+static void priest_step(MacroWorld *w,QlcgDollLifeCamp *camp,const LifeLayout *layout,
                        QlcgDollLifeResident *priest,LifeTime time) {
     const TerritoryFaction *f=layout->camp.faction;
     QlcgDollLifeResident *patient=NULL;
@@ -1702,7 +1871,11 @@ static void priest_step(const MacroWorld *w,QlcgDollLifeCamp *camp,const LifeLay
         patient->will=(uint16_t)qlcg_clampi(patient->will+4*minutes,0,DOLL_PRIEST_AID_END);
         int drop=4*minutes;
         patient->will_shock=(uint16_t)(patient->will_shock>drop?patient->will_shock-drop:0);
-        if (patient->will>=DOLL_PRIEST_AID_END) routine(priest);
+        if (patient->will>=DOLL_PRIEST_AID_END) {
+            if (minutes>0 && qlcg_doll_named(priest) && qlcg_doll_social_take_turn(priest,time.utc_day))
+                qlcg_doll_reputation_award(w,camp->faction_id,priest,w,patient,DOLL_AID_PERSON,time.minute);
+            routine(priest);
+        }
     }
 }
 static void distant_care(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,LifeTime time,int64_t elapsed,
@@ -1850,6 +2023,12 @@ static void advance_resident(MacroWorld *w,const TerritoryFaction *f,QlcgDollLif
     bool guard=r->id==camp->guard_owner;
     int schedule_role=guard?DOLL_ROLE_PATROL:r->role;
     if (!sample_daily_routine(&layout->camp,r,schedule_role,time,guard,&sample)) return;
+    if (guard && sample.state==DOLL_STATE_WATCH && r->task==DOLL_LIFE_ROUTINE) {
+        float x,z;
+        if (qlcg_governance_watch_position(w,f,r->slot,&x,&z)) {
+            sample.x=qlcg_camp_wrap_dx(w,x);sample.z=z;
+        }
+    }
     bool working=sample.state==DOLL_STATE_WORK || (time.clock>=420 && time.clock<1080);
     const QlcgDollPersonalityProfile *p=qlcg_doll_resident_profile(r);
     bool night=time.clock<qlcg_doll_personality_wake(p) || time.clock>=qlcg_doll_personality_bed(p,false);
@@ -2060,7 +2239,7 @@ static void step_t0_camp(const MacroWorld *w,const TerritoryFaction *f,QlcgDollL
                 if (isfinite(th)) {
                     if (qlcg_region_water_at(scope->region,rx,rz)>th+0.45f) ok=false;
                     if (tiered && r->movement_tier==DOLL_TIER_T0 && r->door_blend<=0) {
-                        const QlcgDollType *type=qlcg_doll_type_for(r->role,r->id);
+                        const QlcgDollType *type=qlcg_doll_settlement_type(f,r->role,r->id);
                         float height=qlcg_doll_body_height(qlcg_doll_body(r,type));
                         if (qlcg_settlement_blocked(scope->region,rx,th,rz,height,.16f)) ok=false;
                     }
@@ -2161,7 +2340,7 @@ static void step_camp(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,i
         age_camp_span(w,f,camp,time.minute,0,w->life_days,true);
         if (!camp_mutable(w,f)) return;
     }
-    guard_schedule(camp,time);
+    guard_schedule(w,f,camp,time);
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++)
         if ((camp->active_slots&(1u<<i)) && !camp->residents[i].controlled && !camp->residents[i].placed)
             advance_resident(w,f,camp,&layout,camp->residents+i,time,ration);
@@ -2269,7 +2448,7 @@ static void assign_enclosure(const MacroWorld *w,const QlcgDollViewScope *scope,
     if (!camp) return;
     uint32_t available=0;
     unsigned taken=0;
-    uint32_t active=camp->active_slots&~camp->caravan.members;
+    uint32_t active=camp->active_slots&~qlcg_doll_away(camp);
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (active&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         if (r->enclosure_target.id) {
@@ -2427,18 +2606,39 @@ static void classify_tier_camps(MacroWorld *world,const QlcgDollTierView *view,
     qlcg_doll_tier_rank(state->candidates,state->candidate_count,state->real_seconds,s->atlas);
 }
 
-static void tier_camp_actions(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,uint32_t mask,
-        const QlcgDollTierView *view,int64_t minute,double seconds) {
+static TierLayout *tier_layout(struct QlcgDollLife *state,TierCamp *item,const TerritoryFaction *f,TierLayout *fallback) {
+    TierLayout *entry=fallback;
+    if (!item->layout_slot && state->layout_count==state->layout_capacity) {
+        size_t capacity=state->layout_capacity?state->layout_capacity*2:4;
+        TierLayout *layouts=realloc(state->layouts,capacity*sizeof(*layouts));
+        if (layouts) {state->layouts=layouts;state->layout_capacity=capacity;}
+    }
+    bool existing=item->layout_slot!=0;
+    if (!existing && state->layout_count<state->layout_capacity) item->layout_slot=++state->layout_count;
+    if (item->layout_slot) entry=state->layouts+item->layout_slot-1;
+    const MacroWorld *w=item->home;
+    uint32_t farms=qlcg_civ_farms_revision(w);
+    if (!existing || entry->land!=w->territory_revision || entry->work!=w->construction_revision ||
+        entry->surface!=w->surface_revision || entry->farms!=farms) {
+        layout_for(w,f,&entry->layout);
+        entry->land=w->territory_revision;entry->work=w->construction_revision;
+        entry->surface=w->surface_revision;entry->farms=farms;entry->nav_ready=false;
+    }
+    return entry;
+}
+
+static void tier_camp_actions(struct QlcgDollLife *state,TierCamp *item,TerritoryFaction *f,
+        QlcgDollLifeCamp *camp,uint32_t mask,const QlcgDollTierView *view,int64_t minute,double deadline) {
     if (!mask) return;
+    MacroWorld *w=item->home;
     const QlcgDollViewScope *scope=view->scope;
     LifeTime time=life_time(w,f,minute);
-    LifeLayout layout;
-    bool ready=false,occupation=false,ration=qlcg_civ_economy_ration(w,f,time.utc_day);
+    bool occupation=false,ration=qlcg_civ_economy_ration(w,f,time.utc_day);
     uint32_t near=0,materialize=0,coarse=0,far=0;
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (mask&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         if (r->controlled || r->placed) {leave_enclosure(r);leave_prayer(NULL,r);continue;}
-        if (!qlcg_doll_tier_due(r,seconds,minute)) continue;
+        if (!qlcg_doll_tier_due(r,state->real_seconds,minute)) continue;
         if (r->sim_tier<=DOLL_TIER_T5 && scope->active && w==view->view_world) {
             near|=1u<<i;
             if (r->needs_placement) materialize|=1u<<i;
@@ -2448,26 +2648,31 @@ static void tier_camp_actions(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp
             if (r->sim_tier<DOLL_TIER_T8) coarse|=1u<<i;
         }
     }
-    if (near || coarse) {layout_for(w,f,&layout);ready=true;}
+    TierLayout fallback,*entry=near||coarse?tier_layout(state,item,f,&fallback):NULL;
+    LifeLayout *layout=entry?&entry->layout:NULL;
     if (near) {
         camp->tier=DOLL_LIFE_NEAR;
-        layout.tiered=true;
-        layout.movement=4.8f;
-        layout.nav=qlcg_camp_nav_sync(w,f,camp);
-        sync_chair(camp,&layout);
-        if (layout.nav) {
-            sync_nav_usage(w,f,camp,&layout);
-            materialize_camp_residents(layout.nav,camp,time,materialize);
+        bool sync=!entry->nav_ready || layout->nav!=camp->nav;
+        if (sync) {
+            layout->tiered=true;
+            layout->movement=4.8f;
+            layout->nav=qlcg_camp_nav_sync(w,f,camp);
+            sync_chair(camp,layout);
+            if (layout->nav) sync_nav_usage(w,f,camp,layout);
+            entry->nav_ready=true;
+        }
+        if (layout->nav && materialize) {
+            materialize_camp_residents(layout->nav,camp,time,materialize);
             for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (materialize&(1u<<i)) {
                 QlcgDollLifeResident *r=camp->residents+i;
                 if (!r->pending_visibility || r->indoor) continue;
-                int hs=qlcg_camp_resolve_home(layout.nav,camp,r);
+                int hs=qlcg_camp_resolve_home(layout->nav,camp,r);
                 if (hs>=0) {
-                    const QlcgAffordance *door=layout.nav->slots+hs;
+                    const QlcgAffordance *door=layout->nav->slots+hs;
                     r->x=door->x;r->z=door->z;r->indoor=true;
                     r->door_blend=1;r->pending_visibility=false;
-                } else for (int j=0;j<layout.nav->slot_count;j++) {
-                    const QlcgAffordance *slot=layout.nav->slots+j;
+                } else for (int j=0;j<layout->nav->slot_count;j++) {
+                    const QlcgAffordance *slot=layout->nav->slots+j;
                     float x=f->wx+slot->x,z=f->wz+slot->z;
                     float dx=qlcg_camp_wrap_dx(w,x-scope->cam_x);
                     if (hypotf(dx,z-scope->cam_z)>scope->view_radius_m ||
@@ -2477,7 +2682,7 @@ static void tier_camp_actions(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp
                 }
             }
         }
-        guard_schedule(camp,time);
+        if (sync) guard_schedule(w,f,camp,time);
         if (!camp->cave_weather_ready || minute-camp->cave_weather_minute>=30) {
             camp->cave_storm=w->cave_geology && qlcg_doll_cave_weather(w,f->cx,f->cz,minute,NULL);
             camp->cave_weather_minute=minute;camp->cave_weather_ready=true;
@@ -2488,47 +2693,55 @@ static void tier_camp_actions(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp
             r->prayer.sampled=false;
             float enemy_x,enemy_z;
             if (r->battle_opponent.id && qlcg_doll_battle_goal(w,r,&enemy_x,&enemy_z)) {
-                leave_enclosure(r);leave_prayer(&layout,r);
+                leave_enclosure(r);leave_prayer(layout,r);
                 float x=qlcg_camp_wrap_dx(w,enemy_x-f->wx),z=enemy_z-f->wz;
                 float distance=hypotf(x-r->x,z-r->z);
-                if (distance>1.25f) walk_to(&layout,r,x,z,atan2f(x-r->x,z-r->z));
+                if (distance>1.25f) walk_to(layout,r,x,z,atan2f(x-r->x,z-r->z));
                 else {r->moving=false;r->routine_state=DOLL_STATE_GUARD;}
             } else if (r->following_player && view->view_world==w) {
-                leave_enclosure(r);leave_prayer(&layout,r);
+                leave_enclosure(r);leave_prayer(layout,r);
                 float dx=qlcg_camp_wrap_dx(w,scope->cam_x-f->wx),dz=scope->cam_z-f->wz;
                 float x=dx-2.25f*sinf(scope->cam_yaw),z=dz-2.25f*cosf(scope->cam_yaw);
-                walk_to(&layout,r,x,z,scope->cam_yaw);
+                walk_to(layout,r,x,z,scope->cam_yaw);
                 if (view->host.id && qlcg_doll_contact_age(r,view->day)>0 && hypotf(r->x-x,r->z-z)<8)
                     qlcg_doll_record_contact(w,qlcg_doll_ref(w,f->id,r->id),minute*60000.,DOLL_CONTACT_FOLLOW);
-            } else if (!enclosure_step(w,f,camp,&layout,scope,r,time,ration))
-                advance_resident(w,f,camp,&layout,r,time,ration);
+            } else if (!enclosure_step(w,f,camp,layout,scope,r,time,ration)) {
+                advance_resident(w,f,camp,layout,r,time,ration);
+                if (!scope->atlas && scope->region)
+                    qlcg_doll_social_step(w,w,f->id,r,state->wild_active.refs,state->wild_active.count,minute,deadline);
+            }
             occupation=true;
         }
     }
-    if (ready) for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (coarse&(1u<<i)) {
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (coarse&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
-        if (sample_coarse_prayer(w,f,&layout,r,time)) continue;
+        if (sample_coarse_prayer(w,f,layout,r,time)) continue;
         r->prayer.sampled=false;
         if (r->task==DOLL_LIFE_RECOVER || r->role==DOLL_ROLE_PRIEST) continue;
         QlcgDollSample sample;
-        if (sample_daily_routine(&layout.camp,r,r->role,time,r->id==camp->guard_owner,&sample)) {
-            r->indoor=sample.indoor;r->moving=false;r->routine_state=(uint8_t)sample.state;
+        if (sample_daily_routine(&layout->camp,r,r->role,time,r->id==camp->guard_owner,&sample)) {
+            r->indoor=sample.indoor;r->moving=false;r->routine_state=(uint8_t)sample.state;r->routine_motion=sample.motion;
             r->x=r->sim_tier>=DOLL_TIER_T7?roundf(sample.x/CHUNK_SIZE)*CHUNK_SIZE:sample.x;
             r->z=r->sim_tier>=DOLL_TIER_T7?roundf(sample.z/CHUNK_SIZE)*CHUNK_SIZE:sample.z;
             r->yaw=sample.yaw;
             occupation=true;
         }
     }
-    for (int i=0;i<QLCG_CIV_FARMS;i++) if (camp->crops[i].pending && camp->tier!=DOLL_LIFE_NEAR) deliver(w,f,camp,i);
-    if (far) distant_care(w,f,camp,time,fmax(1,minute-camp->last_minute),far&~camp->caravan.members,ready?&layout:NULL);
+    if (!item->crops_checked && camp->tier!=DOLL_LIFE_NEAR) {
+        item->crops_checked=true;
+        for (int i=0;i<QLCG_CIV_FARMS;i++) if (camp->crops[i].pending) deliver(w,f,camp,i);
+    }
+    if (far) distant_care(w,f,camp,time,fmax(1,minute-camp->last_minute),far&~qlcg_doll_away(camp),layout);
     if (occupation) camp->last_minute=minute;
 }
 
 static void tier_build_masks(struct QlcgDollLife *state,QlcgDollLifeStats *stats) {
+    state->layout_count=0;
     for (size_t i=0;i<state->tier_camp_count;i++) {
         TierCamp *item=state->tier_camps+i;
         QlcgDollLifeCamp *camp=camp_mutable(item->home,item->home->factions+item->faction);
         memset(item->masks,0,sizeof(item->masks));
+        item->movement=0;item->layout_slot=0;item->crops_checked=false;
         if (!camp) continue;
         bool near=false,middle=false,needs_nav=false;
         for (int j=0;j<QLCG_LIFE_RESIDENTS;j++) if (camp->active_slots&(1u<<j)) {
@@ -2555,7 +2768,7 @@ static bool tier_work_due(const QlcgDollLifeResident *r,unsigned tier,double sec
 }
 
 static void tier_run_band(struct QlcgDollLife *state,const QlcgDollTierView *view,
-        int first,int last,int64_t minute,float dt,double deadline,QlcgDollLifeStats *stats) {
+        int first,int last,int64_t minute,double deadline,QlcgDollLifeStats *stats) {
     size_t count=state->tier_camp_count;
     for (int tier=first;tier<=last && count;tier++) {
         size_t start=state->tier_cursor[tier]%count;
@@ -2593,9 +2806,9 @@ static void tier_run_band(struct QlcgDollLife *state,const QlcgDollTierView *vie
                 if (bodies) tier_age_camp(home,f,camp,bodies,minute,view->scope->active && home==view->view_world);
                 if (camp_mutable(home,f)!=camp) continue;
                 work&=camp->active_slots;
-                tier_camp_actions(home,f,camp,work,view,minute,state->real_seconds);
+                tier_camp_actions(state,item,f,camp,work,view,minute,deadline);
                 if (home==view->view_world && view->scope->active && tier<=DOLL_TIER_T4)
-                    step_t0_camp(home,f,camp,view->scope,dt,work);
+                    item->movement|=work;
                 if (tier==DOLL_TIER_T8 && !item->keep_materialized) {
                     uint32_t heir=qlcg_doll_heir(home,f,camp);
                     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((work&camp->active_slots)&(1u<<i)) {
@@ -2626,14 +2839,16 @@ static void update_tiers(MacroWorld *w,double unix_ms,double dt,int cx,int cz,co
     uint64_t revision=tier_input_revision(&view);
     const QlcgDollViewScope *prior=&state->previous_scope;
     int64_t hour=(minute-minute_of_day(minute)%60)/60;
+    bool view_changed=scope->view_revision!=prior->view_revision;
     bool deep=!state->tick || state->classified_hour!=hour || state->tier_revision!=revision ||
-        scope->atlas!=prior->atlas || scope->active!=prior->active || scope->view_revision!=prior->view_revision ||
+        scope->atlas!=prior->atlas || scope->atlas_detail!=prior->atlas_detail || scope->active!=prior->active ||
+        (!scope->atlas && view_changed) ||
         !same_target(scope->interaction,prior->interaction) || !same_target(scope->combat_target,prior->combat_target);
     bool changed=scope->region!=prior->region || fabsf(scope->cam_x-prior->cam_x)>=1 ||
         fabsf(scope->cam_z-prior->cam_z)>=1 || fabsf(scope->cam_yaw-prior->cam_yaw)>=.017f ||
         !same_target(scope->aim,prior->aim) || scope->view_radius_m!=prior->view_radius_m;
     if (deep || changed || state->real_seconds>=state->classify_at) {
-        classify_tier_camps(w,&view,state,minute,deep);
+        classify_tier_camps(w,&view,state,minute,deep || view_changed);
         state->classify_at=state->real_seconds+.25;
         state->tier_revision=revision;state->classified_hour=hour;
         state->previous_scope=*scope;
@@ -2652,13 +2867,19 @@ static void update_tiers(MacroWorld *w,double unix_ms,double dt,int cx,int cz,co
         double at=qlcg_now_ms(),deadline=fmin(started+life_budget_ms,at+budgets[i]);
         int first=i?ends[i-1]+1:DOLL_TIER_T0;
         bool camp_first=(state->tier_revision+state->tick+(unsigned)floor(state->real_seconds*60))%2==0;
-        if (camp_first) tier_run_band(state,&view,first,ends[i],minute,motion,deadline,&stats);
+        if (camp_first) tier_run_band(state,&view,first,ends[i],minute,deadline,&stats);
         for (size_t p=0;p<planes;p++) {
             MacroWorld *home=w->planes?w->planes->items[p]:w;
             if (home->life_clock_ready && home->independent)
                 tier_age_independents(home,home->life_minute,i,first,ends[i],deadline,&stats);
         }
-        if (!camp_first) tier_run_band(state,&view,first,ends[i],minute,motion,deadline,&stats);
+        if (!camp_first) tier_run_band(state,&view,first,ends[i],minute,deadline,&stats);
+        if (i==1 && scope->active && motion>0) for (size_t j=0;j<state->tier_camp_count;j++) {
+            TierCamp *item=state->tier_camps+j;
+            if (!item->movement) continue;
+            TerritoryFaction *f=item->home->factions+item->faction;
+            step_t0_camp(item->home,f,camp_mutable(item->home,f),scope,motion,item->movement);
+        }
         stats.budget_ms[i]=qlcg_now_ms()-at;
     }
     QlcgWildView wild=qlcg_wild_view(w,scope,cx,cz);
@@ -3099,7 +3320,7 @@ static BodyTemperature body_temperature_at(const MacroWorld *home,const Territor
     if(r->placed || r->cave_feet) {
         float y=r->eye_y;
         if(!r->placed) {
-            const QlcgDollType *type=qlcg_doll_type_for(r->role,r->id);
+            const QlcgDollType *type=qlcg_doll_settlement_type(f,r->role,r->id);
             y=r->cave_y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,type));
         }
         result.ambient=qlcg_cave_ambient_temperature(NULL,place,x,y,z,value,&result.sheltered);
@@ -3137,7 +3358,7 @@ static QlcgDollLifeResident *choose_heir(const MacroWorld *w,QlcgDollLifeCamp *c
         const QlcgDollFamilyNode *node=parent.id?qlcg_doll_family_node(w,qlcg_doll_family_ref(w,r)):NULL;
         bool child=node && (qlcg_doll_family_same(parent,node->parents[0]) ||
                             qlcg_doll_family_same(parent,node->parents[1]));
-        int group=2*child+!(camp->caravan.members&(1u<<i));
+        int group=2*child+!(qlcg_doll_away(camp)&(1u<<i));
         double left=durability?durability[i]:r->durability;
         if (!best || group>best_group || (group==best_group &&
             (left>highest || (left==highest && r->id<best->id)))) {
@@ -3176,7 +3397,7 @@ static void age_camp_span(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *ca
         QlcgDollLifeResident *r=camp->residents+i;
         if (losses_possible) original[i]=*r;
         loss[i]=age_body(r,from,elapsed,elapsed?camp_body_temperature(w,f,camp,r,&temperature):(BodyTemperature){20},
-                         (camp->caravan.members&(1u<<i))!=0,at_friendly_altar(w,f,r),(DollQuality)w->opt.doll_quality);
+                         (qlcg_doll_away(camp)&(1u<<i))!=0,at_friendly_altar(w,f,r),(DollQuality)w->opt.doll_quality);
     }
     while (camp->active_slots) {
         double event=INFINITY;
@@ -3191,6 +3412,10 @@ static void age_camp_span(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *ca
             if (r->controlled && w->opt.play_mode==PLAY_MODE_SURVIVAL) f->rebuilding_host=true;
             int job=qlcg_doll_job(r->role);
             if (job>=0 && f->occupations[job]) f->occupations[job]--;
+            int64_t death_minute=from+(int64_t)ceil(event*LIFE_DAY_MINUTES);
+            if (w->doll_tiered && r->sim_ready && r->last_sim_minute<death_minute) death_minute=r->last_sim_minute;
+            qlcg_chronicle_death(w,f,r,death_minute);
+            qlcg_armies_remove_members(w,f->id,1u<<i);
             retire_resident(w,f,camp,i);
             camp->active_slots&=~(1u<<i);
             broken|=1u<<i;
@@ -3229,14 +3454,14 @@ static void age_camp_span(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *ca
         double remaining[QLCG_LIFE_RESIDENTS]={0};
         double minutes=event*LIFE_DAY_MINUTES;
         int64_t whole=(int64_t)floor(minutes);
-        uint32_t local=camp->active_slots&~camp->caravan.members;
+        uint32_t local=camp->active_slots&~qlcg_doll_away(camp);
         if (!local) qlcg_caravan_recall(w,camp);
         for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
             QlcgDollLifeResident *r=camp->residents+i;
             double left=r->durability;
             if (losses_possible && !expanded) {
                 QlcgDollLifeResident at=original[i];
-                bool travelling=(camp->caravan.members&(1u<<i))!=0;
+                bool travelling=(qlcg_doll_away(camp)&(1u<<i))!=0;
                 age_body(&at,from,whole,camp_body_temperature(w,f,camp,&at,&temperature),
                          travelling,at_friendly_altar(w,f,&at),(DollQuality)w->opt.doll_quality);
                 left=at.durability-(minutes-whole)*body_wear_rate(&at,(DollQuality)w->opt.doll_quality);
@@ -3249,33 +3474,52 @@ static void age_camp_span(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *ca
     }
 }
 
-static void remove_independent(MacroWorld *w,QlcgDollLifeResident **link) {
+static void remove_independent(MacroWorld *w,QlcgDollLifeResident **link,int64_t minute) {
     QlcgDollLifeResident *r=*link;
+    qlcg_chronicle_death(w,NULL,r,minute);
+    qlcg_army_end_exile(w,r->id);
     qlcg_doll_unplace(w,NULL,r);
     *link=r->next_independent;
     free(r);
 }
 
-int qlcg_doll_strike_item(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart part,InventoryItem weapon,
-                          int power,uint32_t roll,double unix_ms) {
+int qlcg_doll_apply_strike(MacroWorld *actor_home,int faction,QlcgDollLifeResident *actor,
+        MacroWorld *home,int target_faction,QlcgDollLifeResident *r,QlcgDollHitPart part,InventoryItem weapon,
+        int power,uint32_t roll,int64_t minute) {
+    if (!r || r==actor) return 0;
+    Inventory *live=qlcg_doll_social_inventory(home,r);
+    if (live!=&r->inventory) r->inventory=*live;
+    int damage=qlcg_doll_combat_hit_ex(r,part,power,qlcg_doll_damage_type(weapon),
+                       qlcg_doll_armor_pen(weapon),(DollQuality)home->opt.doll_quality,roll);
+    if (!damage) return 0;
+    const TerritoryFaction *f=target_faction>=0?home->factions+target_faction:NULL;
+    if (!inventory_scope_applies(home->inventory_rules.no_wear,r->controlled,f && f->is_player))
+        inventory_wear_equipped(&r->inventory,qlcg_doll_armor_slot(part),INV_WEAR_POINT);
+    if (live!=&r->inventory) *live=r->inventory;
+    qlcg_doll_reputation_attack(actor_home,faction,actor,home,target_faction,r,minute);
+    if (r->durability<=0) qlcg_chronicle_death(home,f,r,minute);
+    return damage;
+}
+
+int qlcg_doll_strike_from(MacroWorld *world,QlcgDollRef actor_ref,QlcgDollRef target,QlcgDollHitPart part,
+                          InventoryItem weapon,int power,uint32_t roll,double unix_ms) {
+    int64_t minute;
+    if (!world || !clock_minute(unix_ms,&minute)) return 0;
     MacroWorld *home=NULL;
     int faction=-1;
     QlcgDollLifeResident *r=qlcg_doll_resolve(world,target,&home,&faction);
-    if (home && (!home->life_clock_ready || floor(unix_ms/60000.)!=home->life_minute)) {
+    if (home && (!home->life_clock_ready || minute!=home->life_minute)) {
         qlcg_doll_life_clock(home,unix_ms);
         r=qlcg_doll_resolve(world,target,&home,&faction);
     }
     if (!r && home && faction>=0 && qlcg_doll_life_ensure_resident(home,home->factions+faction,target.id,unix_ms))
         r=qlcg_doll_member(home,faction,target.id);
     if (!r || r->controlled) return 0;
-    DollQuality q=home?(DollQuality)home->opt.doll_quality:DOLL_QUALITY_NORMAL;
-    int damage=qlcg_doll_combat_hit_ex(r,part,power,qlcg_doll_damage_type(weapon),
-                                       qlcg_doll_armor_pen(weapon),q,roll);
+    MacroWorld *actor_home=NULL;
+    int actor_faction=-1;
+    QlcgDollLifeResident *actor=actor_ref.id?qlcg_doll_resolve(world,actor_ref,&actor_home,&actor_faction):NULL;
+    int damage=qlcg_doll_apply_strike(actor_home,actor_faction,actor,home,faction,r,part,weapon,power,roll,minute);
     if (!damage) return 0;
-    bool own=faction>=0 && home->factions[faction].is_player;
-    if (!inventory_scope_applies(home->inventory_rules.no_wear,false,own)) {
-        inventory_wear_equipped(&r->inventory,qlcg_doll_armor_slot(part),INV_WEAR_POINT);
-    }
     if (r->durability>0) return damage;
     if (faction>=0) {
         TerritoryFaction *f=home->factions+faction;
@@ -3283,9 +3527,14 @@ int qlcg_doll_strike_item(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart p
     } else {
         QlcgDollLifeResident **link=&home->independent;
         while (*link!=r) link=&(*link)->next_independent;
-        remove_independent(home,link);
+        remove_independent(home,link,minute);
     }
     return damage;
+}
+
+int qlcg_doll_strike_item(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart part,InventoryItem weapon,
+                         int power,uint32_t roll,double unix_ms) {
+    return qlcg_doll_strike_from(world,(QlcgDollRef){0},target,part,weapon,power,roll,unix_ms);
 }
 
 int qlcg_doll_strike(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart part,int power,bool edged,
@@ -3327,10 +3576,10 @@ static bool newborn(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,Qlc
         if (!place) {if (!housed) free(child);return false;}
         float ground=0;
         if (mother->placed) {
-            const QlcgDollType *type=qlcg_doll_type_for(mother->role,mother->id);
+            const QlcgDollType *type=qlcg_doll_resident_type(w,f,mother);
             ground=mother->eye_y-qlcg_doll_body_height(qlcg_doll_body(mother,type))*.94f;
         } else if (place->height) ground=qlcg_sample_macro_height(place,child->wx,child->wz);
-        const QlcgDollType *type=qlcg_doll_type_for(child->role,child->id);
+        const QlcgDollType *type=qlcg_doll_settlement_type(housed?f:NULL,child->role,child->id);
         child->eye_y=ground+qlcg_doll_body_height(qlcg_doll_body(child,type))*.94f;
         lost=!housed && remaining>0 && age_body(child,minute,remaining,body_temperature(w,NULL,child,NULL),false,false,(DollQuality)w->opt.doll_quality)>=0;
         if (!lost && !index_resident(w,housed?f:NULL,child,true)) {if (!housed) free(child);return false;}
@@ -3368,12 +3617,12 @@ static void age_camp(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,in
             const QlcgDollLifeResident *r=camp->residents+i;
             if (r->combat.quiet || r->combat.bleeding) {
                 combat_loss=true;
-                step=camp->caravan.members?1:qlcg_doll_combat_span(&r->combat,step);
+                step=qlcg_doll_away(camp)?1:qlcg_doll_combat_span(&r->combat,step);
             }
             shortest=fmin(shortest,r->durability-(r->gestation_minutes?QLCG_DOLL_GESTATION_DAYS:0));
             if (r->gestation_minutes) pregnancies|=1u<<i;
             if (r->gestation_minutes>0 && r->gestation_minutes<step) step=r->gestation_minutes;
-            if (camp->caravan.members&(1u<<i)) {
+            if (qlcg_doll_away(camp)&(1u<<i)) {
                 double remaining=r->durability/wear_limit;
                 if (r->gestation_minutes && qlcg_doll_in_danger(r)) step=1;
                 else if (remaining<step) step=(int64_t)fmax(1,ceil(remaining));
@@ -3439,7 +3688,7 @@ static bool tier_advance_person(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCa
     if (r->durability<=0) return false;
     if (r->last_sim_minute>=to) return true;
     const QlcgDollPersonalityProfile *p=qlcg_doll_resident_profile(r);
-    bool travelling=camp && (camp->caravan.members&(1u<<r->slot));
+    bool travelling=camp && (qlcg_doll_away(camp)&(1u<<r->slot));
     bool managed=f && !r->controlled && (!r->placed || travelling);
     bool stage_meal=visible_meals && managed && camp && !travelling && r->tier_ready &&
         r->sim_tier<=DOLL_TIER_T5 && r->id!=camp->guard_owner && r->role!=DOLL_ROLE_PRIEST &&
@@ -3581,13 +3830,22 @@ static void tier_encounter(MacroWorld *root,QlcgDollRef ref,QlcgDollLifeResident
         if (on_screen && distance>fmaxf(1.15f,qlcg_doll_attack_reach(b))) q=0;
         if (!p && !q) return;
         uint32_t roll=qlcg_hash_u32(r->id^peer->id^qlcg_hash_u32((uint32_t)event));
-        if (p) qlcg_doll_combat_hit_ex(peer,DOLL_HIT_TORSO,p,qlcg_doll_damage_type(a),
+        int damage=0;
+        if (p) damage+=qlcg_doll_combat_hit_ex(peer,DOLL_HIT_TORSO,p,qlcg_doll_damage_type(a),
             qlcg_doll_armor_pen(a),(DollQuality)other->opt.doll_quality,roll^peer->id);
-        if (q) qlcg_doll_combat_hit_ex(r,DOLL_HIT_TORSO,q,qlcg_doll_damage_type(b),
+        if (q) damage+=qlcg_doll_combat_hit_ex(r,DOLL_HIT_TORSO,q,qlcg_doll_damage_type(b),
             qlcg_doll_armor_pen(b),(DollQuality)home->opt.doll_quality,roll^r->id);
+        if (damage && f && g && camp && peer_camp &&
+            ((camp->army_members&(1u<<r->slot)) || (peer_camp->army_members&(1u<<peer->slot))))
+            qlcg_governance_contact(home,f,other,g,qlcg_doll_game_day(event),3);
         if (r->durability<=0 || peer->durability<=0) break;
     }
     if (r->durability<=0 || peer->durability<=0) r->battle_opponent=peer->battle_opponent=(QlcgDollRef){0};
+}
+
+void qlcg_doll_battle_advance(MacroWorld *w,QlcgDollRef fighter,int64_t minute) {
+    QlcgDollLifeResident *resident=qlcg_doll_resolve(w,fighter,NULL,NULL);
+    if (resident && resident->battle_opponent.id) tier_encounter(w,fighter,resident,minute);
 }
 
 static int64_t tier_lifecycle_boundary(const QlcgDollLifeCamp *camp,DollQuality quality,int64_t end) {
@@ -3618,7 +3876,7 @@ static bool distant_tea_body(const QlcgDollLifeResident *r) {
 static uint32_t tier_tea_boundary(const MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeCamp *camp,
                                   uint32_t mask,int64_t *end) {
     uint32_t scheduled=0;
-    uint32_t eligible=camp->active_slots&~camp->caravan.members;
+    uint32_t eligible=camp->active_slots&~qlcg_doll_away(camp);
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (eligible&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         if (!r->partner_id || r->id>=r->partner_id || !distant_tea_body(r)) continue;
@@ -3719,7 +3977,8 @@ static void tier_age_independents(MacroWorld *w,int64_t minute,int band,int firs
             if (due && r->battle_opponent.id) tier_encounter(w,qlcg_doll_ref(w,-1,r->id),r,minute);
             if (due && state && stats) state->independent_cursor[band]=r->id+1;
             if (r->durability<=0 ||
-                (due && !tier_advance_person(w,NULL,NULL,r,minute,&arrivals,&temperature,false))) remove_independent(w,link);
+                (due && !tier_advance_person(w,NULL,NULL,r,minute,&arrivals,&temperature,false)))
+                remove_independent(w,link,r->sim_ready && r->last_sim_minute<minute?r->last_sim_minute:minute);
             else link=&r->next_independent;
         }
     }
@@ -3744,12 +4003,16 @@ static void age_independents(MacroWorld *w,int64_t before,int64_t elapsed) {
         int64_t step=elapsed;
         if (r->gestation_minutes>0 && r->gestation_minutes<step) step=r->gestation_minutes;
         BodyTemperature ambient=body_temperature(w,NULL,r,&temperature);
-        bool lost=age_body(r,before,step,ambient,false,false,(DollQuality)w->opt.doll_quality)>=0;
-        if (!lost && r->gestation_minutes<0 && newborn(w,NULL,NULL,r,before+step,elapsed-step,&arrivals))
+        double loss=age_body(r,before,step,ambient,false,false,(DollQuality)w->opt.doll_quality);
+        int64_t segment=before;
+        if (loss<0 && r->gestation_minutes<0 && newborn(w,NULL,NULL,r,before+step,elapsed-step,&arrivals))
             finish_gestation(r);
-        if (!lost && step<elapsed) lost=age_body(r,before+step,elapsed-step,ambient,false,false,(DollQuality)w->opt.doll_quality)>=0;
-        if (lost) {
-            remove_independent(w,link);
+        if (loss<0 && step<elapsed) {
+            segment+=step;
+            loss=age_body(r,segment,elapsed-step,ambient,false,false,(DollQuality)w->opt.doll_quality);
+        }
+        if (loss>=0) {
+            remove_independent(w,link,segment+(int64_t)ceil(loss*LIFE_DAY_MINUTES));
         } else link=&r->next_independent;
     }
     while (arrivals) {
@@ -3815,12 +4078,17 @@ static void tier_calendar(MacroWorld *w,double unix_ms,bool flush) {
 }
 
 void qlcg_doll_life_calendar(MacroWorld *w,double unix_ms) {
-    if (w && w->doll_tiered) tier_calendar(w,unix_ms,false);
-    else qlcg_doll_life_clock(w,unix_ms);
+    if (w && w->armies) qlcg_armies_clock(w,unix_ms,false);
+    else qlcg_doll_life_step(w,unix_ms,false);
 }
 
 void qlcg_doll_life_clock(MacroWorld *w,double unix_ms) {
-    if (w && w->doll_tiered) {tier_calendar(w,unix_ms,true);return;}
+    if (w && w->armies) qlcg_armies_clock(w,unix_ms,true);
+    else qlcg_doll_life_step(w,unix_ms,true);
+}
+
+void qlcg_doll_life_step(MacroWorld *w,double unix_ms,bool flush) {
+    if (w && w->doll_tiered) {tier_calendar(w,unix_ms,flush);return;}
     int64_t minute;
     if (!w || !clock_minute(unix_ms,&minute)) return;
     bool first=!w->life_clock_ready;
@@ -3870,10 +4138,25 @@ void qlcg_doll_life_clock(MacroWorld *w,double unix_ms) {
     qlcg_lot_expire(w,w->life_days);
 }
 
+const QlcgDollType *qlcg_doll_resident_type(const MacroWorld *w,const TerritoryFaction *f,const QlcgDollLifeResident *r) {
+    if (!r) return NULL;
+    const QlcgDollLifeCamp *camp=f?qlcg_doll_life_camp_at(w,f->id):NULL;
+    uint32_t slot=r->slot<QLCG_LIFE_RESIDENTS?1u<<r->slot:0;
+    if ((!f && r->placed) || (camp && (camp->army_members&slot))) {
+        const QlcgDollType *army=qlcg_army_member_type(w,f?f->id:-1,r);
+        if (army) return army;
+    }
+    if (camp && (camp->caravan.members&slot)) {
+        int role=qlcg_caravan_role(camp,r);
+        return qlcg_doll_profession(DOLL_PROFESSION_CARAVAN,qlcg_doll_profession_degree(f),role,9,r->id);
+    }
+    return qlcg_doll_settlement_type(f,r->role,r->id);
+}
+
 bool qlcg_doll_life_sample(const QlcgDollCamp *layout,const QlcgDollLifeResident *r,double unix_ms,
                            int offset,QlcgDollSample *out) {
     if (!layout || !layout->faction || !r || !out) return false;
-    const QlcgDollType *type=qlcg_doll_type_for(r->role,r->id);
+    const QlcgDollType *type=qlcg_doll_settlement_type(layout->faction,r->role,r->id);
     if (!type) return false;
     int state=r->routine_state;
     if (r->moving) {
@@ -3886,10 +4169,14 @@ bool qlcg_doll_life_sample(const QlcgDollCamp *layout,const QlcgDollLifeResident
     if (r->combat.unconscious) state=DOLL_STATE_SLEEP;
     QlcgDollBody body=qlcg_doll_body(r,type);
     *out=(QlcgDollSample){.id=r->id,.slot=r->slot,.role=r->role,.state=state,.x=r->x,.z=r->z,.yaw=r->yaw,
-        .moving=r->moving && !r->combat.unconscious,.indoor=r->indoor,.type_id=type->id,.type_name=type->name,.type=type,
+        .moving=r->moving && !r->combat.unconscious,.indoor=r->indoor,.type_id=type->id,
+        .type_name=qlcg_doll_profession_name(type),.type=type,
         .day_kind=qlcg_doll_camp_day_kind(layout,unix_ms,offset),.scale=body.scale,.body=body};
-    if(!r->moving && !r->indoor && !r->controlled && !r->placed && !r->combat.unconscious &&
-       (state==DOLL_STATE_CRAFT || state==DOLL_STATE_WORK)) out->work=r->work;
+    if (!r->moving && !r->indoor && !r->controlled && !r->placed && !r->combat.unconscious) {
+        if (state==DOLL_STATE_CRAFT || state==DOLL_STATE_WORK) out->work=r->work;
+        if (r->task==DOLL_LIFE_ROUTINE && state==r->routine_state && !r->battle_opponent.id && !r->prayer.place)
+            out->motion=r->routine_motion;
+    }
     return true;
 }
 

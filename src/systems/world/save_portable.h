@@ -1,7 +1,7 @@
 #ifndef QLCG_SAVE_PORTABLE_H
 #define QLCG_SAVE_PORTABLE_H
 #include "save_fields.h"
-enum { QLCG_FACTION_SAVE_VERSION=15 };
+enum { QLCG_FACTION_SAVE_VERSION=17 };
 long qlcg_portable_header_size(void);
 bool qlcg_portable_header_write(FILE *file, const SaveSlotInfo *slot);
 bool qlcg_portable_header_read(FILE *file, SaveSlotInfo *slot, long limit);

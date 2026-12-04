@@ -8,7 +8,6 @@
 static const char *TERR_VS_SRC =
     "#version 330 core\n"
     "layout(location=0) in vec3 aPos;\n"
-    "layout(location=1) in vec3 aNorm;\n"
     "layout(location=2) in vec3 aCol;\n"
     "layout(location=3) in vec4 aPaint;\n"
     "layout(location=4) in vec4 aFarm;\n"
@@ -18,7 +17,6 @@ static const char *TERR_VS_SRC =
     "uniform int uCliffMaterial;\n"
     "uniform float uGroundGrainScale;\n"
     "out vec3 vPos;\n"
-    "out vec3 vNorm;\n"
     "out vec3 vCol;\n"
     "out float vFarmMask;\n"
     "out float vSkyVis;\n"
@@ -28,7 +26,6 @@ static const char *TERR_VS_SRC =
     QLCG_GRASS_WIND
     "void main() {\n"
     "    vRoad=uCliffMaterial==0?aRoad:vec4(0);vPos = aPos;\n"
-    "    vNorm = aNorm;\n"
     "    vCol = aCol;\n"
     "    vGroundGrain = vec2(0.0);\n"
     "    if (uGroundGrainScale > 0.0 && uCliffMaterial == 0) {\n"
@@ -47,7 +44,7 @@ static const char *TERR_FS_SRC =
     QLCG_EQUIPMENT_VISION
 #include "terrain_road_shader.inc"
     "in vec3 vPos;\n"
-    "in vec3 vNorm;\n"
+    QLCG_FACET_NORMAL
     "in vec3 vCol;\n"
     "in float vFarmMask;\n"
     "in float vSkyVis;\n"
@@ -92,21 +89,14 @@ static const char *TERR_FS_SRC =
     QLCG_CAVE_LIGHT_FACTORS
     QLCG_CAVE_SOIL_SHADER
     "void main() {\n"
+    "    vec3 N=qlcgFacetNormal(vPos);\n"
     "    float zoneGrid=uBuildZoneMode==0?0.0:qlcgBuildGrid(vPos.xz);\n"
     "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);vec3 clay;\n"
-    "    if(qlcgBuildGround(zoneMaterial,normalize(vNorm),uSunDir,zoneGrid,clay)){\n"
+    "    if(qlcgBuildGround(zoneMaterial,N,uSunDir,zoneGrid,clay)){\n"
     "        vec3 color=lotGroundGrid(clay,vPos.xz);\n"
     "        float edit=(zoneMaterial==0 || uCliffMaterial==2)?0.0:qlcgEditAlpha(vPos.xz);\n"
     "        FragColor=vec4(mix(color,vec3(1.0),edit),1.0);return;} \n"
-    "    vec3 N = normalize(vNorm);\n"
     "    float road=roadMask();int roadId=clamp(int(floor(vRoad.w+.5))-1,0,15);\n"
-    "    if(road>0.0 && roadId<8 && uEnhanced!=0 && uRoadReady==2){\n"
-    "        vec3 detail=qlcgRoadTangentNormal(vRoad.xy,roadId/4,roadId%4);\n"
-    "        vec3 px=dFdx(vPos),py=dFdy(vPos);vec2 ux=dFdx(vRoad.xy),uy=dFdy(vRoad.xy);\n"
-    "        float det=ux.x*uy.y-ux.y*uy.x;\n"
-    "        if(abs(det)>1e-10){vec3 t=(px*uy.y-py*ux.y)*sign(det),b=(py*ux.x-px*uy.x)*sign(det);\n"
-    "            t=normalize(t-N*dot(N,t));b=normalize(b-N*dot(N,b));N=normalize(mix(N,normalize(t*detail.x+b*detail.y+N*detail.z),road));}\n"
-    "    }\n"
     "    float diff = max(dot(N, uSunDir), 0.0);\n"
     "    float litDiff = diff;\n"
     "    float dist = length(vPos - uCamPos);\n"

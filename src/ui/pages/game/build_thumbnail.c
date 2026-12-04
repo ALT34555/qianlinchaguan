@@ -1,4 +1,5 @@
 #include "build_internal.h"
+#include "core/math_util.h"
 #include "terrain3d/terrain_shader_common.h"
 #include "systems/world/model/buildings/flag_model.h"
 #include "systems/world/model/plant_material.h"
@@ -15,7 +16,7 @@ enum { THUMB_MATERIAL=CAT_TEMPLATE+1 };
 
 typedef struct { float p[3];unsigned char rgb[4]; } ThumbVertex;
 typedef struct { ThumbVertex *vertices;int count,capacity;float lo[3],hi[3]; } ThumbMesh;
-typedef struct { int kind,value,land,season,form,pack;uint32_t variation;uint8_t texture_depth;bool texture_relief; } ThumbKey;
+typedef struct { int kind,value,land,season,form,pack,turn;uint32_t variation;uint8_t texture_depth;bool texture_relief; } ThumbKey;
 typedef struct { ThumbKey key;uint64_t used;bool drawn; } ThumbEntry;
 static struct {
     GLuint fbo,tex,depth,program,material_program,vao,vbo;
@@ -49,15 +50,35 @@ static bool reserve(ThumbMesh *mesh,int n) {
     return true;
 }
 
+static void thumbnail_triangle(ThumbMesh *mesh,const float points[3][3],const unsigned char *const colors[3]) {
+    float first[3],second[3],normal[3];
+    for(int axis=0;axis<3;axis++) {
+        first[axis]=points[1][axis]-points[0][axis];
+        second[axis]=points[2][axis]-points[0][axis];
+    }
+    qlcg_cross3(first,second,normal);
+    const float length=qlcg_dot3(normal,normal);
+    if(!(length>1e-20f)) return;
+    const float inv=1.f/sqrtf(length);
+    for(int axis=0;axis<3;axis++) normal[axis]*=inv;
+    for(int j=0;j<3;j++) vertex(mesh,points[j],normal,colors[j]);
+}
+
 static void add_geometry(ThumbMesh *mesh,const LpGeometry *g,QlcgSettlementPart part) {
     if (!g || !g->index_count || !reserve(mesh,g->index_count)) return;
     float c=cosf(part.yaw),s=sinf(part.yaw);
-    for (int i=0;i<g->index_count;i++) {
-        unsigned index=g->indices[i];
-        const float *p=g->positions+3*index,*n=g->normals+3*index;
-        float position[]={part.x+part.scale*(c*p[0]-s*p[2]),part.y+part.scale*p[1],part.z+part.scale*(s*p[0]+c*p[2])};
-        float normal[]={c*n[0]-s*n[2],n[1],s*n[0]+c*n[2]};
-        vertex(mesh,position,normal,g->colors+3*index);
+    for (int i=0;i<g->index_count;i+=3) {
+        float points[3][3];
+        const unsigned char *colors[3];
+        for(int j=0;j<3;j++) {
+            const unsigned index=3*g->indices[i+j];
+            const float *p=g->positions+index;
+            points[j][0]=part.x+part.scale*(c*p[0]-s*p[2]);
+            points[j][1]=part.y+part.scale*p[1];
+            points[j][2]=part.z+part.scale*(s*p[0]+c*p[2]);
+            colors[j]=g->colors+index;
+        }
+        thumbnail_triangle(mesh,points,colors);
     }
 }
 
@@ -69,12 +90,18 @@ static void add_building(ThumbMesh *mesh,QlcgSettlementPart part) {
 static void add_flag(ThumbMesh *mesh) {
     FlagMesh flag={0};
     qlcg_flag_mesh_build(&flag);
-    if (reserve(mesh,flag.icount)) for (int i=0;i<flag.icount;i++) {
-        const FlagMeshVert *v=flag.verts+flag.indices[i];
-        uint32_t rgb=v->mat==1?build.faction->main_color:build.faction->trim_color;
-        const unsigned char raw[]={255*v->cr,255*v->cg,255*v->cb};
-        const unsigned char tinted[]={rgb>>16,rgb>>8,rgb};
-        vertex(mesh,(float[]){v->px,v->py,v->pz},(float[]){v->nx,v->ny,v->nz},v->mat==0?raw:tinted);
+    if (reserve(mesh,flag.icount)) for (int i=0;i<flag.icount;i+=3) {
+        float points[3][3];
+        unsigned char rgb[3][3];
+        for(int j=0;j<3;j++) {
+            const FlagMeshVert *v=flag.verts+flag.indices[i+j];
+            points[j][0]=v->px;points[j][1]=v->py;points[j][2]=v->pz;
+            const uint32_t tint=v->mat==1?build.faction->main_color:build.faction->trim_color;
+            rgb[j][0]=v->mat?(unsigned char)(tint>>16):(unsigned char)(255*v->cr);
+            rgb[j][1]=v->mat?(unsigned char)(tint>>8):(unsigned char)(255*v->cg);
+            rgb[j][2]=v->mat?(unsigned char)tint:(unsigned char)(255*v->cb);
+        }
+        thumbnail_triangle(mesh,points,(const unsigned char *[]){rgb[0],rgb[1],rgb[2]});
     }
     qlcg_flag_mesh_free(&flag);
 }
@@ -147,7 +174,7 @@ static void assemble(ThumbMesh *mesh,ThumbKey key) {
     case CAT_TEMPLATE: {
         QlcgLot lot={0};
         bool ok=key.kind==CAT_TEMPLATE?build_make_template(&lot,key.pack,key.variation,0,key.value):
-            qlcg_lot_preset(&lot,key.pack,key.variation,0);
+            qlcg_lot_preset(&lot,key.pack,key.variation,key.turn);
         if(ok) for (int i=0;i<lot.count;i++) add_building(mesh,lot.parts[i]);
         free(lot.parts);
         break;
@@ -281,7 +308,7 @@ static bool thumbnail(UiContext *ui,UiRect box,ThumbKey key) {
         ThumbKey candidate=entry->key;
         if (entry->used && candidate.kind==key.kind && candidate.value==key.value && candidate.land==key.land &&
             candidate.season==key.season && candidate.form==key.form && candidate.pack==key.pack &&
-            candidate.variation==key.variation && candidate.texture_depth==key.texture_depth &&
+            candidate.variation==key.variation && candidate.turn==key.turn && candidate.texture_depth==key.texture_depth &&
             candidate.texture_relief==key.texture_relief) {
             index=i;cached=true;break;
         }
@@ -305,10 +332,12 @@ static bool thumbnail(UiContext *ui,UiRect box,ThumbKey key) {
     return true;
 }
 
-void build_thumbnail(UiContext *ui,UiRect box,int kind,int value,int land) {
+void build_thumbnail(UiContext *ui,UiRect box,int kind,int value,int land,const QlcgParcel *parcel) {
     ThumbKey key={.kind=kind,.value=value,.land=land};
     if (kind==CAT_TEMPLATE || (kind==CAT_LOT && value<0)) {
-        key.pack=kind==CAT_TEMPLATE?build.pack:-1-value;key.variation=build.seed;
+        key.pack=kind==CAT_TEMPLATE?build.pack:-1-value;
+        key.variation=parcel?parcel->seed:build.seed;
+        key.turn=parcel?parcel->turn:0;
     } else if (kind==CAT_PLANT || kind==CAT_FARM || kind==CAT_ROCK) {
         key.season=build.season>=0?build.season:g_app.terrain.plant_season;
         key.form=qlcg_plant_model_form(g_app.settings.vegetation_form,0);

@@ -204,6 +204,16 @@ bool qlcg_settlement_fire_socket(const char *name) {
     return !strncmp(name,"socket_fire",11) && (name[11]=='\0' || name[11]=='_');
 }
 
+float qlcg_settlement_wick_height(const char *name) {
+    static const char prefix[]="socket_fire_wick_";
+    if(strncmp(name,prefix,sizeof(prefix)-1)) return 0;
+    const char *size=name+sizeof(prefix)-1;
+    if(*size<'1' || *size>'9') return 0;
+    char *end;
+    long mm=strtol(size,&end,10);
+    return (!*end || *end=='_') ? (float)mm*.001f : 0;
+}
+
 float qlcg_settlement_flame_height(const char *unit_id) {
     if(strstr(unit_id,"campfire")) return 1.02f;
     if(strstr(unit_id,"roadside_tea")) return .40f;
@@ -272,7 +282,8 @@ static void settlement_heat(CaveWarmth *heat,int cx,int cz) {
             float x=(socket->position[0]*c-socket->position[2]*s)*part.scale;
             float z=(socket->position[0]*s+socket->position[2]*c)*part.scale;
             float y=base+part.y+socket->position[1]*part.scale+x*dx+z*dz;
-            y+=.07f*part.scale*qlcg_settlement_flame_height(model->unit_id);
+            float wick=qlcg_settlement_wick_height(socket->name);
+            y+=part.scale*(wick>0?.32f*wick:.07f*qlcg_settlement_flame_height(model->unit_id));
             consider_heat(heat,chunk->center_x+part.x+x,y,chunk->center_z+part.z+z);
         }
     }

@@ -27,6 +27,7 @@ typedef struct {
 } RegionStreamTask;
 
 typedef struct RegionStream {
+    uint64_t identity;
     QlcgFrameWorkers *workers;
     RegionStreamTask tasks[QLCG_FRAME_LANES];
     double overrun_ms;

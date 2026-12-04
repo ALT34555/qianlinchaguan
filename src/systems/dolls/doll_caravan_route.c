@@ -45,11 +45,14 @@ bool qlcg_caravan_passage(const MacroWorld *w,int cx,int cz,unsigned dir,bool de
         passage(w,nx,nz,dir,detailed,start,&end);
 }
 
-bool qlcg_caravan_campsite(const MacroWorld *w,int cx,int cz,int owner,int tent_style) {
-    if (!qlcg_claims_canonical(w,&cx,cz) || qlcg_claims_at(w,cx,cz) || qlcg_lot_local(w,cx,cz) ||
-        qlcg_chd_workbench_count(w,cx,cz)) return false;
+bool qlcg_camp_footprint(const MacroWorld *w,int cx,int cz,int owner,int tent_style,uint32_t expedition) {
+    if (!qlcg_claims_canonical(w,&cx,cz)) return false;
+    const QlcgLot *lot=qlcg_lot_local(w,cx,cz);
+    if ((lot && (lot->type!=LOT_LAND || lot->count || lot->parcel_count || lot->has_chair || lot->natural_camp ||
+                 lot->flag_phase || lot->extra_x || lot->extra_z)) ||
+        qlcg_chd_workbench_count(w,cx,cz) || qlcg_civ_farm_chunk_type(w,cx,cz)) return false;
     for (const QlcgLotEntry *s=w->caravan_sites;s;s=s->next)
-        if (s->cx==cx && s->cz==cz && s->faction!=owner) return false;
+        if (s->cx==cx && s->cz==cz && (s->expedition!=expedition || (!expedition && s->faction!=owner))) return false;
     float x=(cx+.5f)*CHUNK_SIZE,z=(cz+.5f)*CHUNK_SIZE,center;
     if (!dry_ground(w,x,z,true,&center)) return false;
     float half=qlcg_lot_tent_half(tent_style);
@@ -60,6 +63,11 @@ bool qlcg_caravan_campsite(const MacroWorld *w,int cx,int cz,int owner,int tent_
         if (!dry_ground(w,x+(half+1)*i,z+(half+1)*j,true,&h) || fabsf(h-center)>1.5f) return false;
     }
     return true;
+}
+
+bool qlcg_caravan_campsite(const MacroWorld *w,int cx,int cz,int owner,int tent_style) {
+    return qlcg_lot_tent_for(tent_style,false) && qlcg_territory_allows_camp(w,cx,cz,owner) &&
+        qlcg_camp_footprint(w,cx,cz,owner,tent_style,0);
 }
 
 static int longitude_distance(const MacroWorld *w,int x,int gx) {
@@ -85,12 +93,12 @@ static void add_node(RouteNode *nodes,int *count,const RouteNode *next) {
     nodes[k]=*next;
 }
 
-bool qlcg_caravan_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool detailed) {
-    if(qlcg_caravan_road_route(w,g,choose_site)) return true;
+static bool route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool detailed,bool surface_only) {
+    if (!surface_only && qlcg_caravan_road_route(w,g,choose_site)) return true;
     RouteNode nodes[ROUTE_NODES]={{.x=g->cx,.z=g->cz,.parent=-1,
         .distance=distance(w,g->cx,g->cz,g->goal_x,g->goal_z),
         .estimate=route_estimate(w,g,g->cx,g->cz,choose_site)}};
-    int count=1,best=-1,limit=detailed?FOCUS_NODES:DISTANT_NODES;
+    int count=1,best=-1,limit=(detailed || surface_only)?FOCUS_NODES:DISTANT_NODES;
     g->cursor=g->length=0;
     if (!dry_ground(w,(g->cx+.5f)*CHUNK_SIZE,(g->cz+.5f)*CHUNK_SIZE,detailed,&nodes[0].height)) return false;
     for (int step=0;step<limit;step++) {
@@ -106,7 +114,7 @@ bool qlcg_caravan_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool
         if (n->depth && (best<0 || n->distance<nodes[best].distance ||
             (n->distance==nodes[best].distance && n->cost<nodes[best].cost))) {
             bool useful=choose_site?distance(w,n->x,n->z,g->cx,g->cz)>=3 &&
-                qlcg_caravan_campsite(w,n->x,n->z,-1,g->tent_style):n->distance<nodes[0].distance;
+                qlcg_caravan_campsite(w,n->x,n->z,g->home_faction,g->tent_style):n->distance<nodes[0].distance;
             if (useful) {best=at;if (!n->distance) break;}
         }
         if (n->depth==CARAVAN_ROUTE_MAX) continue;
@@ -143,4 +151,12 @@ bool qlcg_caravan_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool
         best=nodes[best].parent;
     }
     return true;
+}
+
+bool qlcg_caravan_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site,bool detailed) {
+    return route(w,g,choose_site,detailed,false);
+}
+
+bool qlcg_caravan_surface_route(const MacroWorld *w,QlcgCaravan *g) {
+    return route(w,g,false,false,true);
 }

@@ -204,7 +204,7 @@ static bool make_town(MacroWorld *w,TerritoryFaction *f,double median,int day,in
     Site centers[4]={{f->cx,f->cz}};
     Town town={.built=1,.jobs=3};int sizes[4]={0},groups=1;
     uint32_t seed=qlcg_hash_str(f->uid)^w->opt.seed;
-    if (!qlcg_flag_site_seed(w,f)) return false;
+    if (!qlcg_community_center_seed(w,f)) return false;
     if (f->level>=6 && qlcg_district_area(w,f->id)>=median) {
         for (int k=1;k<4 && plan->groups[k];k++) {
             for (int t=0;t<12;t++) {

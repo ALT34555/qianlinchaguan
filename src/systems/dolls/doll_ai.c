@@ -1,9 +1,11 @@
 #include "doll_ai.h"
+#include "systems/world/model/doll_standing_motion.h"
 #include "doll_dialogue.h"
 #include "doll_personality.h"
 #include "../world/model/model_json.h"
 #include "platform/platform.h"
 #include "core/binary.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +14,7 @@
 enum { AI_WINDOWS=8,AI_PHASES=8,AI_NATIVE=16 };
 enum { POINT_HOME,POINT_SQUARE,POINT_VIA,POINT_WORK,POINT_MEETING,POINT_FIXED };
 typedef struct {int kind;float x,z;} AiPoint;
-typedef struct {AiPoint from,to;float duration;int state;} AiPhase;
+typedef struct {AiPoint from,to;float duration;int state;uint8_t motion;} AiPhase;
 typedef struct {int count;AiPhase phases[AI_PHASES];} AiProgram;
 typedef struct {
     double start,end,cycle;
@@ -31,33 +33,35 @@ typedef struct {
 typedef struct {
     int types,behaviors,actions,schedules;
     int role_count[DOLL_ROLE_COUNT],role_types[DOLL_ROLE_COUNT][QLCG_DOLL_TYPES_MAX];
+    int profession_head[DOLL_PROFESSION_GROUPS][5],profession_next[QLCG_DOLL_TYPES_MAX];
     QlcgDollType type[QLCG_DOLL_TYPES_MAX];
     AiBehavior behavior[QLCG_DOLL_LOGIC_MAX];
     AiAction action[QLCG_DOLL_LOGIC_MAX];
     AiSchedule schedule[QLCG_DOLL_SCHEDULES_MAX];
-    QlcgDollDialogues default_dialogues,dialogues[QLCG_DOLL_TYPES_MAX];
+    QlcgDollDialogues default_dialogues;
+    QlcgDollDialogues *dialogues[QLCG_DOLL_TYPES_MAX];
 } AiRegistry;
-static AiRegistry registry;
+static AiRegistry *registry;
 static bool ready;
 static struct {char id[64];QlcgDollLogicFn fn;} native[AI_NATIVE];
 static int native_count;
 static const float square[2]={.8f,.8f};
 static const QlcgDollBehaviorInfo behaviors[DOLL_STATE_COUNT]={
-    [DOLL_STATE_WALK]={"walk","行走","walk",true},
-    [DOLL_STATE_WORK]={"work","劳作","work"},
-    [DOLL_STATE_CAMPFIRE]={"campfire","营火休息","rest"},
-    [DOLL_STATE_SLEEP]={"sleep","睡眠","sleep"},
-    [DOLL_STATE_WATCH]={"watch","守夜","idle"},
+    [DOLL_STATE_WALK]={"walk","行走","act_walk_age_adult",true},
+    [DOLL_STATE_WORK]={"work","劳作","act_daily_duty_work"},
+    [DOLL_STATE_CAMPFIRE]={"campfire","营火休息","act_daily_rest_campfire"},
+    [DOLL_STATE_SLEEP]={"sleep","睡眠","act_daily_rest_sleep"},
+    [DOLL_STATE_WATCH]={"watch","守夜","act_idle_base_breathe"},
     [DOLL_STATE_APPROACH]={NULL,"守夜迎查"},
     [DOLL_STATE_RETURN]={NULL,"守夜回岗"},
     [DOLL_STATE_PROTECT]={NULL,"守夜护田"},
-    [DOLL_STATE_PATROL]={"patrol","巡逻","walk",true},
-    [DOLL_STATE_IDLE]={"idle","站立待命","idle"},
-    [DOLL_STATE_RUN]={"run","跑步","run",true},
-    [DOLL_STATE_SIGNAL]={"signal","手势指挥","signal"},
-    [DOLL_STATE_SURVEY]={"survey","观察地形","survey"},
-    [DOLL_STATE_GUARD]={"guard","警戒","guard"},
-    [DOLL_STATE_CRAFT]={"craft","修整器具","craft"},
+    [DOLL_STATE_PATROL]={"patrol","巡逻","act_walk_age_adult",true},
+    [DOLL_STATE_IDLE]={"idle","站立待命","act_idle_base_breathe"},
+    [DOLL_STATE_RUN]={"run","跑步","act_run_age_adult",true},
+    [DOLL_STATE_SIGNAL]={"signal","手势指挥","act_daily_duty_signal"},
+    [DOLL_STATE_SURVEY]={"survey","观察地形","act_daily_duty_survey"},
+    [DOLL_STATE_GUARD]={"guard","警戒","act_daily_duty_guard"},
+    [DOLL_STATE_CRAFT]={"craft","修整器具","act_daily_duty_craft"},
 };
 
 const QlcgDollBehaviorInfo *qlcg_doll_behavior_info(int state) {
@@ -116,6 +120,7 @@ static bool bind_registry(AiRegistry *r) {
         }
     }
     memset(r->role_count,0,sizeof(r->role_count));
+    memset(r->profession_head,0xff,sizeof(r->profession_head));
     int priority[DOLL_ROLE_COUNT];
     for(int i=0;i<DOLL_ROLE_COUNT;i++) priority[i]=-1001;
     for(int i=0;i<r->types;i++) {
@@ -123,6 +128,17 @@ static bool bind_registry(AiRegistry *r) {
         t->schedule_index=schedule_index(r,t->schedule);
         if(t->schedule[0]&&t->schedule_index<0)return false;
         if(t->behavior[0]&&!bind_logic(r,t->behavior,&t->logic_index))return false;
+        if (t->profession_group) {
+            int *head=&r->profession_head[t->profession_group][t->degree];
+            int *link=head;
+            while (*link>=0 && (r->type[*link].grade<t->grade ||
+                (r->type[*link].grade==t->grade && strcmp(r->type[*link].id,t->id)<0)))
+                link=r->profession_next+*link;
+            r->profession_next[i]=*link;
+            *link=i;
+            if (t->degree>1 || t->profession_group==DOLL_PROFESSION_ARMY ||
+                t->profession_group==DOLL_PROFESSION_OFFICE) continue;
+        }
         if(t->priority>priority[t->role]){priority[t->role]=t->priority;r->role_count[t->role]=0;}
         if(t->priority==priority[t->role])r->role_types[t->role][r->role_count[t->role]++]=i;
     }
@@ -201,6 +217,28 @@ static void set_role_defaults(QlcgDollType *t) {
     t->facing[0]=role==2?0:-1;t->facing[1]=role==2?-1:0;
 }
 
+static QlcgDollDialogues *ensure_dialogue_slot(AiRegistry *r, int slot) {
+    if (!r->dialogues[slot]) r->dialogues[slot] = calloc(1, sizeof(QlcgDollDialogues));
+    return r->dialogues[slot];
+}
+static void free_registry(AiRegistry *r) {
+    if (!r) return;
+    for (int i = 0; i < QLCG_DOLL_TYPES_MAX; i++) free(r->dialogues[i]);
+    free(r);
+}
+static AiRegistry *clone_registry(const AiRegistry *src) {
+    AiRegistry *dst = malloc(sizeof(*dst));
+    if (!dst) return NULL;
+    *dst = *src;
+    memset(dst->dialogues, 0, sizeof(dst->dialogues));
+    for (int i = 0; i < QLCG_DOLL_TYPES_MAX; i++) {
+        if (!src->dialogues[i]) continue;
+        dst->dialogues[i] = malloc(sizeof(QlcgDollDialogues));
+        if (!dst->dialogues[i]) { free_registry(dst); return NULL; }
+        *dst->dialogues[i] = *src->dialogues[i];
+    }
+    return dst;
+}
 static void reset_caravan_types(AiRegistry *r) {
     static const char *const ids[]={
         "caravan_leader_type","caravan_scout_type","caravan_guard_type","caravan_craft_type"
@@ -241,10 +279,13 @@ static void reset_caravan_types(AiRegistry *r) {
         type->role=role;
         type->scale=1;
         type->dialogue_index=slot;
-        r->dialogues[slot].count=1;
-        QlcgDollDialogueRule *rule=r->dialogues[slot].rules;
-        *rule=(QlcgDollDialogueRule){.trigger=triggers[index],.day=DOLL_DAY_COUNT,.line_count=1,.radius=8,.interval=3};
-        strcpy(rule->lines[0],dialogue[index]);
+        QlcgDollDialogues *dlg=ensure_dialogue_slot(r,slot);
+        if(dlg) {
+            dlg->count=1;
+            QlcgDollDialogueRule *rule=dlg->rules;
+            *rule=(QlcgDollDialogueRule){.trigger=triggers[index],.day=DOLL_DAY_COUNT,.line_count=1,.radius=8,.interval=3};
+            strcpy(rule->lines[0],dialogue[index]);
+        }
         set_role_defaults(type);
         r->action[r->actions++]=actions[index];
         AiSchedule *schedule=r->schedule+r->schedules++;
@@ -263,8 +304,14 @@ static void reset_caravan_types(AiRegistry *r) {
     }
 }
 static void reset_registry(void) {
-    memset(&registry,0,sizeof(registry));ready=true;
-    AiBehavior *b=registry.behavior;registry.behaviors=1;
+    if (!registry) registry = calloc(1, sizeof(*registry));
+    else {
+        for (int i = 0; i < QLCG_DOLL_TYPES_MAX; i++) free(registry->dialogues[i]);
+        memset(registry, 0, sizeof(*registry));
+    }
+    if (!registry) return;
+    ready=true;
+    AiBehavior *b=registry->behavior;registry->behaviors=1;
     strcpy(b->id,"village_day");b->day.count=3;
     AiWindow *work=b->day.windows;work->start=6;work->end=18;work->cycle=2;work->condition=1;work->program.count=7;
     const int from[7]={POINT_HOME,POINT_SQUARE,POINT_VIA,POINT_WORK,POINT_WORK,POINT_VIA,POINT_SQUARE};
@@ -272,34 +319,34 @@ static void reset_registry(void) {
     for(int i=0;i<7;i++)work->program.phases[i]=(AiPhase){{from[i],0,0},{to[i],0,0},i==3?2.f/3:1.f/18,i==3?DOLL_AI_WORK:DOLL_AI_WALK};
     b->day.windows[1]=(AiWindow){.start=18,.end=21,.cycle=1,.program={1,{{{POINT_HOME,0,0},{POINT_HOME,0,0},1,DOLL_AI_CAMPFIRE}}}};
     b->day.windows[2]=(AiWindow){.start=0,.end=24,.cycle=1,.program={1,{{{POINT_HOME,0,0},{POINT_HOME,0,0},1,DOLL_AI_SLEEP}}}};
-    reset_default_schedule(&registry,b);
-    registry.default_dialogues.count=1;
-    registry.default_dialogues.rules[0]=(QlcgDollDialogueRule){
+    reset_default_schedule(registry,b);
+    registry->default_dialogues.count=1;
+    registry->default_dialogues.rules[0]=(QlcgDollDialogueRule){
         .trigger=DOLL_TALK_FIELD,.day=DOLL_DAY_COUNT,.radius=16,.interval=3,.line_count=1,
         .speaker="守夜人",.lines={"田里种着庄稼，请沿田边走。"}
     };
-    registry.action[registry.actions++]=(AiAction){"priest_rounds",{4,{
+    registry->action[registry->actions++]=(AiAction){"priest_rounds",{4,{
         {{POINT_HOME},{POINT_VIA},.2f,DOLL_STATE_WALK},
         {{POINT_VIA},{POINT_WORK},.2f,DOLL_STATE_WALK},
         {{POINT_WORK},{POINT_WORK},.4f,DOLL_STATE_IDLE},
         {{POINT_WORK},{POINT_HOME},.2f,DOLL_STATE_WALK}
     }}};
-    AiSchedule *priest=registry.schedule+registry.schedules++;
+    AiSchedule *priest=registry->schedule+registry->schedules++;
     strcpy(priest->id,"priest_calendar");
     for(int day=0;day<DOLL_DAY_COUNT;day++)
         priest->days[day]=(AiDay){1,{{.start=0,.end=24,.cycle=1,.action="priest_rounds"}}};
     const char *ids[]={"farmer_type","artisan_type","scout_type","forager_type","carpenter_type","priest_type","mason_type"};
     const char *names[]={"农耕村民","加工村民","巡领村民","采集者","木匠","祭师","石匠"};
-    registry.types=DOLL_SETTLEMENT_JOBS;
+    registry->types=DOLL_SETTLEMENT_JOBS;
     for(int i=0;i<DOLL_SETTLEMENT_JOBS;i++) {
-        QlcgDollType *t=registry.type+i;strcpy(t->id,ids[i]);strcpy(t->name,names[i]);
+        QlcgDollType *t=registry->type+i;strcpy(t->id,ids[i]);strcpy(t->name,names[i]);
         if (i==DOLL_JOB_FORAGER || i==DOLL_JOB_CARPENTER || i==DOLL_JOB_MASON) strcpy(t->behavior,"village_day");
-        else strcpy(t->schedule,i==DOLL_JOB_PRIEST?priest->id:registry.schedule[i==2?1:0].id);
+        else strcpy(t->schedule,i==DOLL_JOB_PRIEST?priest->id:registry->schedule[i==2?1:0].id);
         t->role=qlcg_doll_job_role(i);t->scale=1;t->dialogue_index=-1;
         set_role_defaults(t);
     }
-    reset_caravan_types(&registry);
-    bind_registry(&registry);
+    reset_caravan_types(registry);
+    bind_registry(registry);
 }
 void qlcg_doll_types_reset(void) {native_count=0;reset_registry();qlcg_doll_personalities_reset();}
 static void ensure(void) {if(!ready)qlcg_doll_types_reset();}
@@ -391,6 +438,7 @@ static bool read_program(const JsVal *phases,AiProgram *program) {
            !number(s,"duration",.001,1,1,&duration))return false;
         p->duration=(float)duration;total+=duration;
         p->state=state(qlcg_js_str(qlcg_js_get(s,"state"),""));if(p->state<0)return false;
+        p->motion=(uint8_t)qlcg_doll_motion_find(qlcg_js_str(qlcg_js_get(s,"preview"),""));
         if(!behaviors[p->state].moves&&(p->from.kind!=p->to.kind||p->from.x!=p->to.x||p->from.z!=p->to.z))return false;
     }
     return fabs(total-1)<=.00001;
@@ -441,6 +489,24 @@ static bool read_schedule(const JsVal *v,AiSchedule *s) {
     }
     return true;
 }
+/* 名称编码组别/时代/阶别 */
+static void bind_profession(QlcgDollType *type) {
+    static const char *const groups[DOLL_PROFESSION_GROUPS]={"","居民","公职","旅团","军队"};
+    const char *name=type->name,*civilization=strchr(name,'_');
+    if (!civilization || civilization[1]<'1' || civilization[1]>'4' || civilization[2]!='_') return;
+    unsigned group=1;
+    for (;group<DOLL_PROFESSION_GROUPS;group++) {
+        size_t size=strlen(groups[group]);
+        if (size==(size_t)(civilization-name) && !memcmp(name,groups[group],size)) break;
+    }
+    if (group==DOLL_PROFESSION_GROUPS) return;
+    const char *grade=strchr(civilization+3,'_');
+    if (!grade || grade[1]<'0' || grade[1]>'9' || grade[2]!='_' || !grade[3]) return;
+    type->profession_group=(uint8_t)group;
+    type->degree=(uint8_t)(civilization[1]-'0');
+    type->grade=(uint8_t)(grade[1]-'0');
+}
+
 static bool read_type(const JsVal *v,QlcgDollType *t,int schema) {
     if(!v||v->type!=JS_OBJ)return false;
     const char *id=qlcg_js_str(qlcg_js_get(v,"id"),"");size_t n=strlen(id);
@@ -458,6 +524,7 @@ static bool read_type(const JsVal *v,QlcgDollType *t,int schema) {
        !number(v,"scale",.5,1.5,1,&scale))return false;
     strcpy(t->id,id);strcpy(t->name,name);strcpy(t->behavior,logic);t->role=(int)role;t->priority=(int)priority;t->scale=(float)scale;
     strcpy(t->schedule,schedule);
+    bind_profession(t);
     set_role_defaults(t);
     const char *keys[]={"home","work","via","facing","meeting"};
     float *values[]={t->home,t->work,t->via,t->facing,t->meeting};
@@ -490,8 +557,8 @@ static void bind_legacy_defaults(AiRegistry *r) {
 static bool load_definitions(const char *path,char *error,size_t cap,bool commit) {
     ensure();if(error&&cap)*error=0;
     JsVal *json=load_json(path);
-    AiRegistry *next=malloc(sizeof(*next));bool ok=json&&next&&json->type==JS_OBJ&&qlcg_js_unique_keys(json);
-    if(next)*next=registry;
+    AiRegistry *next=registry?clone_registry(registry):NULL;
+    bool ok=json&&next&&json->type==JS_OBJ&&qlcg_js_unique_keys(json);
     double schema=0;
     const char *section="schema";int index=-1;
     if(ok)ok=number(json,"schema",1,2,NAN,&schema)&&floor(schema)==schema;
@@ -543,7 +610,10 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
             if(slot>=QLCG_DOLL_TYPES_MAX){ok=false;break;}
             const JsVal *dialogues=qlcg_js_get(types->items[i],"dialogues");
             t.dialogue_index=dialogues?slot:dialogue_index;
-            if(dialogues&&!read_dialogues(dialogues,next->dialogues+slot,error,cap)){ok=false;break;}
+            if(dialogues) {
+                QlcgDollDialogues *dlg=ensure_dialogue_slot(next,slot);
+                if(!dlg||!read_dialogues(dialogues,dlg,error,cap)){ok=false;break;}
+            }
             next->type[slot]=t;
         }
     }
@@ -556,12 +626,16 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
             ok=qlcg_doll_personalities_load(json,commit,error,cap);
         }
     }
-    if(ok&&commit)registry=*next;
+    if(ok&&commit){
+        for(int i=0;i<QLCG_DOLL_TYPES_MAX;i++) free(registry->dialogues[i]);
+        *registry=*next;
+        memset(next->dialogues,0,sizeof(next->dialogues));
+    }
     if(!ok&&error&&cap&&!*error) {
         if(index>=0)snprintf(error,cap,"invalid %s[%d] in %s",section,index,path?path:"");
         else snprintf(error,cap,"invalid %s in %s",section,path?path:"");
     }
-    free(next);qlcg_js_free(json);return ok;
+    free_registry(next);qlcg_js_free(json);return ok;
 }
 bool qlcg_doll_types_load(const char *path,char *error,size_t cap) {
     return load_definitions(path,error,cap,true);
@@ -593,20 +667,71 @@ void qlcg_doll_types_init(void) {
     reset_registry();qlcg_doll_personalities_reset();
     qlcg_doll_types_load_dir("content/data/dolls");qlcg_doll_types_load_dir("userdata/mods/dolls");
 }
-int qlcg_doll_type_count(void) {ensure();return registry.types;}
+int qlcg_doll_type_count(void) {ensure();return registry->types;}
 const QlcgDollDialogues *qlcg_doll_dialogues(const QlcgDollType *type) {
-    return !type || type->dialogue_index<0 || type->dialogue_index>=QLCG_DOLL_TYPES_MAX?&registry.default_dialogues:registry.dialogues+type->dialogue_index;
+    ensure();
+    return !type || type->dialogue_index<0 || type->dialogue_index>=QLCG_DOLL_TYPES_MAX ||
+        !registry->dialogues[type->dialogue_index]
+        ? &registry->default_dialogues : registry->dialogues[type->dialogue_index];
 }
 const QlcgDollType *qlcg_doll_type(const char *id) {
-    ensure();int i=id?type_index(&registry,id):-1;return i<0?NULL:registry.type+i;
+    ensure();int i=id?type_index(registry,id):-1;return i<0?NULL:registry->type+i;
 }
 const QlcgDollType *qlcg_doll_type_for(int role,uint32_t resident_id) {
-    ensure();if((unsigned)role>=DOLL_ROLE_COUNT||!registry.role_count[role])return NULL;
-    int pick=(int)(resident_id%(unsigned)registry.role_count[role]);
-    return registry.type+registry.role_types[role][pick];
+    ensure();if((unsigned)role>=DOLL_ROLE_COUNT||!registry->role_count[role])return NULL;
+    int pick=(int)(resident_id%(unsigned)registry->role_count[role]);
+    return registry->type+registry->role_types[role][pick];
 }
+const QlcgDollType *qlcg_doll_profession(QlcgDollProfessionGroup group,unsigned degree,int role,int grade,uint32_t id) {
+    ensure();
+    if (!group || (unsigned)group>=DOLL_PROFESSION_GROUPS) return qlcg_doll_type_for(role,id);
+    degree=(unsigned)qlcg_clampi((int)degree,1,4);
+    for (;degree;degree--) {
+        const QlcgDollType *best=NULL;
+        uint32_t score=0;
+        for (int i=registry->profession_head[group][degree];i>=0;i=registry->profession_next[i]) {
+            const QlcgDollType *candidate=registry->type+i;
+            if (role>=0 && candidate->role!=role) continue;
+            uint32_t stable=qlcg_hash_u32(id^qlcg_hash_str(candidate->id));
+            bool within=candidate->grade<=grade, best_within=best && best->grade<=grade;
+            if (!best || (within && !best_within) ||
+                (within==best_within && (within?candidate->grade>best->grade:candidate->grade<best->grade)) ||
+                (candidate->grade==best->grade && (candidate->priority>best->priority ||
+                 (candidate->priority==best->priority && stable>score)))) {
+                best=candidate;score=stable;
+            }
+        }
+        if (best) return best;
+    }
+    return group==DOLL_PROFESSION_OFFICE?NULL:qlcg_doll_type_for(role,id);
+}
+
+const QlcgDollType *qlcg_doll_commission(unsigned degree,unsigned rank,uint32_t resident) {
+    ensure();
+    degree=(unsigned)qlcg_clampi((int)degree,1,4);
+    for (;degree;degree--) {
+        int i=registry->profession_head[DOLL_PROFESSION_ARMY][degree];
+        if (i<0) continue;
+        const QlcgDollType *choice=registry->type+i;
+        if (rank>=3) {
+            while (registry->profession_next[i]>=0) i=registry->profession_next[i];
+        } else while (rank && registry->profession_next[i]>=0) {
+            i=registry->profession_next[i];
+            if (registry->type[i].grade!=choice->grade) {rank--;choice=registry->type+i;}
+        }
+        return registry->type+i;
+    }
+    return qlcg_doll_type_for(rank>=3?DOLL_ROLE_CARAVAN_LEAD:DOLL_ROLE_CARAVAN_GUARD,resident);
+}
+
+const char *qlcg_doll_profession_name(const QlcgDollType *type) {
+    if (!type) return NULL;
+    const char *title=type->profession_group?strrchr(type->name,'_'):NULL;
+    return title?title+1:type->name;
+}
+
 bool qlcg_doll_logic_register(const char *id,QlcgDollLogicFn sample) {
-    ensure();if(!identifier(id)||!sample||behavior_index(&registry,id)>=0||action_index(&registry,id)>=0||native_index(id)>=0||native_count==AI_NATIVE)return false;
+    ensure();if(!identifier(id)||!sample||behavior_index(registry,id)>=0||action_index(registry,id)>=0||native_index(id)>=0||native_count==AI_NATIVE)return false;
     strcpy(native[native_count].id,id);native[native_count++].fn=sample;return true;
 }
 static void resolve_point(const AiPoint *p,const QlcgDollAIContext *c,float out[2]) {
@@ -636,7 +761,7 @@ static void sample_program(const AiProgram *program,double phase,const QlcgDollA
     float t=(float)(phase/p->duration);t=fmaxf(0,fminf(1,t));float vx=z[0]-a[0],vz=z[1]-a[1];
     out->x=a[0]+vx*t;out->z=a[1]+vz*t;
     out->moving=behaviors[p->state].moves&&fabsf(vx)+fabsf(vz)>.00001f;
-    out->state=p->state;
+    out->state=p->state;out->motion=p->motion;
     if(!out->moving) {
         bool face=p->state==DOLL_STATE_WORK||p->state==DOLL_STATE_WATCH||p->state>=DOLL_STATE_IDLE;
         vx=face?c->facing[0]:0;vz=face?c->facing[1]:1;
@@ -655,21 +780,21 @@ bool qlcg_doll_ai_sample(const QlcgDollType *type,const QlcgDollAIContext *c,Qlc
     const AiWindow *window=NULL;
     const AiProgram *program=NULL;
     if(type->schedule[0]) {
-        if(type->schedule_index<0||type->schedule_index>=registry.schedules)return false;
+        if(type->schedule_index<0||type->schedule_index>=registry->schedules)return false;
         QlcgDollDayKind day=c->day_kind;
         if((unsigned)day>=DOLL_DAY_COUNT)day=DOLL_DAY_NORMAL;
-        window=find_window(&registry.schedule[type->schedule_index].days[day],hour,c->work_available);
+        window=find_window(&registry->schedule[type->schedule_index].days[day],hour,c->work_available);
         if(window) {
             int action=window->action_index;
             if(action<0)return sample_native(action,c,out);
-            program=&registry.action[action].program;
+            program=&registry->action[action].program;
         }
     }
     if(!window&&type->behavior[0]) {
         int index=type->logic_index;
         if(index<0)return sample_native(index,c,out);
-        if(index>=registry.behaviors)return false;
-        window=find_window(&registry.behavior[index].day,hour,c->work_available);
+        if(index>=registry->behaviors)return false;
+        window=find_window(&registry->behavior[index].day,hour,c->work_available);
         if(window)program=&window->program;
     }
     if(window) {

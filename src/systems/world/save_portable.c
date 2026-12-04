@@ -6,6 +6,7 @@
 #include "save_portable.h"
 #include "world_water_claims.h"
 #include "world_polity.h"
+#include "world_governance.h"
 #include "systems/inventory/inventory_save.h"
 #include "cave_works.h"
 #include "cave_sites.h"
@@ -26,7 +27,9 @@
 #include "local_terrain_edits.h"
 #include "event_state.h"
 #include "../dolls/doll_life_save.h"
+#include "../dolls/doll_army.h"
 #include "../dolls/doll_family.h"
+#include "world_chronicle.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -42,10 +45,14 @@ static bool options_valid(const WorldCreatorOptions *o) {
         o->chunks_per_cell>0 && o->chunks_per_cell<=1250;
 }
 long qlcg_portable_header_size(void) {
-    SaveSlotInfo s={0}; QlCodec io=qlcg_codec(NULL,false,QLCG_FILE_LIMIT);
-    qlcg_creator_set_civilization(&s.opt, QLCG_CIV_NONE, 1);
-    qlcg_fields_slot(&io,&s);
-    return (long)io.bytes+QLCG_SECTION_HEADER;
+    static long cached;
+    if (!cached) {
+        SaveSlotInfo s={0}; QlCodec io=qlcg_codec(NULL,false,QLCG_FILE_LIMIT);
+        qlcg_creator_set_civilization(&s.opt, QLCG_CIV_NONE, 1);
+        qlcg_fields_slot(&io,&s);
+        cached=(long)io.bytes+QLCG_SECTION_HEADER;
+    }
+    return cached;
 }
 bool qlcg_portable_header_write(FILE *file, const SaveSlotInfo *slot) {
     long body_sz=qlcg_portable_header_size()-QLCG_SECTION_HEADER;
@@ -129,13 +136,18 @@ static void faction_record(QlCodec *io,TerritoryFaction *f) {
     }
     f->occupations[DOLL_JOB_MASON]=(uint8_t)qlcg_io_uint(io,f->occupations[DOLL_JOB_MASON],1);
     {
+        enum { ERA_MASK=0x3f, SITE_STATUS_PRESENT=0x40, PROVISIONAL_SITE=0x80 };
         uint8_t era = f->era;
         if (!io->reading && era == QLCG_CIV_NONE && !f->parent_uid[0]) era = QLCG_CIV_PRIMITIVE;
-        f->era = (uint8_t)qlcg_io_uint(io, era, 1);
+        unsigned record=(unsigned)qlcg_io_uint(io,era|SITE_STATUS_PRESENT|(f->provisional?PROVISIONAL_SITE:0),1);
+        f->era=(uint8_t)(record&ERA_MASK);
+        f->provisional=(record&PROVISIONAL_SITE)!=0;
+        f->legacy_site_status=(record&SITE_STATUS_PRESENT)==0;
         f->history_kind = (uint8_t)qlcg_io_uint(io, f->history_kind, 1);
         qlcg_io_string(io, f->parent_uid, sizeof(f->parent_uid));
         if (f->era < QLCG_CIV_PRIMITIVE || f->era > QLCG_CIV_ERA_UNLOCKED ||
-            f->history_kind > QLCG_HISTORY_WRITTEN) io->ok = false;
+            f->history_kind > QLCG_HISTORY_WRITTEN ||
+            (f->provisional && (f->legacy_site_status || f->parent_uid[0]))) io->ok = false;
     }
     {
         f->placeholder_population=qlcg_io_uint(io,f->placeholder_population,8);
@@ -154,11 +166,12 @@ static void faction_record(QlCodec *io,TerritoryFaction *f) {
         }
     }
     {
-        f->policies_declared=(uint8_t)qlcg_io_uint(io,f->policies_declared,1);
-        f->policies_enabled=(uint8_t)qlcg_io_uint(io,f->policies_enabled,1);
-        if ((f->policies_declared&~QLCG_FACTION_POLICY_MASK) ||
+        f->policies_declared=(uint16_t)qlcg_io_uint(io,f->policies_declared,2);
+        f->policies_enabled=(uint16_t)qlcg_io_uint(io,f->policies_enabled,2);
+        if ((f->policies_declared&~QLCG_FACTION_POLICY_ALL) ||
             (f->policies_enabled&~f->policies_declared)) io->ok=false;
     }
+    qlcg_governance_profile_fields(io,f);
     if (qlcg_civ_npc_count(NULL,f)-f->additional_residents>QLCG_CORE_RESIDENTS ||
         qlcg_civ_npc_count(NULL,f)>QLCG_TOWN_RESIDENTS || f->level<0 || f->level>QLCG_CIV_LEVEL_MAX) io->ok=false;
 }
@@ -222,12 +235,12 @@ static bool chunk_claims_read(QlCodec *io,size_t size,MacroWorld *world,const Wo
         int x=qlcg_io_i32(io,0),z=qlcg_io_i32(io,0);
         uint32_t id=(uint32_t)qlcg_io_uint(io,0,2),type=(uint32_t)qlcg_io_uint(io,0,1);
         bool vacant=dims->initial_civ_limit==QLCG_CIV_CONTINUOUS && !type && id==UINT16_MAX;
-        if(!io->ok || (!vacant && (id>=count || !factions[id].active))) {ok=false;break;}
+        if(!io->ok || (!vacant && (id>=count || !qlcg_faction_has_territory(factions+id)))) {ok=false;break;}
         int canonical=x;
         if(!qlcg_claims_canonical(target,&canonical,z)||canonical!=x) {ok=false;break;}
         if (qlcg_claims_vacant(target,x,z)) {ok=false;break;}
         if (vacant) {ok=!qlcg_claims_at(target,x,z) && qlcg_claims_set_vacant(target,x,z,true);continue;}
-        if(type==QLCG_FLAG_CHUNK) {
+        if(type==QLCG_CENTER_CHUNK) {
             int fx=factions[id].cx;
             if(flags[id]||!qlcg_claims_canonical(target,&fx,factions[id].cz)||fx!=x||factions[id].cz!=z) {
                 ok=false;break;
@@ -236,7 +249,7 @@ static bool chunk_claims_read(QlCodec *io,size_t size,MacroWorld *world,const Wo
         }
         ok=qlcg_claims_add(target,x,z,id,type);
     }
-    for(uint32_t i=0;i<count&&ok;i++) if(factions[i].active&&!flags[i]) ok=false;
+    for(uint32_t i=0;i<count&&ok;i++) if(qlcg_faction_has_territory(factions+i)&&!flags[i]) ok=false;
     if(!world) {qlcg_claims_free(target);free(target);}
     return ok&&io->ok&&io->bytes==size;
 }
@@ -285,8 +298,8 @@ static bool unpack_factions(TerritoryFaction *decoded,QlcgCultureSet *cultures,c
         free(world->jurisdiction);world->jurisdiction=NULL;
         for(uint32_t i=0;i<cells;i++) {world->claim_faction[i]=-1;world->claim_type[i]=0;}
         factions_loaded(world,(int)count,day,cultures);
-        for(uint32_t i=0;i<count;i++) if(decoded[i].active)
-            qlcg_claims_refresh_flag_cell(world,decoded[i].flag_cell);
+        for(uint32_t i=0;i<count;i++) if(qlcg_faction_has_territory(decoded+i))
+            qlcg_claims_refresh_center_cell(world,decoded[i].flag_cell);
     }
     return true;
 }
@@ -507,9 +520,8 @@ static bool bundle_write(FILE *file, const MacroWorld *world, bool planes, QlcgS
         }
         if (!ok) return false;
     }
-    uint32_t retained[MAX_FACTIONS];
     if(!qlcg_road_write(file,world) || !qlcg_cave_works_write(file,world) || !qlcg_cave_water_write(file,world) || !qlcg_cave_deposits_write(file,world) ||
-       !qlcg_civ_economy_write_retained(file,world,retained) || !qlcg_chd_write(file,world)) return false;
+       !qlcg_civ_economy_write(file,world) || !qlcg_chd_write(file,world)) return false;
     if(planes) {
         InventoryRules rules=world->inventory_rules;
         long start=qlcg_section_begin_ver(file,"INV2",INV_SAVE_VERSION);
@@ -520,8 +532,9 @@ static bool bundle_write(FILE *file, const MacroWorld *world, bool planes, QlcgS
         inventory_rules_fields(&io,&rules);
         if (!io.ok || !qlcg_section_finish(file,start)) return false;
     }
-    return qlcg_doll_life_write_retained(file,world,retained) && qlcg_lot_write(file,world) &&
-        qlcg_water_claims_write(file,world) && qlcg_event_state_write(file,world);
+    return qlcg_doll_life_write(file,world) && qlcg_lot_write(file,world) &&
+        qlcg_water_claims_write(file,world) && (!planes || qlcg_chronicle_write(file,world)) &&
+        qlcg_governance_write(file,world) && qlcg_armies_write(file,world) && qlcg_event_state_write(file,world);
 }
 static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions *opt, int deltas, long limit, bool planes) {
     char owners[MAX_FACTIONS][17]={{0}};
@@ -570,6 +583,9 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
         qlcg_eng_restore_macro_deltas(world);
     } else if (!qlcg_lot_read(file,limit,NULL)) return false;
     if (!qlcg_water_claims_read(file,limit,world,opt,owners)) return false;
+    if (planes && !qlcg_chronicle_read(file,limit,world,opt)) return false;
+    if (!qlcg_governance_read(file,limit,world,owners) ||
+        !qlcg_armies_read(file,limit,world,opt,owners)) return false;
     {
         int cells=opt->columns*(opt->map_mode==WORLD_MAP_INFINITE?opt->columns:opt->columns/2);
         if(!qlcg_event_state_read(file,limit,world,cells)) return false;
@@ -578,15 +594,16 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
     if (world) {
         if (!qlcg_polity_jurisdictions(world)) return false;
         if (fseek(file,lot_start,SEEK_SET) || !qlcg_lot_read_payload(file,lot_end,world) ||
-            fseek(file,limit,SEEK_SET)) return false;
+            !qlcg_lot_restore_founding_sites(world) ||
+            fseek(file,limit,SEEK_SET) || !qlcg_armies_restore(world)) return false;
     }
     if (world && world->opt.artificial_enabled) {
         for (int i=0;i<world->faction_count;i++) {
             const TerritoryFaction *f=world->factions+i;
-            if (f->active && !qlcg_lot_local(world,f->cx,f->cz))
-                qlcg_world_seed_flag_settlement(world,f,false);
+            if (qlcg_faction_has_territory(f) && !qlcg_lot_local(world,f->cx,f->cz))
+                qlcg_world_seed_community_center(world,f,false);
         }
-        if (world->life_clock_ready) qlcg_flag_sites_advance(world,world->life_minute/1440.);
+        if (world->life_clock_ready) qlcg_community_centers_advance(world,world->life_minute/1440.);
     }
     return !world || !planes || qlcg_doll_family_reindex(world,true);
 }

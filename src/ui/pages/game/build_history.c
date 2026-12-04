@@ -11,7 +11,7 @@ static int count,cursor;
 static BuildAction stroke,baseline;
 static struct WorldClaims *original_claims;
 static MacroWorld *claim_home;
-static bool saved_view;
+static bool saved_view,planning_changed;
 
 static BuildTile *new_tile(BuildAction *a) {
     if (a->count==a->capacity) {
@@ -103,6 +103,13 @@ static bool swap(BuildAction *a,bool claims,bool reverse) {
         while(i!=start) {i-=step;swap_tile(a->tiles+i,claims);}
         return false;
     }
+    if(a->changes_roof) {
+        MacroWorld *home=qlcg_lot_material_world(build.world);
+        QlcgBuildingAppearance current=home->roof_finishes;
+        home->roof_finishes=a->roof_finishes;
+        a->roof_finishes=current;
+        home->roof_finish_revision++;
+    }
     if(a->changes_parcel) {
         QlcgParcel selection=build.parcel;int cx=build.cx,cz=build.cz;
         build.parcel=a->selection;build.cx=a->cx;build.cz=a->cz;
@@ -143,22 +150,26 @@ static void save_purpose(BuildTile *tile) {
         tile->with_purpose=true;
     }
 }
+bool build_zone_locked(const QlcgCivTerritory *t) {
+    if(t->type==QLCG_CENTER_CHUNK) return true;
+    const QlcgLot *lot=qlcg_lot_local(t->owner,t->cx,t->cz);
+    return lot?(lot->parcel_count || lot->type!=LOT_LAND):
+        qlcg_civ_farm_chunk_type(t->owner,t->cx,t->cz)!=0;
+}
 bool build_change_purpose(int cx,int cz,int purpose) {
     QlcgCivTerritory t;
-    if((unsigned)purpose>=LAND_PURPOSE_COUNT || !qlcg_civ_territory_at(build.world,cx,cz,&t) || t.faction!=build.faction ||
-       qlcg_land_purpose(t.owner,t.cx,t.cz,t.faction->id)==purpose) return false;
-    QlcgZone *group=NULL;int count=0;
-    if(!qlcg_land_zone_group(t.owner,t.cx,t.cz,t.faction,&group,&count)) return false;
-    BuildAction a={0};bool ok=true;
-    for(int i=0;ok && i<count;i++) {
-        int x=cx+group[i].cx-t.cx,z=cz+group[i].cz-t.cz;
-        BuildTile *base=capture_tile(&baseline,x,z,false,false,false);
-        BuildTile *tile=capture_tile(&a,x,z,false,false,false);
-        ok=base && tile;
-        if(ok) {save_purpose(base);save_purpose(tile);}
+    if((unsigned)purpose>=LAND_PURPOSE_COUNT || !qlcg_civ_territory_at(build.world,cx,cz,&t) ||
+       t.faction!=build.faction || build_zone_locked(&t)) return false;
+    QlcgZone prior={t.cx,t.cz,t.faction->id,qlcg_land_purpose(t.owner,t.cx,t.cz,t.faction->id)};
+    if(prior.purpose==purpose || !qlcg_civ_player_is_leader(t.owner,t.faction)) return false;
+    BuildAction a={0};
+    BuildTile *base=capture_tile(&baseline,cx,cz,false,false,false);
+    BuildTile *tile=capture_tile(&a,cx,cz,false,false,false);
+    bool ok=base && tile;
+    if(ok) {
+        save_purpose(base);save_purpose(tile);
+        ok=qlcg_land_set_purpose((MacroWorld *)t.owner,t.faction,&prior,1,purpose);
     }
-    if(ok) ok=qlcg_land_set_purpose((MacroWorld *)t.owner,t.faction,group,count,purpose);
-    free(group);
     if(!ok) {build_discard(&a,false);return false;}
     build_remember(a);return true;
 }
@@ -220,10 +231,10 @@ bool build_flag_target(int cx,int cz) {
     return build.flag_move.pending?cx==build.flag_move.cx && cz==build.flag_move.cz:cx==build.flag_cx && cz==build.flag_cz;
 }
 void build_plan_flag_move(int cx,int cz,float x,float z) {
-    if(!qlcg_flag_site_can_move(build.world,build.flag_cx,build.flag_cz,cx,cz,x,z)) return;
+    if(!qlcg_community_center_can_move(build.world,build.flag_cx,build.flag_cz,cx,cz,x,z)) return;
     build_stroke_end();
-    QlcgFlagSite site;
-    if(!qlcg_flag_site_get(build.world,build.flag_cx,build.flag_cz,&site)) return;
+    QlcgCommunityCenter site;
+    if(!qlcg_community_center_get(build.world,build.flag_cx,build.flag_cz,&site)) return;
     bool pending=cx!=build.flag_cx || cz!=build.flag_cz || fabsf(x-site.x)>.005f || fabsf(z-site.z)>.005f;
     BuildAction action={.moves_flag=true,.flag_move=build.flag_move};
     build.flag_move=(BuildFlagMove){pending,cx,cz,x,z};
@@ -255,7 +266,7 @@ BuildQuote build_plan_quote(void) {
     return quote;
 }
 bool game_build_swap_saved(void) {
-    if(!baseline.count) return true;
+    if(!baseline.count && !baseline.changes_roof) return true;
     if(!swap(&baseline,false,saved_view)) return false;
     saved_view=!saved_view;
     if (original_claims) {
@@ -286,7 +297,7 @@ bool build_session_revert(void) {
 }
 static bool apply_flag_move(void *context) {
     const BuildFlagMove *move=context;
-    return qlcg_flag_site_move(build.world,build.flag_cx,build.flag_cz,move->cx,move->cz,move->x,move->z);
+    return qlcg_community_center_move(build.world,build.flag_cx,build.flag_cz,move->cx,move->cz,move->x,move->z);
 }
 
 bool build_session_accept(bool instant) {
@@ -298,7 +309,7 @@ bool build_session_accept(bool instant) {
     if(road_ok) build.road_price=road_price;
     build.quote=build_plan_quote();
     BuildFlagMove move=build.flag_move;
-    bool movable=!move.pending || qlcg_flag_site_can_move(build.world,build.flag_cx,build.flag_cz,move.cx,move.cz,move.x,move.z);
+    bool movable=!move.pending || qlcg_community_center_can_move(build.world,build.flag_cx,build.flag_cz,move.cx,move.cz,move.x,move.z);
     bool convert=build.dialog==BUILD_DIALOG_CONVERT;
     bool authorized=true;
     for(int i=0;i<baseline.count && authorized;i++) {
@@ -346,16 +357,23 @@ bool build_session_accept(bool instant) {
     }
     if (baseline.count && home!=build.world) build.world->territory_revision++;
     release_baseline();build_forget();
-    if(move.pending) qlcg_region_stream_sync_changed(build.region,build.region->climate_season,&g_app.settings);
+    if(move.pending) {
+        build.flag_cx=move.cx;build.flag_cz=move.cz;
+        build.flag_move=(BuildFlagMove){0};
+        qlcg_region_stream_sync_changed(build.region,build.region->climate_season,&g_app.settings);
+    }
     return true;
 }
 void build_forget(void) {
-    build_discard(&stroke,false);build.painting=false;
+    build_discard(&stroke,false);build.painting=false;planning_changed=false;
     while(count) build_discard(history+--count,false);
     cursor=0;build_road_clear();
 }
 static void refresh(void) {
     qlcg_region_stream_sync_changed(build.region,build.region->climate_season,&g_app.settings);
+}
+void build_plan_flush(void) {
+    if(planning_changed) {planning_changed=false;refresh();}
 }
 static uint32_t current_work(const BuildTile *tile) {
     const QlcgLot *lot=qlcg_lot_at(build.world,tile->cx,tile->cz);
@@ -382,9 +400,22 @@ static void push(BuildAction a) {
     if(count==32) {build_discard(history,false);memmove(history,history+1,31*sizeof(*history));count--;}
     history[count++]=a;cursor=count;
 }
+
+bool build_roof_finish(int material,QlcgSurfaceFinish finish,uint8_t depth) {
+    MacroWorld *home=qlcg_lot_material_world(build.world);
+    if(!home || saved_view) return false;
+    BuildAction action={.changes_roof=true,.roof_finishes=home->roof_finishes};
+    if(!qlcg_surface_assign_with_depth(&home->roof_finishes,material,finish,depth)) return false;
+    if(!baseline.changes_roof) {baseline.changes_roof=true;baseline.roof_finishes=action.roof_finishes;}
+    home->roof_finish_revision++;
+    build_stroke_end();
+    build_remember(action);
+    return true;
+}
 void build_stroke_end(void) {
     if(stroke.count) push(stroke);
     stroke=(BuildAction){0};build.painting=false;
+    build_plan_flush();
 }
 void build_remember(BuildAction a) {
     for(int i=0;build.parcel.width && i<a.count;i++) {
@@ -418,10 +449,12 @@ void build_remember(BuildAction a) {
         }
         build_discard(&a,false);
     }
-    refresh();
+    if(build.plan_drag) planning_changed=true;
+    else refresh();
 }
 void build_history(bool redo) {
-    build_stroke_end();
+    build_plan_cancel();build_stroke_end();
+    if(!build.mode && build.plan==PLAN_PARCEL) build.area_drag=false;
     if(redo?cursor==count:cursor==0) return;
     BuildAction *a=history+(redo?cursor:cursor-1);
     for (int i=0;i<a->count;i++) if (a->tiles[i].with_lot && a->tiles[i].work_revision!=current_work(a->tiles+i)) {
@@ -432,7 +465,8 @@ void build_history(bool redo) {
     mark_work(a);
     cursor+=redo?1:-1;
     if(a->moves_road) build_road_refresh();
-    build.road_points=0;
+    build_road_cancel_pointer();
+    build.road_points=build.road_redo_points=0;
     build.surface.sources=0;build.energy_cached=false;
     build.moving=-1;build.moving_plant=false;build.has_start=false;
     if(build.parcel.width && !build_parcel_selected()) build.parcel=build_parcel_at(build.cx,build.cz,0,0);

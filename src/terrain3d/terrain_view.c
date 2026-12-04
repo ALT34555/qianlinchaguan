@@ -44,8 +44,6 @@ static void setup_instanced_vao(GLuint *vao, GLuint *vbo, GLuint *ebo, GLuint *i
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PropMeshVert), (void *)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(PropMeshVert), (void *)(3 * sizeof(float)));
 
     glBindBuffer(GL_ARRAY_BUFFER, *inst_vbo);
 
@@ -120,8 +118,6 @@ static void setup_flag_vao(TerrainRenderer *tr, const FlagMesh *mesh) {
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(FlagMeshVert), (void *)offsetof(FlagMeshVert, px));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(FlagMeshVert), (void *)offsetof(FlagMeshVert, nx));
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(FlagMeshVert), (void *)offsetof(FlagMeshVert, cr));
     glEnableVertexAttribArray(3);
@@ -263,20 +259,20 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
 
     /* 双层树冠锥体网格 */
     PropMeshVert tree_v[10] = {
-        { 0.0f, 1.0f,  0.0f,  0.0f, 0.8f,  0.0f},
-        {-0.5f, 0.25f, -0.5f, -0.7f, 0.3f, -0.7f},
-        { 0.5f, 0.25f, -0.5f,  0.7f, 0.3f, -0.7f},
-        { 0.5f, 0.25f,  0.5f,  0.7f, 0.3f,  0.7f},
-        {-0.5f, 0.25f,  0.5f, -0.7f, 0.3f,  0.7f},
-        {-0.12f,0.0f, -0.12f, -1.0f, 0.0f,  0.0f},
-        { 0.12f,0.0f, -0.12f,  1.0f, 0.0f,  0.0f},
-        { 0.12f,0.0f,  0.12f,  0.0f, 0.0f,  1.0f},
-        {-0.12f,0.0f,  0.12f,  0.0f, 0.0f, -1.0f},
-        { 0.0f, 0.32f, 0.0f,   0.0f, 1.0f,  0.0f}
+        { 0.0f, 1.0f,  0.0f},
+        {-0.5f, 0.25f, -0.5f},
+        { 0.5f, 0.25f, -0.5f},
+        { 0.5f, 0.25f,  0.5f},
+        {-0.5f, 0.25f,  0.5f},
+        {-0.12f,0.0f, -0.12f},
+        { 0.12f,0.0f, -0.12f},
+        { 0.12f,0.0f,  0.12f},
+        {-0.12f,0.0f,  0.12f},
+        { 0.0f, 0.32f, 0.0f}
     };
     uint16_t tree_idx[24] = {
-        0,1,2, 0,2,3, 0,3,4, 0,4,1,
-        9,5,6, 9,6,7, 9,7,8, 9,8,5
+        0,2,1, 0,3,2, 0,4,3, 0,1,4,
+        9,6,5, 9,7,6, 9,8,7, 9,5,8
     };
     tr->tree_mesh_indices = 24;
     setup_instanced_vao(&tr->tree_vao, &tr->tree_vbo, &tr->tree_ebo, &tr->tree_inst_vbo,
@@ -284,22 +280,22 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
 
     /* 多面体山石网格 */
     PropMeshVert rock_v[6] = {
-        { 0.0f, 0.85f,  0.0f,  0.0f, 1.0f,  0.0f},
-        {-0.5f, 0.15f, -0.5f, -0.7f, 0.2f, -0.7f},
-        { 0.5f, 0.15f, -0.5f,  0.7f, 0.2f, -0.7f},
-        { 0.5f, 0.15f,  0.5f,  0.7f, 0.2f,  0.7f},
-        {-0.5f, 0.15f,  0.5f, -0.7f, 0.2f,  0.7f},
-        { 0.0f,-0.10f,  0.0f,  0.0f,-1.0f,  0.0f}
+        { 0.0f, 0.85f,  0.0f},
+        {-0.5f, 0.15f, -0.5f},
+        { 0.5f, 0.15f, -0.5f},
+        { 0.5f, 0.15f,  0.5f},
+        {-0.5f, 0.15f,  0.5f},
+        { 0.0f,-0.10f,  0.0f}
     };
     uint16_t rock_idx[24] = {
-        0,1,2, 0,2,3, 0,3,4, 0,4,1,
-        5,2,1, 5,3,2, 5,4,3, 5,1,4
+        0,2,1, 0,3,2, 0,4,3, 0,1,4,
+        5,1,2, 5,2,3, 5,3,4, 5,4,1
     };
     tr->rock_mesh_indices = 24;
     setup_instanced_vao(&tr->rock_vao, &tr->rock_vbo, &tr->rock_ebo, &tr->rock_inst_vbo,
                         rock_v, 6, rock_idx, 24);
 
-    /* 置旗地：竖幡、横梁与斜撑（base Flag） */
+    /* 通用旗帜的竖幡、横梁与斜撑（base Flag） */
     FlagMesh flag_mesh;
     qlcg_flag_mesh_build(&flag_mesh);
     if (flag_mesh.vcount > 0 && flag_mesh.icount > 0) {
@@ -323,11 +319,13 @@ bool qlcg_terrain_gpu_restore(TerrainRenderer *tr) {
     free(wseeds);
 
     tr->props_weather_stamp=0;
-    return tr->waterfall_prog && tr->water_mist_prog && tr->sky_prog && tr->terrain_prog && tr->water_prog && tr->prop_prog &&
+    bool ok = tr->waterfall_prog && tr->water_mist_prog && tr->sky_prog && tr->terrain_prog && tr->water_prog && tr->prop_prog &&
         tr->flag_prog && tr->plant_prog && tr->weather_prog && tr->spring_prog && tr->far_prog;
+    tr->gpu_ready = ok;
+    return ok;
 }
 
-bool qlcg_terrain_init(TerrainRenderer *tr) {
+bool qlcg_terrain_init_cpu(TerrainRenderer *tr) {
     memset(tr,0,sizeof(*tr));
     qlcg_weather_init(&tr->weather_sys, 2679841377u);
     tr->cur_weather   = qlcg_get_weather_profile(0);
@@ -340,7 +338,17 @@ bool qlcg_terrain_init(TerrainRenderer *tr) {
     tr->weather_unix_ms = 0.0;
     tr->plant_season=1;
     tr->ice_lift=.003f;
+    return true;
+}
+
+bool qlcg_terrain_ensure_gpu(TerrainRenderer *tr) {
+    if (!tr) return false;
+    if (tr->gpu_ready) return true;
     return qlcg_terrain_gpu_restore(tr);
+}
+
+bool qlcg_terrain_init(TerrainRenderer *tr) {
+    return qlcg_terrain_init_cpu(tr) && qlcg_terrain_gpu_restore(tr);
 }
 
 /* 回收山川场景缓存 */
@@ -446,13 +454,28 @@ static void upload_ground_tile(GLuint *texture, int px, bool rgba, bool aniso, c
 /* 地表材质共用一次上传缓冲 */
 void qlcg_ground_tex_init(TerrainRenderer *tr) {
     size_t n = (size_t)QLCG_GROUND_TEX_PX * QLCG_GROUND_TEX_PX * 3;
-    unsigned char *buf = (unsigned char *)malloc(n);
-    if (!buf) return;
     uint32_t seed = 0x51ab3c7du;
+    uint8_t *bands[QLCG_GROUND_BAND_N] = {0};
+    bool all_bands = true;
     for (int b = 0; b < QLCG_GROUND_BAND_N; b++) {
-        qlcg_ground_tex_build(buf, QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_SPAN, b, seed);
-        upload_ground_tile(&tr->ground_tex[b], QLCG_GROUND_TEX_PX, false, true, buf);
+        bands[b] = (uint8_t *)malloc(n);
+        if (!bands[b]) all_bands = false;
     }
+    if (all_bands) {
+        qlcg_ground_tex_build_bands(bands, QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_SPAN, seed);
+        for (int b = 0; b < QLCG_GROUND_BAND_N; b++)
+            upload_ground_tile(&tr->ground_tex[b], QLCG_GROUND_TEX_PX, false, true, bands[b]);
+        for (int b = 1; b < QLCG_GROUND_BAND_N; b++) free(bands[b]);
+    } else {
+        for (int b = 1; b < QLCG_GROUND_BAND_N; b++) { free(bands[b]); bands[b] = NULL; }
+        if (!bands[0]) bands[0] = (uint8_t *)malloc(n);
+        if (!bands[0]) return;
+        for (int b = 0; b < QLCG_GROUND_BAND_N; b++) {
+            qlcg_ground_tex_build(bands[0], QLCG_GROUND_TEX_PX, QLCG_GROUND_TEX_SPAN, b, seed);
+            upload_ground_tile(&tr->ground_tex[b], QLCG_GROUND_TEX_PX, false, true, bands[0]);
+        }
+    }
+    uint8_t *buf = bands[0];
     qlcg_cave_soil_build(buf,QLCG_CAVE_SOIL_PX,0x73696c74u);
     upload_ground_tile(&tr->cave_soil_tex, QLCG_CAVE_SOIL_PX, false, true, buf);
     if (qlcg_ground_grain_build(buf, 0x67726169u))

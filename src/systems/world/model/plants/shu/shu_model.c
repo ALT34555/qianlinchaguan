@@ -697,7 +697,7 @@ static double woody_distance_sq(const double a[3], const double b[3]) {
 static void woody_copy_face(LpBuilder *b, const LpFace *face, LpPlantOrgan organ) {
     int first = b->count;
     LpRgb color = qlcg_lp_wind_color(qlcg_lp_rgb(face->col[0], face->col[1], face->col[2]), face->wind);
-    qlcg_lp_push(b, face->pos, face->n, color, face->nrm, face->mat);
+    qlcg_lp_push(b, face->pos, face->n, color, face->mat);
     if (b->count == first) return;
     memcpy(b->faces[first].col, face->col, sizeof face->col);
     b->faces[first].plant_organ = organ;

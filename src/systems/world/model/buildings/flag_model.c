@@ -1,4 +1,4 @@
-/* 领地旗帜网格：对齐 base 默认旗 */
+/* 驻扎旗帜网格：对齐基准版 */
 #include "flag_model.h"
 #include <math.h>
 #include <stdlib.h>
@@ -23,8 +23,7 @@ static void flag_wood_color(double out[3]) {
 }
 static const double FLAG_WHITE[3] = {1.0, 1.0, 1.0};
 
-static int mesh_vert(FlagMesh *m, const double p[3], const double n[3],
-                     const double col[3], float mat, float wind) {
+static int mesh_vert(FlagMesh *m, const double p[3], const double col[3], float mat, float wind) {
     if (m->vcount >= m->vcap) {
         int cap = m->vcap ? m->vcap * 2 : 512;
         FlagMeshVert *nv = (FlagMeshVert *)realloc(m->verts, (size_t)cap * sizeof(*nv));
@@ -34,7 +33,6 @@ static int mesh_vert(FlagMesh *m, const double p[3], const double n[3],
     }
     FlagMeshVert *v = &m->verts[m->vcount];
     v->px = (float)p[0]; v->py = (float)p[1]; v->pz = (float)p[2];
-    v->nx = (float)n[0]; v->ny = (float)n[1]; v->nz = (float)n[2];
     v->cr = (float)col[0]; v->cg = (float)col[1]; v->cb = (float)col[2];
     v->mat  = mat;
     v->wind = wind;
@@ -53,24 +51,12 @@ static int mesh_index(FlagMesh *m, uint16_t i) {
     return 1;
 }
 
-static int face_normal(const double a[3], const double b[3], const double c[3], double n[3]) {
-    double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-    double v[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
-    n[0] = u[1] * v[2] - u[2] * v[1];
-    n[1] = u[2] * v[0] - u[0] * v[2];
-    n[2] = u[0] * v[1] - u[1] * v[0];
-    double len = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    if (len < 1e-9) return 0;
-    n[0] /= len; n[1] /= len; n[2] /= len;
-    return 1;
-}
-
-static void mesh_tri_n(FlagMesh *m, const double a[3], const double b[3], const double c[3],
-                       const double n[3], const double col[3], float mat,
+static void mesh_triangle(FlagMesh *m, const double a[3], const double b[3], const double c[3],
+                       const double col[3], float mat,
                        float wa, float wb, float wc) {
-    int ia = mesh_vert(m, a, n, col, mat, wa);
-    int ib = mesh_vert(m, b, n, col, mat, wb);
-    int ic = mesh_vert(m, c, n, col, mat, wc);
+    int ia = mesh_vert(m,a,col,mat,wa);
+    int ib = mesh_vert(m,b,col,mat,wb);
+    int ic = mesh_vert(m,c,col,mat,wc);
     if (ia < 0 || ib < 0 || ic < 0) return;
     if (!mesh_index(m, (uint16_t)ia) || !mesh_index(m, (uint16_t)ib) ||
         !mesh_index(m, (uint16_t)ic)) return;
@@ -80,23 +66,18 @@ static void mesh_tri_n(FlagMesh *m, const double a[3], const double b[3], const 
 static void mesh_quad1(FlagMesh *m, const double a[3], const double b[3],
                        const double c[3], const double d[3],
                        const double col[3], float mat, float wind) {
-    double n[3];
-    if (!face_normal(a, b, c, n)) return;
-    mesh_tri_n(m, a, b, c, n, col, mat, wind, wind, wind);
-    mesh_tri_n(m, a, c, d, n, col, mat, wind, wind, wind);
+    mesh_triangle(m,a,b,c,col,mat,wind,wind,wind);
+    mesh_triangle(m,a,c,d,col,mat,wind,wind,wind);
 }
 
 /* 双面四边形：旗面正反都亮，避免背面全黑 */
 static void mesh_quad2(FlagMesh *m, const double a[3], const double b[3],
                        const double c[3], const double d[3],
                        const double col[3], float mat, const float w[4]) {
-    double n[3];
-    if (!face_normal(a, b, c, n)) return;
-    mesh_tri_n(m, a, b, c, n, col, mat, w[0], w[1], w[2]);
-    mesh_tri_n(m, a, c, d, n, col, mat, w[0], w[2], w[3]);
-    double nb[3] = {-n[0], -n[1], -n[2]};
-    mesh_tri_n(m, a, c, b, nb, col, mat, w[0], w[2], w[1]);
-    mesh_tri_n(m, a, d, c, nb, col, mat, w[0], w[3], w[2]);
+    mesh_triangle(m,a,b,c,col,mat,w[0],w[1],w[2]);
+    mesh_triangle(m,a,c,d,col,mat,w[0],w[2],w[3]);
+    mesh_triangle(m,a,c,b,col,mat,w[0],w[2],w[1]);
+    mesh_triangle(m,a,d,c,col,mat,w[0],w[3],w[2]);
 }
 
 static void mesh_rod(FlagMesh *m, const double from[3], const double to[3],
@@ -135,10 +116,9 @@ static void mesh_rod(FlagMesh *m, const double from[3], const double to[3],
         mesh_quad1(m, ra[i], ra[j], rb[j], rb[i], col, 0.0f, 0.0f);
     }
     /* 端盖：底端朝 -dir，顶端朝 +dir */
-    double nd[3] = {-dir[0], -dir[1], -dir[2]};
     for (int i = 1; i < sides - 1; i++) {
-        mesh_tri_n(m, ra[0], ra[i + 1], ra[i], nd, col, 0.0f, 0.0f, 0.0f, 0.0f);
-        mesh_tri_n(m, rb[0], rb[i], rb[i + 1], dir, col, 0.0f, 0.0f, 0.0f, 0.0f);
+        mesh_triangle(m,ra[0],ra[i+1],ra[i],col,0,0,0,0);
+        mesh_triangle(m,rb[0],rb[i],rb[i+1],col,0,0,0,0);
     }
 }
 

@@ -446,7 +446,7 @@ static void collect_props(TerrainRenderer *tr, const RegionData *reg, const Game
 }
 
 bool qlcg_terrain_plant_rendered(const TerrainRenderer *tr,const RegionData *reg,const RegionData *c,int index) {
-    if (!tr->prop_cache || !reg->stream || tr->bound_stream!=reg->stream) return false;
+    if (!tr->prop_cache || !reg->stream || tr->bound_stream!=reg->stream || tr->bound_stream_identity!=reg->stream->identity) return false;
     const RegionStream *st=reg->stream;
     int slot=qlcg_stream_slot(c->center_cx,c->center_cz);
     const PropChunkCache *p=&tr->prop_cache->chunks[slot];

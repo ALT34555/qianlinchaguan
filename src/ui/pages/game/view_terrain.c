@@ -72,12 +72,17 @@ bool game_terrain_seat_interact(void) {
     TerrainRenderer *terrain=&g_app.terrain;
     if (!terrain_tools_available() || (terrain->external_camera && !terrain->camera_reticle_visible && !terrain->seat.pose))
         return false;
-    const QlcgDollLifeResident *resident=app_doll_controlled_resident();
+    TerrainDollRef host;
+    if (!app_doll_controlled(&host)) return false;
+    MacroWorld *home=NULL;
+    int faction=-1;
+    const QlcgDollLifeResident *resident=app_doll_lookup(host,&home,&faction);
     if (!resident || (!terrain->seat.pose && inventory_movement_blocked(&g_app.world->inventory,
         g_app.world->inventory_rules.unlimited_weight,true,false))) return false;
     if (!terrain->seat.pose)
         qlcg_terrain_update_aim_probe(terrain,g_app.region,g_app.world,&g_app.settings,false);
-    QlcgDollBody body=qlcg_doll_body(resident,qlcg_doll_type_for(resident->role,resident->id));
+    const QlcgDollType *type=qlcg_doll_resident_type(home,faction>=0?home->factions+faction:NULL,resident);
+    QlcgDollBody body=qlcg_doll_body(resident,type);
     if (qlcg_terrain_sit(terrain,g_app.region,&g_app.settings,body)) {
         qlcg_terrain_tools_cancel(terrain);
         app_reset_tutorial_toasts(false);

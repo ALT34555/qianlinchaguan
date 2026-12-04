@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TERM_CACHE 512
@@ -16,12 +17,22 @@
 typedef struct { int year; bool ready; QlcgSolarTerm terms[24]; } TermSlot;
 typedef struct { int year; bool ready; QlcgSuiTable sui; } SuiSlot;
 
-static TermSlot g_terms[TERM_CACHE];
-static SuiSlot  g_sui[SUI_CACHE];
+static TermSlot *g_terms;
+static SuiSlot  *g_sui;
+
+static TermSlot *ensure_terms(void) {
+    if (!g_terms) g_terms = calloc(TERM_CACHE, sizeof(*g_terms));
+    return g_terms;
+}
+
+static SuiSlot *ensure_sui(void) {
+    if (!g_sui) g_sui = calloc(SUI_CACHE, sizeof(*g_sui));
+    return g_sui;
+}
 
 void qlcg_lunar_reset(void) {
-    memset(g_terms, 0, sizeof(g_terms));
-    memset(g_sui, 0, sizeof(g_sui));
+    if (g_terms) memset(g_terms, 0, TERM_CACHE * sizeof(*g_terms));
+    if (g_sui) memset(g_sui, 0, SUI_CACHE * sizeof(*g_sui));
 }
 
 /* 24 节气黄经：小寒 285° 起，每 15° */
@@ -30,8 +41,10 @@ static double term_longitude(int index) {
 }
 
 const QlcgSolarTerm *qlcg_solar_terms_of_year(int year) {
+    TermSlot *terms = ensure_terms();
+    if (!terms) return NULL;
     int slot = ((year % TERM_CACHE) + TERM_CACHE) % TERM_CACHE;
-    TermSlot *s = &g_terms[slot];
+    TermSlot *s = &terms[slot];
     if (s->ready && s->year == year) return s->terms;
 
     double base_guess = (double)qlcg_gregorian_to_jdn(year, 1, 6) + 0.5;
@@ -81,8 +94,10 @@ static const char *const LUNAR_MONTH_NAMES[] = {
 const QlcgSuiTable *qlcg_sui_table(int solstice_year);
 
 const QlcgSuiTable *qlcg_sui_table(int solstice_year) {
+    SuiSlot *table = ensure_sui();
+    if (!table) return NULL;
     int slot = ((solstice_year % SUI_CACHE) + SUI_CACHE) % SUI_CACHE;
-    SuiSlot *s = &g_sui[slot];
+    SuiSlot *s = &table[slot];
     if (s->ready && s->year == solstice_year) return &s->sui;
 
     QlcgSuiTable *sui = &s->sui;

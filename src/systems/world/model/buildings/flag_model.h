@@ -1,4 +1,4 @@
-/* 领地旗帜网格：对齐 DefaultFlag */
+/* 驻扎旗帜网格：对齐基准版 */
 #ifndef QLCG_FLAG_MODEL_H
 #define QLCG_FLAG_MODEL_H
 
@@ -8,7 +8,6 @@
 /* mat:0木石1旗面2包边 wind:0硬1旗底 */
 typedef struct {
     float px, py, pz;
-    float nx, ny, nz;
     float cr, cg, cb;
     float mat;
     float wind;

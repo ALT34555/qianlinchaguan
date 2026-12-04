@@ -41,12 +41,8 @@ static float pnoise(float x, float z, int n, uint32_t s) {
     return x0 + (x1 - x0) * tz;
 }
 
-void qlcg_ground_tex_at(float wx, float wz, uint32_t seed, int band, float out[3]) {
-    if (band < 0) band = 0;
-    if (band >= QLCG_GROUND_BAND_N) band = QLCG_GROUND_BAND_N - 1;
-    const float *gr = BAND_GRASS[band];
-    const float *so = BAND_SOIL[band];
-    const float *gv = BAND_GRAVEL[band];
+static void ground_tex_sample(float wx, float wz, uint32_t seed,
+                              float *out_soil, float *out_stone, float *out_k) {
     const float span = QLCG_GROUND_TEX_SPAN;
     wx -= floorf(wx / span) * span;
     wz -= floorf(wz / span) * span;
@@ -65,8 +61,15 @@ void qlcg_ground_tex_at(float wx, float wz, uint32_t seed, int band, float out[3
     float tuft = ss(-0.25f, 0.30f, n2 * 0.68f + n05 * 0.42f);
     float stone = ss(0.13f, 0.46f, n05 + soil_base * 0.22f) *
                   (0.35f + 0.45f * soil_base) * (0.48f + 0.52f * patch);
-    float k = 1.008f + (0.23f + 0.77f * patch) * (n05 * 0.095f + n2 * 0.025f + (tuft - 0.5f) * 0.055f);
+    *out_soil = soil_base;
+    *out_stone = stone;
+    *out_k = 1.008f + (0.23f + 0.77f * patch) * (n05 * 0.095f + n2 * 0.025f + (tuft - 0.5f) * 0.055f);
+}
 
+static void ground_tex_shade(int band, float soil_base, float stone, float k, float out[3]) {
+    const float *gr = BAND_GRASS[band];
+    const float *so = BAND_SOIL[band];
+    const float *gv = BAND_GRAVEL[band];
     for (int ch = 0; ch < 3; ch++) {
         float c = gr[ch];
         c += (so[ch] - c) * soil_base * 0.74f;
@@ -76,19 +79,53 @@ void qlcg_ground_tex_at(float wx, float wz, uint32_t seed, int band, float out[3
     }
 }
 
+void qlcg_ground_tex_at(float wx, float wz, uint32_t seed, int band, float out[3]) {
+    if (band < 0) band = 0;
+    if (band >= QLCG_GROUND_BAND_N) band = QLCG_GROUND_BAND_N - 1;
+    float soil_base, stone, k;
+    ground_tex_sample(wx, wz, seed, &soil_base, &stone, &k);
+    ground_tex_shade(band, soil_base, stone, k, out);
+}
+
 void qlcg_ground_tex_build(uint8_t *rgb, int px, float span, int band, uint32_t seed) {
     if (!rgb || px <= 0) return;
+    if (band < 0) band = 0;
+    if (band >= QLCG_GROUND_BAND_N) band = QLCG_GROUND_BAND_N - 1;
     float step = span / (float)px;
     for (int z = 0; z < px; z++) {
         float wz = ((float)z + 0.5f) * step;
         for (int x = 0; x < px; x++) {
             float wx = ((float)x + 0.5f) * step;
-            float c[3];
-            qlcg_ground_tex_at(wx, wz, seed, band, c);
+            float soil_base, stone, k, c[3];
+            ground_tex_sample(wx, wz, seed, &soil_base, &stone, &k);
+            ground_tex_shade(band, soil_base, stone, k, c);
             size_t o = ((size_t)z * (size_t)px + (size_t)x) * 3;
             rgb[o + 0] = (uint8_t)qlcg_clampi((int)(c[0] + 0.5f), 0, 255);
             rgb[o + 1] = (uint8_t)qlcg_clampi((int)(c[1] + 0.5f), 0, 255);
             rgb[o + 2] = (uint8_t)qlcg_clampi((int)(c[2] + 0.5f), 0, 255);
+        }
+    }
+}
+
+/* 五气候带共用一次噪声采样 */
+void qlcg_ground_tex_build_bands(uint8_t *const rgb[QLCG_GROUND_BAND_N], int px, float span, uint32_t seed) {
+    if (!rgb || px <= 0) return;
+    for (int b = 0; b < QLCG_GROUND_BAND_N; b++) if (!rgb[b]) return;
+    float step = span / (float)px;
+    for (int z = 0; z < px; z++) {
+        float wz = ((float)z + 0.5f) * step;
+        for (int x = 0; x < px; x++) {
+            float wx = ((float)x + 0.5f) * step;
+            float soil_base, stone, k;
+            ground_tex_sample(wx, wz, seed, &soil_base, &stone, &k);
+            size_t o = ((size_t)z * (size_t)px + (size_t)x) * 3;
+            for (int b = 0; b < QLCG_GROUND_BAND_N; b++) {
+                float c[3];
+                ground_tex_shade(b, soil_base, stone, k, c);
+                rgb[b][o + 0] = (uint8_t)qlcg_clampi((int)(c[0] + 0.5f), 0, 255);
+                rgb[b][o + 1] = (uint8_t)qlcg_clampi((int)(c[1] + 0.5f), 0, 255);
+                rgb[b][o + 2] = (uint8_t)qlcg_clampi((int)(c[2] + 0.5f), 0, 255);
+            }
         }
     }
 }

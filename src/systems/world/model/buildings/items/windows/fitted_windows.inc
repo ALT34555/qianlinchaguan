@@ -1,4 +1,6 @@
 enum { WINDOW_CANOPY=1, WINDOW_SHELF=2, WINDOW_OPEN_SHUTTERS=4, WINDOW_BARS_MAX=18 };
+enum { WINDOW_CURVE_ARCH=1, WINDOW_CURVE_ROUNDED, WINDOW_CURVE_CAPSULE, WINDOW_CURVE_POINTS=12 };
+static const double curved_window_projection=.025;
 
 typedef struct { QlcgBuildingMaterial material; uint32_t rgb; } WindowFinish;
 typedef struct { float left,right,bottom,top; WindowFinish finish; } WindowBar;
@@ -9,10 +11,12 @@ typedef struct {
     WindowFinish frame,jamb,sill,lintel;
     unsigned extras,bar_count;
     WindowBar bars[WINDOW_BARS_MAX];
+    unsigned curve;
+    WindowFinish pane;
 } WindowProfile;
 
 static const WindowProfile window_profiles[]={
-#include "fitted_window_profiles.inc"
+#include <systems/world/model/buildings/items/windows/fitted_window_profiles.inc>
 };
 
 static const WindowProfile *window_profile(const char *id) {
@@ -22,6 +26,10 @@ static const WindowProfile *window_profile(const char *id) {
     for(unsigned i=0;i<COUNT(window_profiles);i++)
         if(!strcmp(id,window_profiles[i].id)) return window_profiles+i;
     return NULL;
+}
+
+static bool window_has_pane(const WindowProfile *profile) {
+    return profile && (profile->pane.material || profile->pane.rgb);
 }
 
 bool qlcg_building_window_opening(int handle,QlcgWindowOpening *out) {
@@ -35,6 +43,8 @@ int qlcg_building_window_pane_material(int handle) {
     const FittedItem *fit=fitted_at(handle);
     const QlcgBuildingItem *source=fit?fit->base:qlcg_building_item_from_handle(handle);
     if(!source || source->category!=QLCG_ITEM_WINDOW) return -1;
+    const WindowProfile *profile=window_profile(source->model.id);
+    if(window_has_pane(profile)) return profile->pane.material;
     const QlcgBuildingModel *model=&source->model;
     for(unsigned i=0;i<model->material_span_count;i++)
         if(qlcg_material_code(model->material_spans[i])==QLCG_BMAT_PAPER) return QLCG_BMAT_PAPER;
@@ -71,6 +81,7 @@ static bool fitted_window_metadata(FittedItem *fit) {
     fit->window=profile->opening;
     QlcgBuildingModel *model=&fit->item.model;
     double casing=fit->cm[2]*.005+.012,half_depth=casing;
+    if(profile->curve) half_depth+=curved_window_projection;
     double half_width=profile->half_width;
     double bottom=profile->bottom,top=profile->top;
     if(profile->extras&WINDOW_CANOPY) half_depth+=.16;
@@ -95,7 +106,6 @@ static bool fitted_window_metadata(FittedItem *fit) {
     model->packed_collider_offset=0;
     model->draws=fit->window_draws;
     model->draw_count=2;
-    fit->window_draws[0]=(QlcgBuildingDraw){.count=6,.side=2,.polished_glass=true};
     /* 上传前套用成品色板 */
     return fitted_window_mesh(fit);
 }
@@ -131,6 +141,71 @@ static void window_ring(QlcgItemBuilder *builder,const WindowProfile *profile,
         qlcg_item_quad(builder,inner[0][i],inner[1][i],inner[1][j],inner[0][j],material,rgb);
         qlcg_item_quad(builder,outer[0][j],outer[1][j],outer[1][i],outer[0][i],material,rgb);
     }
+}
+
+static int curved_window_outline(unsigned curve,double w,double bottom,double top,
+                                 double z,double lap,double points[WINDOW_CURVE_POINTS][3]) {
+    const double half_pi=1.5707963267948966;
+    double h=top-bottom;
+    if(curve==WINDOW_CURVE_ARCH) {
+        memcpy(points,(double[2][3]){{-w-lap,bottom-lap,z},{w+lap,bottom-lap,z}},
+               sizeof(double[2][3]));
+        for(int i=0;i<=8;i++) {
+            double angle=i*half_pi*.25;
+            double y=lap?top+lap:top-h*.40*(1-sin(angle));
+            double x=w*cos(angle);
+            if(lap && (i==0 || i==8)) x+=copysign(lap,x);
+            memcpy(points[2+i],(double[3]){x,y,z},sizeof(double[3]));
+        }
+        return 11;
+    }
+    double ry=h*(curve==WINDOW_CURVE_CAPSULE?.45:.33);
+    double rx=curve==WINDOW_CURVE_CAPSULE?fmin(w*.80,ry*1.23):fmin(w*.42,ry*1.34);
+    for(int corner=0;corner<4;corner++) {
+        double sx=corner<2?1:-1,sy=corner==1 || corner==2?1:-1;
+        double y=sy>0?top:bottom;
+        for(int step=0;step<3;step++) {
+            double angle=(corner-1+step*.5)*half_pi;
+            double x=sx*(w-rx)+rx*cos(angle), vy=y-sy*ry+ry*sin(angle);
+            if(lap) {
+                bool horizontal=(corner&1)!=(step==0);
+                if(step==1 || !horizontal) x=sx*(w+lap);
+                if(step==1 || horizontal) vy=y+sy*lap;
+            }
+            memcpy(points[3*corner+step],(double[3]){x,vy,z},sizeof(double[3]));
+        }
+    }
+    return WINDOW_CURVE_POINTS;
+}
+
+static unsigned curved_window(QlcgItemBuilder *builder,const WindowProfile *profile,double depth,
+                              WindowFinish pane_finish) {
+    const QlcgWindowOpening *fit=&profile->opening;
+    double bottom=fit->y-fit->half_height,top=fit->y+fit->half_height;
+    double cut[2][WINDOW_CURVE_POINTS][3],inner[2][WINDOW_CURVE_POINTS][3];
+    double casing[2][WINDOW_CURVE_POINTS][3],rim[2][WINDOW_CURVE_POINTS][3];
+    double pane[WINDOW_CURVE_POINTS][3];
+    int count=curved_window_outline(profile->curve,fit->half_width,bottom,top,0,0,pane);
+    for(int i=0;i<count;i++) qlcg_item_triangle(builder,(double[3]){0,fit->y,0},pane[i],pane[(i+1)%count],
+                                               pane_finish.material,window_rgb(pane_finish));
+    for(int side=0;side<2;side++) {
+        double sign=side?1:-1;
+        curved_window_outline(profile->curve,fit->half_width,bottom,top,sign*(depth-.034),.006,cut[side]);
+        curved_window_outline(profile->curve,fit->half_width,bottom,top,sign*(depth-.034),0,inner[side]);
+        curved_window_outline(profile->curve,profile->half_width,profile->bottom,profile->top,sign*depth,0,casing[side]);
+        curved_window_outline(profile->curve,fit->half_width,bottom,top,sign*(depth-.029),0,rim[side]);
+    }
+    WindowFinish finish=profile->frame;
+    LpRgb rgb=window_rgb(finish);
+    for(int i=0;i<count;i++) {
+        int j=(i+1)%count;
+        qlcg_item_quad(builder,inner[1][i],cut[1][i],cut[1][j],inner[1][j],finish.material,rgb);
+        qlcg_item_quad(builder,inner[0][j],cut[0][j],cut[0][i],inner[0][i],finish.material,rgb);
+        qlcg_item_quad(builder,rim[1][i],casing[1][i],casing[1][j],rim[1][j],finish.material,rgb);
+        qlcg_item_quad(builder,rim[0][j],casing[0][j],casing[0][i],rim[0][i],finish.material,rgb);
+        qlcg_item_quad(builder,rim[0][i],rim[1][i],rim[1][j],rim[0][j],finish.material,rgb);
+    }
+    return 3u*(unsigned)count;
 }
 
 static void window_bars(QlcgItemBuilder *builder,const WindowProfile *profile,double depth) {
@@ -188,20 +263,28 @@ static bool fitted_window_mesh(FittedItem *fit) {
     if(!profile) return false;
     QlcgItemBuilder builder={0};
     qlcg_lp_init(&builder.mesh);
-    float outline[4][2];
-    qlcg_window_outline(&fit->window,outline);
-    double pane[4][3];
-    window_points(outline,0,pane);
-    LpRgb glass=qlcg_material_lp_rgb(QLCG_BMAT_GLASS);
-    qlcg_item_quad(&builder,pane[0],pane[1],pane[2],pane[3],QLCG_BMAT_GLASS,glass);
     double depth=fit->cm[2]*.005+.012;
-    window_ring(&builder,profile,outline,depth);
+    WindowFinish pane_finish=window_has_pane(profile)?profile->pane:
+        (WindowFinish){QLCG_BMAT_GLASS,qlcg_building_material_rgb(QLCG_BMAT_GLASS)};
+    unsigned pane_count=6;
+    if(profile->curve) {
+        depth+=curved_window_projection;
+        pane_count=curved_window(&builder,profile,depth,pane_finish);
+    } else {
+        float outline[4][2];
+        qlcg_window_outline(&fit->window,outline);
+        double pane[4][3];
+        window_points(outline,0,pane);
+        qlcg_item_quad(&builder,pane[0],pane[1],pane[2],pane[3],pane_finish.material,window_rgb(pane_finish));
+        window_ring(&builder,profile,outline,depth);
+    }
     window_bars(&builder,profile,depth);
     if(profile->extras&WINDOW_CANOPY) window_canopy(&builder,profile,depth);
     if(!builder.failed) qlcg_lp_build(&builder.mesh,&fit->mesh);
     qlcg_lp_free(&builder.mesh);
     if(!fit->mesh.index_count) {free(builder.spans);return false;}
-    fit->window_draws[1]=(QlcgBuildingDraw){.start=6,.count=fit->mesh.index_count-6};
+    fit->window_draws[0]=(QlcgBuildingDraw){.count=pane_count,.side=2,.polished_glass=pane_finish.material==QLCG_BMAT_GLASS};
+    fit->window_draws[1]=(QlcgBuildingDraw){.start=pane_count,.count=fit->mesh.index_count-pane_count};
     if(fit->owned_spans) free(builder.spans);
     else {
         fit->owned_spans=builder.spans;

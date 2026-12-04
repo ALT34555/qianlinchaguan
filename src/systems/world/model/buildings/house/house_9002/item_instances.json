@@ -1,0 +1,513 @@
+{
+  "house_9002_room_1_main": [],
+  "house_9002_room_1_study": [],
+  "house_9002_room_1_kitchen": [],
+  "house_9002_room_1_chamber": [],
+  "house_9002_room_1_storage": [],
+  "house_9002_room_2_loft": [
+    [
+      "item_decorating_river9fitting_1",
+      1.82286,
+      2.13845,
+      3.604278,
+      0
+    ]
+  ],
+  "house_9002_room_2_study": [
+    [
+      "item_decorating_river9fitting_1",
+      1.82286,
+      2.13845,
+      3.604278,
+      0
+    ]
+  ],
+  "house_9002_room_2_chamber": [
+    [
+      "item_decorating_river9fitting_1",
+      1.82286,
+      2.13845,
+      3.604278,
+      0
+    ]
+  ],
+  "house_9002_yard_1_woodrack": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_1_dryingrack": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_livestock_shed_a": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_livestock_shed_b": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_poultry": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_veggie_greens": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      1.9985,
+      3.141593
+    ]
+  ],
+  "house_9002_yard_1_veggie_trellis": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      1.9985,
+      3.141593
+    ]
+  ],
+  "house_9002_yard_1_veggie_radish": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      1.9985,
+      3.141593
+    ]
+  ],
+  "house_9002_yard_1_stonework": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_1_well": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_dyevat": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_1_flowerbed": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      1.9985,
+      3.141593
+    ]
+  ],
+  "house_9002_door_1_wooden": [],
+  "house_9002_door_1_carved": [],
+  "house_9002_door_1_lattice": [],
+  "house_9002_door_1_plants": [],
+  "house_9002_door_1_curtained": [],
+  "house_9002_door_1_lantern": [
+    [
+      "item_doors_river9leaf_1",
+      0,
+      0,
+      0.025,
+      0
+    ]
+  ],
+  "house_9002_room_3_water_tower": [
+    [
+      "item_decorating_river9fitting_1",
+      1.71954,
+      2.13845,
+      3.604278,
+      0
+    ],
+    [
+      "item_workbenches_river9desk_1",
+      -0.16,
+      5.63,
+      -1.18325,
+      0
+    ]
+  ],
+  "house_9002_yard_2_water_garden": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      -4.61,
+      0.146,
+      3.1715,
+      0
+    ]
+  ],
+  "house_9002_yard_2_silkworks": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      4.6,
+      0.146,
+      2.6215,
+      0
+    ]
+  ],
+  "house_9002_yard_2_boatyard": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      4.54,
+      0.146,
+      3.1015,
+      0
+    ]
+  ],
+  "house_9002_room_1_water_steward": [],
+  "house_9002_room_1_wash_receiver": [],
+  "house_9002_room_2_water_accounts": [
+    [
+      "item_decorating_embankmentfiles_1",
+      -0.16,
+      3.14,
+      -1.92,
+      0
+    ]
+  ],
+  "house_9002_yard_1_oar_yard": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_1_herb_rinse": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_well_tea": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      -2.25,
+      0.146,
+      -1.2515,
+      3.141593
+    ]
+  ],
+  "house_9002_yard_1_hemp_soaking": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_2_textile_waterway": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      -4.66,
+      0.146,
+      2.2315,
+      0
+    ]
+  ],
+  "house_9002_room_1_landing_office": [
+    [
+      "item_windows_river9sash_1",
+      -2.11,
+      1.3337,
+      3.6235,
+      0
+    ]
+  ],
+  "house_9002_room_1_silk_inspection": [],
+  "house_9002_room_1_tea_reception": [],
+  "house_9002_room_2_embankment_archive": [
+    [
+      "item_decorating_embankmentfiles_1",
+      -0.16,
+      3.14,
+      -1.92,
+      0
+    ]
+  ],
+  "house_9002_room_3_flood_observatory": [
+    [
+      "item_decorating_river9fitting_1",
+      1.71954,
+      2.13845,
+      3.604278,
+      0
+    ],
+    [
+      "item_workbenches_river9desk_1",
+      -0.16,
+      5.63,
+      -1.18325,
+      0
+    ]
+  ],
+  "house_9002_yard_1_oar_repair": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_herbal_straining": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_1_linen_finish": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ]
+  ],
+  "house_9002_yard_1_water_gate_bay": [
+    [
+      "item_platforms_river9paver_1",
+      0,
+      0.108,
+      3.605,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      2.26,
+      0.146,
+      2.0015,
+      0
+    ]
+  ],
+  "house_9002_yard_2_silk_exchange": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_workbenches_river9yardfitting_1",
+      -4.65,
+      0.1475,
+      -5.39,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      4.65,
+      0.146,
+      2.2015,
+      0
+    ]
+  ],
+  "house_9002_yard_2_embankment_works": [
+    [
+      "item_platforms_river9paver_1",
+      -0.571429,
+      0.108,
+      7.65,
+      0
+    ],
+    [
+      "item_seating_river9bench_1",
+      -4.62,
+      0.146,
+      5.3485,
+      3.141593
+    ]
+  ],
+  "house_9002_room_1_const": [],
+  "house_9002_room_2_const": [],
+  "house_9002_room_3_const": [],
+  "house_9002_yard_1_const": [
+    [
+      "item_walls_river9wall_1",
+      2.32,
+      0.14,
+      1.12,
+      0
+    ]
+  ],
+  "house_9002_yard_2_const": [
+    [
+      "item_walls_river9wall_1",
+      4.64,
+      0.14,
+      2.24,
+      0
+    ]
+  ]
+}

@@ -103,18 +103,18 @@ static LpFace *grow(LpBuilder *b) {
     return &b->faces[b->count];
 }
 
-void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, const double nrm[3], int mat) {
+void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, int mat) {
     LpFace *f = grow(b);
     if (!f) return;
     f->pos = (double *)malloc((size_t)n * 3 * sizeof(double));
     if (!f->pos) return;
     memcpy(f->pos, pos, (size_t)n * 3 * sizeof(double));
     f->n = n;
-    double s = qlcg_lp_shade_of(nrm[0], nrm[1], nrm[2]);
+    qlcg_lp_face_normal(pos,pos+3,pos+6,f->nrm);
+    double s = qlcg_lp_shade_of(f->nrm[0],f->nrm[1],f->nrm[2]);
     f->col[0] = (unsigned char)qlcg_lp_clamp_byte(col.r * s);
     f->col[1] = (unsigned char)qlcg_lp_clamp_byte(col.g * s);
     f->col[2] = (unsigned char)qlcg_lp_clamp_byte(col.b * s);
-    f->nrm[0] = nrm[0]; f->nrm[1] = nrm[1]; f->nrm[2] = nrm[2];
     f->mat = mat;
     f->wind = (mat == LP_MAT_SNOW) ? LP_WIND_CROWN :
               ((mat == LP_MAT_SOLID) ? col.wind : LP_WIND_SOLID);
@@ -125,18 +125,12 @@ void qlcg_lp_push(LpBuilder *b, const double *pos, int n, LpRgb col, const doubl
 
 void qlcg_lp_triangle(LpBuilder *b, const double a[3], const double bb[3], const double c[3], LpRgb col, int mat) {
     double pos[9] = { a[0], a[1], a[2], bb[0], bb[1], bb[2], c[0], c[1], c[2] };
-    double nrm[3];
-    qlcg_lp_face_normal(a, bb, c, nrm);
-    qlcg_lp_push(b, pos, 3, col, nrm, mat);
+    qlcg_lp_push(b, pos, 3, col, mat);
 }
 
 void qlcg_lp_quad(LpBuilder *b, const double a[3], const double bb[3], const double c[3], const double d[3], LpRgb col, int mat) {
-    double nrm[3];
-    qlcg_lp_face_normal(a, bb, c, nrm);
-    double p1[9] = { a[0], a[1], a[2], bb[0], bb[1], bb[2], c[0], c[1], c[2] };
-    qlcg_lp_push(b, p1, 3, col, nrm, mat);
-    double p2[9] = { a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2] };
-    qlcg_lp_push(b, p2, 3, col, nrm, mat);
+    qlcg_lp_triangle(b,a,bb,c,col,mat);
+    qlcg_lp_triangle(b,a,c,d,col,mat);
 }
 
 void qlcg_lp_prism(LpBuilder *b, const double center[3], double rx, double rz,
@@ -427,13 +421,11 @@ static void consider_cling_face(ClingSite sites[LP_CLING_SIDES], const LpFace *f
 
 void qlcg_lp_build(LpBuilder *b, LpGeometry *out) {
     memset(out, 0, sizeof(*out));
-    int vertex_count = 0;
     int index_count = 0;
-    for (int i = 0; i < b->count; i++) {
-        vertex_count += b->faces[i].n;
+    for (int i = 0; i < b->count; i++)
         index_count += (b->faces[i].n - 2) * 3;
-    }
-    if (vertex_count <= 0 || index_count <= 0) return;
+    if (index_count <= 0) return;
+    const int vertex_count = index_count;
 
     out->positions = (float *)malloc((size_t)vertex_count * 3 * sizeof(float));
     out->normals = (float *)malloc((size_t)vertex_count * 3 * sizeof(float));
@@ -448,36 +440,35 @@ void qlcg_lp_build(LpBuilder *b, LpGeometry *out) {
     out->index_count = index_count;
     out->triangle_count = index_count / 3;
 
-    int v = 0, idx = 0;
+    int idx = 0;
     double max_r = 0.0, max_y = 0.0;
     ClingSite sites[LP_CLING_SIDES] = {{{0}, -DBL_MAX, 0}, {{0}, -DBL_MAX, 0}};
     /* 按材质槽顺序输出 */
     for (int mat = 0; mat < LP_MAT_COUNT; mat++) {
         int start = idx;
         for (int fi = 0; fi < b->count; fi++) {
-            LpFace *f = &b->faces[fi];
+            const LpFace *f = &b->faces[fi];
             if (f->mat != mat) continue;
             if (b->cling_height > 0 && mat == LP_MAT_SOLID)
                 consider_cling_face(sites, f, b->cling_height);
             int n = f->n;
-            for (int i = 0; i < n * 3; i++) out->positions[v * 3 + i] = (float)f->pos[i];
-            for (int i = 0; i < n; i++) out->wind_parts[v + i] = (unsigned char)f->wind;
-            double nrm[3];
-            qlcg_lp_face_normal(&f->pos[0], &f->pos[3], &f->pos[6], nrm);
-            for (int i = 0; i < n; i++) {
-                out->normals[(v + i) * 3 + 0] = (float)nrm[0];
-                out->normals[(v + i) * 3 + 1] = (float)nrm[1];
-                out->normals[(v + i) * 3 + 2] = (float)nrm[2];
-            }
-            for (int i = 0; i < n; i++) {
-                out->colors[(v + i) * 3 + 0] = f->col[0];
-                out->colors[(v + i) * 3 + 1] = f->col[1];
-                out->colors[(v + i) * 3 + 2] = f->col[2];
-            }
+            const double original_shade=qlcg_lp_shade_of(f->nrm[0],f->nrm[1],f->nrm[2]);
             for (int i = 2; i < n; i++) {
-                out->indices[idx++] = (uint32_t)v;
-                out->indices[idx++] = (uint32_t)(v + i - 1);
-                out->indices[idx++] = (uint32_t)(v + i);
+                const double *triangle[3] = {f->pos,f->pos+3*(i-1),f->pos+3*i};
+                double normal[3];
+                qlcg_lp_face_normal(triangle[0],triangle[1],triangle[2],normal);
+                const double shade=qlcg_lp_shade_of(normal[0],normal[1],normal[2])/original_shade;
+                unsigned char color[3];
+                for(int axis=0;axis<3;axis++) color[axis]=(unsigned char)qlcg_lp_clamp_byte(f->col[axis]*shade);
+                for (int j = 0; j < 3; j++,idx++) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        out->positions[3*idx+axis]=(float)triangle[j][axis];
+                        out->normals[3*idx+axis]=(float)normal[axis];
+                        out->colors[3*idx+axis]=color[axis];
+                    }
+                    out->wind_parts[idx]=(unsigned char)f->wind;
+                    out->indices[idx]=(uint32_t)idx;
+                }
             }
             for (int i = 0; i < n; i++) {
                 double x = f->pos[i * 3], y = f->pos[i * 3 + 1], z = f->pos[i * 3 + 2];
@@ -486,7 +477,6 @@ void qlcg_lp_build(LpBuilder *b, LpGeometry *out) {
                 if (y < out->min_y) out->min_y = y;
                 if (y > max_y) max_y = y;
             }
-            v += n;
         }
         if (idx > start) {
             out->groups[out->group_count].mat = mat;

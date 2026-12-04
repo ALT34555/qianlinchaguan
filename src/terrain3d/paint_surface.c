@@ -109,10 +109,10 @@ void qlcg_paint_surface_weights(TerrainVert *v,const RegionData *r,int i,int sea
     qlcg_paint_surface_blend(v,r,i,season,NULL);
 }
 void qlcg_terrain_vertex_layout(size_t base) {
-    for(int i=0;i<3;i++) {
-        glEnableVertexAttribArray(i);
-        glVertexAttribPointer(i,3,GL_FLOAT,GL_FALSE,sizeof(TerrainVert),(void *)(base+i*3*sizeof(float)));
-    }
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(TerrainVert),(void *)(base+offsetof(TerrainVert,x)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,sizeof(TerrainVert),(void *)(base+offsetof(TerrainVert,r)));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(TerrainVert),(void *)(base+offsetof(TerrainVert,paint)));
     glEnableVertexAttribArray(5);

@@ -27,6 +27,7 @@ typedef struct {
 QlcgDollFamilyRef qlcg_doll_family_ref(const MacroWorld *home,const QlcgDollLifeResident *resident);
 bool qlcg_doll_family_same(QlcgDollFamilyRef a,QlcgDollFamilyRef b);
 const QlcgDollFamilyNode *qlcg_doll_family_node(const MacroWorld *root,QlcgDollFamilyRef ref);
+QlcgDollFamilyRef qlcg_doll_family_register(MacroWorld *home,int faction,QlcgDollLifeResident *resident);
 bool qlcg_doll_family_birth(MacroWorld *home,int child_faction,QlcgDollLifeResident *child,
                             int mother_faction,QlcgDollLifeResident *mother);
 void qlcg_doll_family_sync(MacroWorld *home,const QlcgDollLifeResident *r);

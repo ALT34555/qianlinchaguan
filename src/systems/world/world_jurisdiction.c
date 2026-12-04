@@ -1,4 +1,4 @@
-/* 由旗地推导全球陆地归属 */
+/* 由社区中心推导陆地归属 */
 #include "world_town.h"
 #include "world_polity.h"
 #include "world_civ_habitat.h"
@@ -21,7 +21,7 @@ static bool terrain_jurisdictions(MacroWorld *w,int target,const QlcgCivRegions 
     for (int f=0;f<w->faction_count;f++) {
         const TerritoryFaction *flag=w->factions+f;
         int cell=flag->flag_cell;
-        if (!flag->active || cell<0 || cell>=n) continue;
+        if (!qlcg_faction_has_territory(flag) || cell<0 || cell>=n) continue;
         int tier=qlcg_civ_tier(qlcg_civ_region_at(w,cell,regions).score);
         float wx,wz;
         qlcg_world_cell_center(w,cell,&wx,&wz);
@@ -85,7 +85,7 @@ static bool assign_jurisdictions(MacroWorld *w,const QlcgCivRegions *regions) {
     for (int f=0;f<w->faction_count;f++) {
         const TerritoryFaction *flag=w->factions+f;
         int cell=flag->flag_cell;
-        if (!flag->active || cell<0 || cell>=w->cell_count || owners[cell]>=0) continue;
+        if (!qlcg_faction_has_territory(flag) || cell<0 || cell>=w->cell_count || owners[cell]>=0) continue;
         owners[cell]=(int16_t)f;queue[end++]=cell;
         land+=w->water[cell]!=1 && w->water[cell]!=2;
     }
@@ -110,5 +110,11 @@ bool qlcg_polity_jurisdictions(MacroWorld *w) {
 }
 
 bool qlcg_polity_jurisdictions_with_regions(MacroWorld *w,const QlcgCivRegions *regions) {
-    return assign_jurisdictions(w,regions) && qlcg_district_build(w,regions);
+    if (!assign_jurisdictions(w,regions)) return false;
+    for (int i=0;w->annex_owners && w->jurisdiction && i<w->cell_count;i++) {
+        int owner=(int)w->annex_owners[i]-1;
+        if ((unsigned)owner<(unsigned)w->faction_count && qlcg_faction_has_territory(w->factions+owner))
+            w->jurisdiction[i]=(int16_t)owner;
+    }
+    return qlcg_district_build(w,regions);
 }

@@ -30,6 +30,7 @@ static int mouse_pointer=-1;
 static float pinch,build_angle,scroll_remainder,last_pointer_x,last_pointer_y;
 static int pinch_first=-1,pinch_second=-1;
 static bool release_pending,release_click,release_double_tap;
+static int release_x,release_y;
 static UiTouchGesture gesture;
 static bool pan_canvas,horizontal_drag,inventory_pointer;
 static double last_ms;
@@ -118,31 +119,48 @@ static int utf16_offset(const char *text,uint32_t bytes) {
     while(text[at] && at<bytes) { uint32_t next=ui_u8_next(text,at);count+=next-at==4?2:1;at=next; }
     return count;
 }
+static uint32_t ime_codepoint(const unsigned char **at,size_t *left) {
+    const unsigned char *p=*at;
+    uint32_t value=p[0],minimum=0;
+    size_t bytes=1;
+    if(value==0xc0 && *left>=2 && p[1]==0x80) {bytes=2;value=0;}
+    else if(value>=0xc2 && value<=0xdf) {bytes=2;minimum=0x80;value&=31;}
+    else if(value>=0xe0 && value<=0xef) {bytes=3;minimum=0x800;value&=15;}
+    else if(value>=0xf0 && value<=0xf4) {bytes=4;minimum=0x10000;value&=7;}
+    else if(value>=0x80) return UINT32_MAX;
+    if(bytes>*left) return UINT32_MAX;
+    for(size_t i=1;i<bytes;i++) {
+        if((p[i]&0xc0)!=0x80) return UINT32_MAX;
+        value=(value<<6)|(p[i]&63);
+    }
+    if(value<minimum || value>0x10ffff) return UINT32_MAX;
+    *at+=bytes;*left-=bytes;
+    return value;
+}
 static void text_received(void *unused,const GameTextInputState *state) {
     (void)unused;UiEditField *f=app_text_target();if(!f || !state->text_UTF8)return;
-    char bounded[6*4095+1];
-    size_t size=0;
-    while(size<sizeof(bounded)-4 && state->text_UTF8[size]){
-        const unsigned char *p=(const unsigned char *)state->text_UTF8+size;
-        if(p[0]<0x80)size++;
-        else if(p[0]>=0xc0 && p[0]<0xe0 && (p[1]&0xc0)==0x80)size+=2;
-        else if(p[0]>=0xe0 && p[0]<0xf0 && (p[1]&0xc0)==0x80 && (p[2]&0xc0)==0x80)size+=3;
-        else if(p[0]>=0xf0 && p[0]<=0xf4 && (p[1]&0xc0)==0x80 &&
-                (p[2]&0xc0)==0x80 && (p[3]&0xc0)==0x80)size+=4;
-        else break;
-    }
-    memcpy(bounded,state->text_UTF8,size);bounded[size]=0;
-    jstring str=(*game_env)->NewStringUTF(game_env,bounded);
-    if(!str){clear_text_exception();return;}
-    const jchar *u=(*game_env)->GetStringChars(game_env,str,NULL);
-    if(!u){(*game_env)->DeleteLocalRef(game_env,str);clear_text_exception();return;}
-    jsize length=(*game_env)->GetStringLength(game_env,str);
+    const unsigned char *text=(const unsigned char *)state->text_UTF8;
+    size_t left=(size_t)qlcg_clampi(state->text_length,0,6*4095);
     wchar_t wide[4096];size_t used=0;
-    for(jsize i=0;u && i<length && used<4095;i++) {
-        uint32_t cp=u[i];
-        if(cp>=0xD800 && cp<=0xDBFF && i+1<length && u[i+1]>=0xDC00 && u[i+1]<=0xDFFF)
-            cp=0x10000+((cp-0xD800)<<10)+u[++i]-0xDC00;
-        if(cp>=32 && !(cp>=0xD800 && cp<=0xDFFF))wide[used++]=(wchar_t)cp;
+    int units=0,anchor=0,caret=0;
+    while(left && *text && used<4095) {
+        uint32_t cp=ime_codepoint(&text,&left);
+        if(cp==UINT32_MAX) break;
+        if(cp>=0xd800 && cp<=0xdbff && left && *text) {
+            const unsigned char *next=text;
+            size_t remaining=left;
+            uint32_t low=ime_codepoint(&next,&remaining);
+            if(low>=0xdc00 && low<=0xdfff) {
+                cp=0x10000+((cp-0xd800)<<10)+low-0xdc00;
+                text=next;left=remaining;
+            }
+        }
+        int width=cp>=0x10000?2:1;
+        units+=width;
+        if(cp<32 || (cp>=0xd800 && cp<=0xdfff)) continue;
+        wide[used++]=(wchar_t)cp;
+        if(units<=state->selection.start) anchor+=width;
+        if(units<=state->selection.end) caret+=width;
     }
     wide[used]=0;char utf8[16384];
     if(qlcg_wide_to_utf8(wide,utf8,sizeof(utf8))) {
@@ -150,10 +168,9 @@ static void text_received(void *unused,const GameTextInputState *state) {
         if(f->max_chars && ui_u8_count(f->buf)>f->max_chars) {
             uint32_t at=0;for(uint32_t i=0;i<f->max_chars;i++)at=ui_u8_next(f->buf,at);f->buf[at]=0;
         }
-        f->ed->caret=byte_offset(f->buf,state->selection.end);
-        f->ed->anchor=byte_offset(f->buf,state->selection.start);g_app.ui.input_dirty=true;
+        f->ed->caret=byte_offset(f->buf,caret);
+        f->ed->anchor=byte_offset(f->buf,anchor);g_app.ui.input_dirty=true;
     }
-    (*game_env)->ReleaseStringChars(game_env,str,u);(*game_env)->DeleteLocalRef(game_env,str);
 }
 
 static bool send_text(const UiEditField *f) {
@@ -197,6 +214,7 @@ static void sync_text(void) {
 }
 static bool all_motion(const GameActivityMotionEvent *event) { (void)event;return true; }
 static void mouse_release(UiContext *ui) {
+    ui->mouse_x=release_x;ui->mouse_y=release_y;
     ui->mouse_down=ui->touch_drag_horizontal=false;
     ui->mouse_clicked=release_click;
     ui->touch_double_tap=release_double_tap;
@@ -212,7 +230,7 @@ static bool hud_pointer(int id) {
 
 static void pinch_motion(const GameActivityMotionEvent *event,int action,int index) {
     bool building=game_build_open();
-    bool atlas=(pan_canvas || pinch>0) && g_app.view_mode==VIEW_MODE_ATLAS && !g_app.esc_paused && g_app.world;
+    bool atlas=(pan_canvas || pinch_first>=0) && g_app.view_mode==VIEW_MODE_ATLAS && !g_app.esc_paused && g_app.world;
     const GameActivityPointerAxes *a=NULL,*b=NULL;
     if(building || atlas)for(uint32_t i=0;i<event->pointerCount;i++) {
         const GameActivityPointerAxes *p=&event->pointers[i];
@@ -221,6 +239,10 @@ static void pinch_motion(const GameActivityMotionEvent *event,int action,int ind
         else {b=p;break;}
     }
     if(!b || action==AMOTION_EVENT_ACTION_UP){
+        if(pinch_first>=0) {
+            mouse_pointer=-1;pan_canvas=horizontal_drag=inventory_pointer=false;
+            scroll_remainder=0;
+        }
         pinch=0;pinch_first=pinch_second=-1;
         return;
     }
@@ -244,6 +266,7 @@ static void pinch_motion(const GameActivityMotionEvent *event,int action,int ind
     }
     pinch=length;pinch_first=a->id;pinch_second=b->id;build_angle=angle;
     ui_gesture_cancel(&gesture);
+    mouse_pointer=-1;pan_canvas=horizontal_drag=inventory_pointer=false;
     g_app.atlas.dragging=false;
     g_app.ui.mouse_down=g_app.ui.mouse_clicked=g_app.ui.mouse_pressed=false;
     g_app.ui.touch_double_tap=g_app.ui.touch_drag_horizontal=false;
@@ -313,11 +336,14 @@ static void motion(const GameActivityMotionEvent *event) {
         if(up) {
             ui_touch_up(&g_app.touch,ui,id);
             if(id==mouse_pointer) {
-                ui->mouse_x=(int)x;ui->mouse_y=(int)y;
+                release_x=(int)x;release_y=(int)y;
                 bool clicked=ui_gesture_up(&gesture,x,y,qlcg_time_ms(),density);
                 release_click=clicked && (!inventory_pointer || g_app.inventory_ui.open || game_build_stores_open());
                 release_double_tap=release_click && gesture.double_tap;
-                if(ui->mouse_pressed)release_pending=true;
+                if(ui->mouse_pressed) {
+                    ui->mouse_x=(int)gesture.start_x;ui->mouse_y=(int)gesture.start_y;
+                    release_pending=true;
+                }
                 else mouse_release(ui);
                 app_river_craft_pointer(false,false);g_app.atlas.dragging=false;mouse_pointer=-1;pan_canvas=inventory_pointer=false;
             }

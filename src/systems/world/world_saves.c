@@ -207,7 +207,7 @@ static bool replaceable_slot(FILE *fp,const SaveContainerHeader *h,int slot) {
     QlCodec io=qlcg_codec(fp,true,QLCG_SECTION_HEADER);
     qlcg_io_bytes(&io,tag,sizeof(tag));
     uint32_t version=(uint32_t)qlcg_io_uint(&io,0,4);
-    if(!io.ok || version!=QLCG_SAVE_VERSION) return false;
+    if(!io.ok || !qlcg_save_version_supported(version)) return false;
     if(!memcmp(tag,"QSV4",4)) return true;
     uint64_t size=qlcg_io_uint(&io,0,8);
     uint32_t crc=(uint32_t)qlcg_io_uint(&io,0,4);
@@ -227,6 +227,8 @@ static bool catalog_load_except(FILE *fp, long bytes, SaveFileInfo *file, int ta
     SaveContainerHeader h;
     if(!container_read_header(fp,&h)) return false;
     int newest = -1;
+    SaveSlotInfo newest_info;
+    memset(&newest_info, 0, sizeof(newest_info));
     {
         ManualSlotNames names = {0};
         bool named = container_read_names(fp, names);
@@ -251,7 +253,10 @@ static bool catalog_load_except(FILE *fp, long bytes, SaveFileInfo *file, int ta
                 if (memchr(name, '\0', sizeof(names[0])))
                     ui_u8_copy(file->slots[i].name, sizeof(file->slots[i].name), name);
             }
-            if (newest < 0 || slot_meta_newer(&file->slots[i], &file->slots[newest])) newest = i;
+            if (newest < 0 || slot_meta_newer(&file->slots[i], &file->slots[newest])) {
+                newest = i;
+                newest_info = info;
+            }
         }
         file->container = true;
     }
@@ -261,16 +266,14 @@ static bool catalog_load_except(FILE *fp, long bytes, SaveFileInfo *file, int ta
     for (int i = 0; i < QLCG_SAVE_SLOT_COUNT; i++) if (file->slots[i].present) present++;
     file->present_count = present;
 
-    SaveSlotInfo info;
-    if (!read_save_header_at(fp, file->slots[newest].offset, &info)) return false;
-    ui_u8_copy(file->world_name, sizeof(file->world_name), info.world_name);
-    file->seed = info.seed;
-    file->play_mode = info.play_mode;
-    file->calendar_mode = info.calendar_mode;
-    file->macro_size_idx = info.opt.macro_size_idx;
-    file->chunks_per_cell = info.opt.chunks_per_cell;
-    ui_u8_copy(file->saved_at_str, sizeof(file->saved_at_str), info.saved_at_str);
-    file->unix_ms = info.unix_ms;
+    ui_u8_copy(file->world_name, sizeof(file->world_name), newest_info.world_name);
+    file->seed = newest_info.seed;
+    file->play_mode = newest_info.play_mode;
+    file->calendar_mode = newest_info.calendar_mode;
+    file->macro_size_idx = newest_info.opt.macro_size_idx;
+    file->chunks_per_cell = newest_info.opt.chunks_per_cell;
+    ui_u8_copy(file->saved_at_str, sizeof(file->saved_at_str), newest_info.saved_at_str);
+    file->unix_ms = newest_info.unix_ms;
     file->valid = true;
     return true;
 }
@@ -590,7 +593,7 @@ bool qlcg_saves_write_slot(MacroWorld *w, const CalendarClock *clk,
 }
 
 bool qlcg_saves_restore_deltas(MacroWorld *w, const SaveSlotInfo *slot, long offset, long size) {
-    if (!w || !slot || slot->disk_version!=QLCG_SAVE_VERSION || offset<0 || size<=0 ||
+    if (!w || !slot || !qlcg_save_version_supported(slot->disk_version) || offset<0 || size<=0 ||
         offset>QLCG_FILE_LIMIT-size) return false;
     FILE *fp=fopen_u8(slot->file_path,"rb"); if(!fp) return false;
     bool ok=!fseek(fp,offset+qlcg_portable_header_size(),SEEK_SET) &&
@@ -602,7 +605,7 @@ bool qlcg_saves_restore_deltas(MacroWorld *w, const SaveSlotInfo *slot, long off
 
 /* 先读河线，再生成基础世界 */
 bool qlcg_saves_read_rivers(MacroWorld *w,const SaveSlotInfo *slot,long offset,long size) {
-    if(!w || !slot || slot->disk_version!=QLCG_SAVE_VERSION || offset<0 || size<=0 ||
+    if(!w || !slot || !qlcg_save_version_supported(slot->disk_version) || offset<0 || size<=0 ||
        offset>QLCG_FILE_LIMIT-size) return false;
     FILE *fp=fopen_u8(slot->file_path,"rb"); if(!fp) return false;
     bool ok=!fseek(fp,offset+qlcg_portable_header_size(),SEEK_SET) && qlcg_portable_rivers(fp,w,offset+size);

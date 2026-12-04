@@ -16,6 +16,7 @@ typedef struct {
     int slot,role,state;
     float x,z,yaw;
     bool moving,indoor;
+    uint8_t motion;
     const char *type_id,*type_name;
     const QlcgDollType *type;
     QlcgDollDayKind day_kind;
@@ -29,6 +30,8 @@ void qlcg_doll_update_gait(QlcgDollGait *gait,QlcgDollSample *sample,float dista
 
 QlcgDollDayKind qlcg_doll_day_kind(double unix_ms,int utc_offset_minutes);
 uint32_t qlcg_doll_resident_id(const TerritoryFaction *f,int slot);
+unsigned qlcg_doll_profession_degree(const TerritoryFaction *faction);
+const QlcgDollType *qlcg_doll_settlement_type(const TerritoryFaction *faction,int role,uint32_t id);
 bool qlcg_doll_sample(const TerritoryFaction *f,int slot,double unix_ms,
                      int utc_offset_minutes,QlcgDollSample *out);
 typedef struct {
@@ -44,6 +47,9 @@ typedef struct {
 } QlcgDollCamp;
 QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,int utc_offset_minutes);
 void qlcg_doll_prepare_camp(const MacroWorld *world,const TerritoryFaction *f,QlcgDollCamp *camp);
+bool qlcg_doll_expedition_pose(const MacroWorld *world,const TerritoryFaction *faction,const QlcgDollType *type,
+                              uint32_t resident,double unix_ms,float center_x,float radius,unsigned side,
+                              QlcgDollAIResult *pose);
 bool qlcg_doll_sample_camp(const QlcgDollCamp *camp,int slot,double unix_ms,
                           int utc_offset_minutes,QlcgDollSample *out);
 bool qlcg_doll_sample_resident(const QlcgDollCamp *camp,int slot,int role,uint32_t id,double unix_ms,

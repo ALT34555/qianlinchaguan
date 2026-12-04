@@ -1,6 +1,5 @@
 /* U横跨路面，V沿路径重复 */
 "uniform sampler2D uRoadColorTexture;\n"
-"uniform sampler2D uRoadNormalTexture;\n"
 "vec3 qlcgRoadAtlasSample(sampler2D atlas,vec2 uv,int roadClass,int style){\n"
 "  int tile=clamp(roadClass,0,1)*4+clamp(style,0,3);\n"
 "  vec2 scale=vec2(112.0/1024.0,1.0);\n"
@@ -9,7 +8,4 @@
 "}\n"
 "vec3 qlcgRoadColor(vec2 uv,int roadClass,int style){\n"
 "  return qlcgRoadAtlasSample(uRoadColorTexture,uv,roadClass,style);\n"
-"}\n"
-"vec3 qlcgRoadTangentNormal(vec2 uv,int roadClass,int style){\n"
-"  return normalize(qlcgRoadAtlasSample(uRoadNormalTexture,uv,roadClass,style)*2.0-1.0);\n"
 "}\n"

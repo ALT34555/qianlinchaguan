@@ -1,5 +1,6 @@
 #include "building_model.h"
 #include "building_pack.h"
+#include "items/roofs/roof_mesh.h"
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -55,7 +56,8 @@ static bool load_camp_mesh(int index) {
         for(unsigned i=0;i<src->indices;i++) if(g.indices[i]>=src->vertices) { ok=false;break; }
     }
     free(raw);
-    if(!ok) { qlcg_lp_geometry_free(&g);return false; }
+    if(!ok || !qlcg_building_pack_face_normals(&g)) { qlcg_lp_geometry_free(&g);return false; }
+    qlcg_roof_prefab_geometry("content/data/world/camp_buildings.blm",src->offset,&g);
     camp_geometry[index]=g;
     return true;
 }

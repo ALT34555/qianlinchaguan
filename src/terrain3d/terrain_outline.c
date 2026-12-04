@@ -118,7 +118,7 @@ static void track_target(struct TerrainOutline *outline,const TerrainRenderer *t
     outline->opacity=elapsed<2000.0?qlcg_preview_breath(elapsed):0.0f;
 }
 
-static void draw_mask(GLuint program,const TerrainRenderer *tr,const TerrainVisualFrame *frame,
+static void draw_mask(GLuint program,const TerrainVisualFrame *frame,
                       const TerrainToolHit *aim,const TerrainOutlineMesh *mesh,const float relative_mvp[16]) {
     bool batch=mesh->indices==GL_UNSIGNED_INT;
     bool plant=aim->kind==AIM_HIT_PLANT;
@@ -134,9 +134,8 @@ static void draw_mask(GLuint program,const TerrainRenderer *tr,const TerrainVisu
         glUniform1f(qlcg_gl_uniform(program,"uGrass"),plant && mesh->category==PLANT_CAT_CAO);
         glUniform1f(qlcg_gl_uniform(program,"uEnable"),plant && frame->settings->natural_physics);
     } else {
-        float wind=mesh->indices?fmaxf(tr->wind_strength,frame->weather.wind):0.0f;
         glUniform1i(qlcg_gl_uniform(program,"uBuildingSurfaces"),mesh->indices?0:1);
-        glUniform1f(qlcg_gl_uniform(program,"uWind"),wind);
+        glUniform1f(qlcg_gl_uniform(program,"uWind"),0.0f);
     }
     glBindVertexArray(mesh->vao);
     if (mesh->indices)
@@ -269,7 +268,7 @@ bool qlcg_terrain_outline_capture(TerrainRenderer *tr,const MacroWorld *world,co
         glEnable(GL_POLYGON_OFFSET_FILL);
         /* 补偿多采样深度的像素偏移 */
         glPolygonOffset(tr->msaa_active?-1.0f:0.0f,-2.0f);
-        draw_mask(*program,tr,frame,aim,mesh,relative_mvp);
+        draw_mask(*program,frame,aim,mesh,relative_mvp);
         glDisable(GL_POLYGON_OFFSET_FILL);
     } else {
         glDisable(GL_DEPTH_TEST);

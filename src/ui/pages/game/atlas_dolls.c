@@ -1,5 +1,6 @@
 #include "hud_civilization.h"
 #include "hud_layout.h"
+#include "history_view.h"
 #include "view_atlas_layers.h"
 #include "app/app_doll_control.h"
 #include "systems/dolls/doll_caravan.h"
@@ -36,12 +37,18 @@ static struct {
     QlcgCivTerritory territory;
     RosterEntry *placed;
     size_t count,capacity;
+    QlcgHistoryList history;
+    bool history_open;
 } roster;
 
 static void roster_prepare(UiContext *ui,const MacroWorld *place) {
     const ChunkInspectInfo *cell=&g_app.atlas.sel_info;
     if (roster.ui==ui && roster.frame==ui->frame_idx && roster.place==place &&
         roster.x==cell->cx && roster.z==cell->cz) return;
+    if (roster.place!=place || roster.x!=cell->cx || roster.z!=cell->cz) {
+        roster.history_open=false;
+        game_history_list_release(&roster.history);
+    }
     roster.ui=ui;roster.frame=ui->frame_idx;roster.place=place;
     roster.x=cell->cx;roster.z=cell->cz;roster.count=0;
     qlcg_civ_territory_at(place,cell->cx,cell->cz,&roster.territory);
@@ -97,20 +104,24 @@ bool game_atlas_roster_hit(UiContext *ui) {
 }
 static void resident_row(UiContext *ui,UiRect r,float y,float row,QlcgDollRef ref,const QlcgDollLifeResident *body) {
     if (y+row<r.y || y>=r.y+r.h) return;
+    MacroWorld *home=NULL;
+    int faction=-1;
+    qlcg_doll_resolve(roster.place,ref,&home,&faction);
+    const TerritoryFaction *owner=home && faction>=0?home->factions+faction:NULL;
+    const QlcgDollType *type=qlcg_doll_resident_type(home,owner,body);
     const char *key=qlcg_doll_job_key(body->role);
-    const char *role=key?tr(key):qlcg_i18n_content_text(qlcg_doll_role_name(body->role));
+    const char *role=type && type->profession_group?qlcg_i18n_content_text(qlcg_doll_profession_name(type)):
+        key?tr(key):qlcg_i18n_content_text(qlcg_doll_role_name(body->role));
     char name[QLCG_DOLL_FULL_NAME_BYTES],text[QLCG_DOLL_FULL_NAME_BYTES+96];
     qlcg_doll_display_name(body,name,sizeof(name));
     if (name[0]) snprintf(text,sizeof(text),"%s · %s",name,role);
     else snprintf(text,sizeof(text),"%s · %u",role,(unsigned)body->slot+1);
     if (body->travelled && body->placed) {
-        MacroWorld *home=NULL;int faction=-1;
-        qlcg_doll_resolve(roster.place,ref,&home,&faction);
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,faction);
         if (camp && (camp->caravan.members&(1u<<body->slot))) {
             const QlcgCaravan *g=&camp->caravan;
             static const char *const phases[]={"caravan.outbound","caravan.camped","caravan.join","caravan.home"};
-            const char *profession=tr(qlcg_caravan_role_key(qlcg_caravan_role(camp,body)));
+            const char *profession=type && type->profession_group?role:tr(qlcg_caravan_role_key(qlcg_caravan_role(camp,body)));
             snprintf(text,sizeof(text),"%s%s%s · %s (%d, %d)",name,name[0]?" · ":"",
                 profession,tr(phases[g->phase]),g->cx,g->cz);
             size_t used=strlen(text);
@@ -130,6 +141,7 @@ bool game_atlas_doll_roster(UiContext *ui) {
     ui_draw_rect(ui,r.x,r.y,r.w,r.h,ui->pal.bg_card);
     if (ui_button(ui,r.x+pad,r.y+pad,r.w-2*pad,row-pad,tr("doll.roster"),ar->roster_open,false)) {
         ar->roster_open=!ar->roster_open;ar->roster_choice=(QlcgDollRef){0};
+        roster.history_open=false;
         ui_scroll_reset(ui,ROSTER_SCROLL);ui_pointer_consume(ui);return false;
     }
     if (!ar->roster_open) return false;
@@ -158,6 +170,22 @@ bool game_atlas_doll_roster(UiContext *ui) {
             app_push_toast_k(UI_TOAST_WARNING,NULL,tr("doll.unavailable"));
         }
         return false;
+    }
+    if (f) {
+        game_history_list_update(&roster.history,owner,qlcg_polity_faction_ref(owner,f),true);
+        if (roster.history.count) {
+            if (ui_button(ui,r.x,r.y,r.w,row-pad,tr("history.deceased"),roster.history_open,false)) {
+                roster.history_open=!roster.history_open;
+                roster.history.offset=0;
+                ui_scroll_reset(ui,ROSTER_SCROLL);ui_pointer_consume(ui);
+            }
+            r.y+=row;r.h-=row;
+            if (roster.history_open) {
+                game_history_page(ui,r,&roster.history);
+                return false;
+            }
+            if (r.h<=0) return false;
+        }
     }
     float y=r.y-ui_scroll_begin(ui,ROSTER_SCROLL,r.x,r.y,r.w,r.h);
     int rows=0;

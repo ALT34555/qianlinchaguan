@@ -317,6 +317,8 @@ struct TerrainRenderer {
     const TerritoryFaction *build_faction;
     const MacroWorld *build_owner;
     bool build_zone_grid;
+    const uint8_t *(*build_hidden_parts)(int cx,int cz,int count,uint32_t *revision);
+    bool (*build_room_cell)(int cx,int cz);
     int lot_grid_x,lot_grid_z,lot_grid_width,lot_grid_depth,lot_grid_detail; /* metres */
     GLuint tool_program, tool_vao, tool_vbo;
     unsigned tool_sprite_mask;
@@ -382,7 +384,7 @@ struct TerrainRenderer {
     GLuint water_prog, waterfall_prog, water_mist_prog;
     int    water_idx_count;
 
-    /* 硬件实例化：植被、山石与领地旗帜 */
+    /* 硬件实例化：植被、山石与驻扎旗帜 */
     GLuint prop_prog;
     GLuint tree_vao, tree_vbo, tree_ebo, tree_inst_vbo;
     int    tree_mesh_indices;
@@ -462,6 +464,7 @@ struct TerrainRenderer {
     GLuint ground_grain_tex;
     GLuint water_detail_tex;
     GLuint cave_soil_tex;
+    bool   gpu_ready;               /* 3D 地形着色器与纹理就绪 */
     double anchor_x, anchor_z;      /* 宏观格锚点，顶点坐标基准 */
     int    anchor_cell_x, anchor_cell_z;
 
@@ -515,6 +518,7 @@ struct TerrainRenderer {
     double                upload_ms;
     TerrainChunkGPU       *chunks;
     RegionStream          *bound_stream;
+    uint64_t               bound_stream_identity;
     float                 probe_plant_radius;
     unsigned              synced_unloads;
     uint64_t              props_revision;
@@ -534,6 +538,8 @@ void qlcg_terrain_prepare_frame(TerrainRenderer *tr, RegionData *reg, const Game
 void qlcg_terrain_require_ground(RegionData *reg, float x, float z);
 void qlcg_terrain_gpu_release(TerrainRenderer *tr);
 bool qlcg_terrain_gpu_restore(TerrainRenderer *tr);
+bool qlcg_terrain_init_cpu(TerrainRenderer *tr);
+bool qlcg_terrain_ensure_gpu(TerrainRenderer *tr);
 bool qlcg_terrain_init(TerrainRenderer *tr);
 void qlcg_terrain_release_scene(TerrainRenderer *tr);
 void qlcg_terrain_shutdown(TerrainRenderer *tr);

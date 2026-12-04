@@ -38,7 +38,7 @@ void calibrate_sea_level(MacroWorld *w);
 void solve_climate_and_hydrology(MacroWorld *w);
 bool build_initial_civilizations(MacroWorld *w);
 bool build_initial_civilizations_for_load(MacroWorld *w);
-void qlcg_world_seed_flag_settlement(MacroWorld *owner,const TerritoryFaction *f,bool settle_free);
+void qlcg_world_seed_community_center(MacroWorld *owner,const TerritoryFaction *f,bool settle_free);
 void rotate_vec3(const float v[3], const float k[3], float a, float out[3]);
 
 #endif

@@ -5,6 +5,7 @@
 #include "surface_macro.h"
 #include "world_claims.h"
 #include "world_infinite.h"
+#include "world_polity.h"
 #include "world_town.h"
 #include "core/math_util.h"
 #include <math.h>
@@ -71,7 +72,7 @@ int qlcg_water_override(const MacroWorld *w,const QlcgWaterTarget *target) {
 
 bool qlcg_water_set(MacroWorld *w,const QlcgWaterTarget *target,int faction) {
     if (!w || !target || faction<QLCG_WATER_INHERIT || faction>=w->faction_count ||
-        (faction>=0 && !w->factions[faction].active)) return false;
+        (faction>=0 && !qlcg_faction_has_territory(w->factions+faction))) return false;
     if (!w->water_claims && faction==QLCG_WATER_INHERIT) return true;
     struct QlcgWaterClaims *claims=qlcg_water_claims_ensure(w);
     if (!claims) return false;
@@ -103,6 +104,19 @@ bool qlcg_water_set(MacroWorld *w,const QlcgWaterTarget *target,int faction) {
     return true;
 }
 
+void qlcg_water_transfer_faction(MacroWorld *w,int from,int to) {
+    struct QlcgWaterClaims *claims=w->water_claims;
+    if (!claims || from==to || (unsigned)from>=MAX_FACTIONS || (unsigned)to>=MAX_FACTIONS) return;
+    for (size_t i=0;i<claims->count;i++) if (claims->entries[i].faction==from)
+        claims->entries[i].faction=(int16_t)to;
+    for (size_t i=0;i<claims->sea_count;i++) if (claims->sea[i].faction==from)
+        claims->sea[i].faction=(int16_t)to;
+    claims->explicit_count[to]+=claims->explicit_count[from];
+    claims->explicit_count[from]=0;
+    qlcg_water_sea_index(claims);
+    qlcg_water_district_changed(w);
+}
+
 void qlcg_water_remove_faction(MacroWorld *w,int faction) {
     struct QlcgWaterClaims *claims=w->water_claims;
     if (!claims || (unsigned)faction>=MAX_FACTIONS) return;
@@ -128,7 +142,7 @@ int qlcg_water_land_owner(const MacroWorld *w,int cx,int cz) {
         int cell=qlcg_world_cell_at_wxz(w,(cx+.5f)*CHUNK_SIZE,(cz+.5f)*CHUNK_SIZE);
         if ((unsigned)cell<(unsigned)w->cell_count) id=w->claim_faction[cell];
     }
-    return (unsigned)id<(unsigned)w->faction_count && w->factions[id].active?id:-1;
+    return (unsigned)id<(unsigned)w->faction_count && qlcg_faction_has_territory(w->factions+id)?id:-1;
 }
 
 static double short_x(const MacroWorld *w,double origin,double x) {
@@ -339,7 +353,7 @@ int qlcg_water_owner(const MacroWorld *w,const QlcgWaterTarget *target) {
             default: id=-1; break;
         }
     }
-    return (unsigned)id<(unsigned)w->faction_count && w->factions[id].active?id:-1;
+    return (unsigned)id<(unsigned)w->faction_count && qlcg_faction_has_territory(w->factions+id)?id:-1;
 }
 
 const TerritoryFaction *qlcg_water_territory_at(const MacroWorld *w,double x,double z) {
@@ -376,7 +390,7 @@ static bool end_owned(const MacroWorld *w,const QlcgWaterTarget *target,
 
 bool qlcg_water_can_claim(const MacroWorld *w,const QlcgWaterTarget *target,int faction) {
     if (!w || !target || (unsigned)faction>=(unsigned)w->faction_count ||
-        !w->factions[faction].active || qlcg_water_owner(w,target)>=0) return false;
+        !qlcg_faction_has_territory(w->factions+faction) || qlcg_water_owner(w,target)>=0) return false;
     if (target->key.kind==WATER_KIND_RIVER) {
         QlcgWaterTarget adjacent;
         for (int i=-1;i<=1;i+=2) if (qlcg_water_river_piece(w,&target->key,i,&adjacent,NULL) &&

@@ -7,11 +7,13 @@
 #include "world_claims.h"
 #include "world_town.h"
 #include "world_polity.h"
+#include "world_governance.h"
 #include "world_culture.h"
 #include "world_delta.h"
 #include "world_lot.h"
 #include "../dolls/doll_life.h"
 #include "../dolls/doll_caravan.h"
+#include "../dolls/doll_army.h"
 #include "world_infinite.h"
 #include "event_state.h"
 #include <limits.h>
@@ -28,7 +30,7 @@ enum { CIV_DAYS_PER_UPDATE=32 };
 static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_cx, int player_cz) {
     if (!w->neighbors || !w->claim_faction || !w->claim_type || !w->water || !w->chunk_type) return;
     if (qlcg_civ_growth_step(w,previous_day,cur_day)) w->territory_revision++;
-    /* 置旗自立 */
+    /* 新建社区中心 */
     int vacancy=0;
     while (vacancy<w->faction_count && w->factions[vacancy].active) vacancy++;
     if (w->opt.flag_independence && vacancy < MAX_FACTIONS && (int64_t)floor((double)cur_day/30)>(int64_t)floor((double)previous_day/30)) {
@@ -38,7 +40,7 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
                 int cx=player_cx+qlcg_claim_directions[direction][0];
                 int cz=player_cz+qlcg_claim_directions[direction][1];
                 if(!qlcg_claims_canonical(w,&cx,cz) || qlcg_district_owner(w,cx,cz)>=0 ||
-                   qlcg_lot_local(w,cx,cz) || !qlcg_claims_land(w,cx,cz)) continue;
+                   qlcg_lot_local(w,cx,cz) || qlcg_caravan_site(w,cx,cz) || !qlcg_claims_land(w,cx,cz)) continue;
                 float x=(cx+.5f)*CHUNK_SIZE,z=(cz+.5f)*CHUNK_SIZE;
                 int cell=qlcg_world_cell_at_wxz(w,x,z),id=vacancy;
                 TerritoryFaction f={.active=true,.id=id,
@@ -49,12 +51,12 @@ static void grow_tile(MacroWorld *w, int previous_day, int cur_day, int player_c
                 qlcg_faction_init_identity(&f,w->opt.seed,salt,NULL);
                 f.occupations[DOLL_ROLE_PROCESS]=0;f.occupations[DOLL_JOB_FORAGER]=1;
                 qlcg_faction_generate_name(&f,w->chunk_type[cell],&w->opt);
-                if(!qlcg_claims_add(w,cx,cz,id,QLCG_FLAG_CHUNK)) break;
+                if(!qlcg_claims_add(w,cx,cz,id,QLCG_CENTER_CHUNK)) break;
                 qlcg_culture_assign(w,&f);
                 w->factions[id]=f;
                 if (id==w->faction_count) w->faction_count++;
-                if (qlcg_claims_refresh_flag_cell(w,cell) && w->jurisdiction) qlcg_polity_jurisdictions(w);
-                qlcg_world_seed_flag_settlement(w,w->factions+id,true);
+                if (qlcg_claims_refresh_center_cell(w,cell) && w->jurisdiction) qlcg_polity_jurisdictions(w);
+                qlcg_world_seed_community_center(w,w->factions+id,true);
                 w->territory_revision++;
                 qlcg_civ_economy_found(w,w->factions+id,cur_day,450,24);
                 qlcg_road_seed_town(w,w->factions+id);
@@ -122,7 +124,9 @@ static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bo
         }
         return;
     }
-    int64_t stop=(int64_t)previous_day+CIV_DAYS_PER_UPDATE;
+    int batch=qlcg_governance_batch(w,player_cx,player_cz,here);
+    if (batch>CIV_DAYS_PER_UPDATE) batch=CIV_DAYS_PER_UPDATE;
+    int64_t stop=(int64_t)previous_day+batch;
     if (stop>cur_day) stop=cur_day;
     for (int day=previous_day+1;day<=stop;day++) {
         int64_t boundary=(int64_t)day*1440;
@@ -134,8 +138,12 @@ static void update_tile(MacroWorld *w,int cur_day,int player_cx,int player_cz,bo
         w->last_civ_day=day;
         if (enabled) {
             grow_tile(w,day-1,day,player_cx,player_cz);
-            qlcg_flag_sites_advance(w,(double)day);
+            qlcg_community_centers_advance(w,(double)day);
             qlcg_caravans_day(w,day,playing_faction(w,player_cx,player_cz,here,host));
+            qlcg_governance_borders(w,day);
+            qlcg_governance_day(w,day,player_cx,player_cz,here);
+            qlcg_governance_diplomacy_day(w,day);
+            qlcg_armies_day(w,day);
         }
     }
 }
@@ -144,12 +152,15 @@ static void simulate_tile(MacroWorld *w,double ms,int day,int cx,int cz,bool her
     bool tick=!w->life_clock_ready || floor(ms/60000.)!=w->life_minute;
     bool new_day=day!=w->last_civ_day;
     bool daily=!jump && w->opt.artificial_enabled && w->last_civ_day!=INT_MIN && day>w->last_civ_day;
-    if (!daily) qlcg_doll_life_calendar(w,ms);
+    if (jump && w->armies) {
+        qlcg_armies_move_clock(w,(int64_t)floor(ms/60000.));
+        qlcg_doll_life_step(w,ms,false);
+    } else if (!daily) qlcg_doll_life_calendar(w,ms);
     qlcg_terrain_edit_clock(w,ms);
-    if (daily) qlcg_flag_sites_advance(w,(double)w->last_civ_day);
+    if (daily) qlcg_community_centers_advance(w,(double)w->last_civ_day);
     update_tile(w,day,cx,cz,jump,schedule,here,host);
     if (daily && w->last_civ_day==day) qlcg_doll_life_calendar(w,ms);
-    if ((tick || new_day || jump) && (!daily || w->last_civ_day==day)) qlcg_flag_sites_advance(w,ms/86400000.);
+    if ((tick || new_day || jump) && (!daily || w->last_civ_day==day)) qlcg_community_centers_advance(w,ms/86400000.);
     if ((tick || new_day) && !jump && w->last_civ_day==day) qlcg_civ_temple_observances(w,ms);
     if (tick && !jump && w->opt.artificial_enabled && w->last_civ_day==day) {
         for (int i=0;i<w->faction_count && i<MAX_FACTIONS;i++) {
@@ -170,25 +181,87 @@ static void update_artificial(MacroWorld *w,double unix_ms,int player_cx,int pla
     int cur_day=(int)day;
     double x=((double)player_cx+.5)*CHUNK_SIZE,z=((double)player_cz+.5)*CHUNK_SIZE;
     const MacroWorld *player_tile=qlcg_world_flat(w)?qlcg_infinite_resolve(w,x,z,&x,&z):w;
-    simulate_tile(w,unix_ms,cur_day,player_tile==w?player_cx:w->civ_spawn_cx,
-                  player_tile==w?player_cz:w->civ_spawn_cz,player_tile==w,jump,true,host);
-    if (!w || !w->planes || w->planes->count<2) return;
+    if (!w->planes || w->planes->count<2) {
+        simulate_tile(w,unix_ms,cur_day,player_cx,player_cz,true,jump,true,host);
+        return;
+    }
     static const MacroWorld *last_root;
     static size_t cursor;
     if (last_root!=w) {last_root=w;cursor=0;}
-    size_t count=w->planes->count,steps=jump||count<8?count:8;
-    for (size_t step=0;step<steps;step++) {
+    size_t count=w->planes->count;
+    if (jump) {
+        for (size_t i=0;i<count;i++) {
+            MacroWorld *tile=w->planes->items[i];
+            bool here=player_tile==tile;
+            uint32_t surface=tile->surface_revision,farms=qlcg_civ_farms_revision(tile);
+            uint32_t territory=tile->territory_revision,caravans=tile->caravan_revision;
+            tile->plant_calendar=w->plant_calendar;
+            simulate_tile(tile,unix_ms,cur_day,here?(int)floor(x/CHUNK_SIZE):tile->civ_spawn_cx,
+                          here?(int)floor(z/CHUNK_SIZE):tile->civ_spawn_cz,here,true,tile==w,host);
+            if (tile==w) continue;
+            if (tile->surface_revision!=surface || qlcg_civ_farms_revision(tile)!=farms)
+                qlcg_civ_economy_invalidate_farms(w,tile->surface_revision!=surface);
+            if (tile->territory_revision!=territory) w->territory_revision++;
+            if (tile->caravan_revision!=caravans) w->caravan_revision++;
+        }
+        return;
+    }
+    struct {
+        MacroWorld *tile;
+        int cx,cz,stop;
+        uint32_t surface,farms,territory,caravans;
+        bool here;
+    } selected[9];
+    selected[0].tile=w;
+    size_t used=1;
+    if (player_tile && player_tile!=w) selected[used++].tile=(MacroWorld *)player_tile;
+    for (size_t scanned=0;scanned<count && used<9;scanned++) {
         MacroWorld *tile=w->planes->items[(cursor++)%count];
-        if (tile==w) continue;
-        uint32_t surface=tile->surface_revision,farms=qlcg_civ_farms_revision(tile),territory=tile->territory_revision;
-        uint32_t camps=tile->caravan_revision;
+        if (tile!=w && tile!=player_tile) selected[used++].tile=tile;
+    }
+    for (size_t i=0;i<used;i++) {
+        MacroWorld *tile=selected[i].tile;
+        bool here=selected[i].here=tile==player_tile;
+        selected[i].cx=here?(int)floor(x/CHUNK_SIZE):tile->civ_spawn_cx;
+        selected[i].cz=here?(int)floor(z/CHUNK_SIZE):tile->civ_spawn_cz;
+        selected[i].surface=tile->surface_revision;
+        selected[i].farms=qlcg_civ_farms_revision(tile);
+        selected[i].territory=tile->territory_revision;
+        selected[i].caravans=tile->caravan_revision;
         tile->plant_calendar=w->plant_calendar;
-        simulate_tile(tile,unix_ms,cur_day,player_tile==tile?(int)floor(x/CHUNK_SIZE):tile->civ_spawn_cx,
-                      player_tile==tile?(int)floor(z/CHUNK_SIZE):tile->civ_spawn_cz,player_tile==tile,jump,false,host);
-        if (tile->surface_revision!=surface || qlcg_civ_farms_revision(tile)!=farms)
-            qlcg_civ_economy_invalidate_farms(w,tile->surface_revision!=surface);
-        if (tile->territory_revision!=territory) w->territory_revision++;
-        if (tile->caravan_revision!=camps) w->caravan_revision++;
+        if (tile->last_civ_day==INT_MIN)
+            simulate_tile(tile,unix_ms,cur_day,selected[i].cx,selected[i].cz,here,false,i==0,host);
+        int budget=qlcg_governance_batch(tile,selected[i].cx,selected[i].cz,here);
+        int64_t end=(int64_t)tile->last_civ_day+budget;
+        selected[i].stop=end<cur_day?(int)end:cur_day;
+    }
+    for (;;) {
+        int day=INT_MAX;
+        for (size_t i=0;i<used;i++) {
+            int settled=selected[i].tile->last_civ_day;
+            if (settled!=INT_MIN && settled<selected[i].stop && settled+1<day) day=settled+1;
+        }
+        if (day==INT_MAX) break;
+        double time=day==cur_day?unix_ms:(double)day*86400000.;
+        for (size_t i=0;i<used;i++) {
+            MacroWorld *tile=selected[i].tile;
+            if (tile->last_civ_day>=day || day>selected[i].stop) continue;
+            simulate_tile(tile,time,day,selected[i].cx,selected[i].cz,selected[i].here,false,i==0,host);
+            if (tile->last_civ_day<day) selected[i].stop=tile->last_civ_day;
+        }
+        for (size_t i=0;i<used;i++) if (selected[i].tile->last_civ_day==day)
+            qlcg_governance_diplomacy_day(selected[i].tile,day);
+    }
+    for (size_t i=0;i<used;i++) {
+        MacroWorld *tile=selected[i].tile;
+        if (tile->last_civ_day==cur_day && (tile->last_civ_enabled!=tile->opt.artificial_enabled ||
+            !tile->life_clock_ready || tile->life_minute!=(int64_t)floor(unix_ms/60000.)))
+            simulate_tile(tile,unix_ms,cur_day,selected[i].cx,selected[i].cz,selected[i].here,false,i==0,host);
+        if (!i) continue;
+        if (tile->surface_revision!=selected[i].surface || qlcg_civ_farms_revision(tile)!=selected[i].farms)
+            qlcg_civ_economy_invalidate_farms(w,tile->surface_revision!=selected[i].surface);
+        if (tile->territory_revision!=selected[i].territory) w->territory_revision++;
+        if (tile->caravan_revision!=selected[i].caravans) w->caravan_revision++;
     }
 }
 

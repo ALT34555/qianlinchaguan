@@ -62,15 +62,6 @@ static float pose_frame(float phase) {
     return phase * QLCG_DOLL_FRAME_COUNT;
 }
 
-static void sample_bone(QlcgDollAction action, float frame, int bone, float p[3], float q[4]) {
-    int a = (int)frame, b = (a + 1) % QLCG_DOLL_FRAME_COUNT;
-    float t = frame - a;
-    const float *pa = doll_poses[doll_frames[action][a][bone]];
-    const float *pb = doll_poses[doll_frames[action][b][bone]];
-    for (int k = 0; k < 3; k++) p[k] = pa[k] + (pb[k]-pa[k])*t;
-    interpolate(pa+3, pb+3, t, q);
-}
-
 typedef struct { float hips,thigh,shin; } ChairPose;
 enum { BONE_ROOT,BONE_HIPS,BONE_SPINE,BONE_CHEST,BONE_NECK,BONE_HEAD,BONE_HAIR,
        BONE_LEFT_SHOULDER,BONE_LEFT_ARM,BONE_LEFT_ELBOW,BONE_LEFT_HAND,
@@ -168,28 +159,28 @@ typedef struct {
 } SeatedMotion;
 
 static const QlcgDollSeatInfo seat_info[QLCG_SIT_COUNT] = {
-    [QLCG_SIT_CHAIR_1]={"sit_1","坐1",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CHAIR_2]={"sit_2","坐2",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CHAIR_3]={"sit_3","坐3",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CHAIR_4]={"sit_4","坐4",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CHAIR_5]={"sit_5","坐5",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CHAIR_6]={"sit_6","坐6",QLCG_SEAT_CHAIR},
-    [QLCG_SIT_CROSS_1]={"cross_1","盘腿坐1",QLCG_SEAT_GROUND},
-    [QLCG_SIT_CROSS_2]={"cross_2","盘腿坐2",QLCG_SEAT_GROUND},
-    [QLCG_SIT_CROSS_3]={"cross_3","盘腿坐3",QLCG_SEAT_GROUND},
-    [QLCG_SIT_KNEEL_1]={"kneel_1","跪坐1",QLCG_SEAT_GROUND},
-    [QLCG_SIT_KNEEL_2]={"kneel_2","跪坐2",QLCG_SEAT_GROUND},
-    [QLCG_SIT_KNEEL_3]={"kneel_3","跪坐3",QLCG_SEAT_GROUND},
-    [QLCG_SIT_CASUAL_1]={"casual_1","随意坐1",QLCG_SEAT_GROUND},
-    [QLCG_SIT_CASUAL_2]={"casual_2","随意坐2",QLCG_SEAT_GROUND},
-    [QLCG_SIT_CASUAL_3]={"casual_3","随意坐3",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CHAIR_1]={"pose_sit_chair_1_upright","坐姿_椅坐_1_端坐",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CHAIR_2]={"pose_sit_chair_2_wide","坐姿_椅坐_2_岔腿",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CHAIR_3]={"pose_sit_chair_3_cross_l","坐姿_椅坐_3_左倾翘腿",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CHAIR_4]={"pose_sit_chair_4_cross_r","坐姿_椅坐_4_右倾翘腿",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CHAIR_5]={"pose_sit_chair_5_perch_l","坐姿_椅坐_5_单足搭椅",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CHAIR_6]={"pose_sit_chair_6_squat","坐姿_椅坐_6_蹲坐椅面",QLCG_SEAT_CHAIR},
+    [QLCG_SIT_CROSS_1]={"pose_ground_cross_1_normal","坐姿_盘腿_1_常盘",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CROSS_2]={"pose_ground_cross_2_lotus","坐姿_盘腿_2_合掌禅坐",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CROSS_3]={"pose_ground_cross_3_loose","坐姿_盘腿_3_舒足",QLCG_SEAT_GROUND},
+    [QLCG_SIT_KNEEL_1]={"pose_ground_kneel_1_formal","坐姿_跪坐_1_正襟危坐",QLCG_SEAT_GROUND},
+    [QLCG_SIT_KNEEL_2]={"pose_ground_kneel_2_lean_l","坐姿_跪坐_2_向左斜倚",QLCG_SEAT_GROUND},
+    [QLCG_SIT_KNEEL_3]={"pose_ground_kneel_3_lean_r","坐姿_跪坐_3_向右斜倚",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CASUAL_1]={"pose_ground_casual_1_stretch","坐姿_随意_1_双腿伸直",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CASUAL_2]={"pose_ground_casual_2_tuck_l","坐姿_随意_2_屈左伸右",QLCG_SEAT_GROUND},
+    [QLCG_SIT_CASUAL_3]={"pose_ground_casual_3_tuck_r","坐姿_随意_3_屈右伸左",QLCG_SEAT_GROUND},
 };
 
 static const SeatStyle seat_styles[QLCG_SIT_COUNT] = {
     [QLCG_SIT_CHAIR_1]={
         .hips={0,.095f,-.035f}, .pitch=.10f,
-        .legs={{{.13f,.062f,.39f},{.14f,.54f,.45f},0,.06f},
-               {{-.13f,.062f,.39f},{-.14f,.54f,.45f},0,-.06f}},
+        .legs={{{.13f,.062f,.39f},{.14f,.54f,.45f},0,.11f},
+               {{-.13f,.062f,.39f},{-.14f,.54f,.45f},0,-.085f}},
         .hands={{.16f,.19f,.27f},{-.16f,.19f,.27f}},
     },
     [QLCG_SIT_CHAIR_2]={
@@ -200,20 +191,20 @@ static const SeatStyle seat_styles[QLCG_SIT_COUNT] = {
     },
     [QLCG_SIT_CHAIR_3]={
         .hips={.026f,.10f,-.035f}, .pitch=.08f, .roll=-.28f,
-        .legs={{{-.21f,.27f,.54f},{-.015f,.71f,.36f},.48f,-.23f},
+        .legs={{{-.27f,.31f,.48f},{-.095f,.75f,.39f},.25f,-.23f},
                {{-.115f,.062f,.40f},{-.15f,.54f,.45f},0,-.08f}},
-        .hands={{.31f,.13f,-.03f},{-.045f,.25f,.28f}},
+        .hands={{.26f,.16f,.10f},{-.045f,.25f,.28f}},
     },
     [QLCG_SIT_CHAIR_5]={
         .hips={0,.10f,-.075f}, .pitch=.15f, .roll=-.08f,
-        .legs={{{.12f,.062f,.055f},{.22f,1.02f,.47f},0,.08f,0,true},
+        .legs={{{.12f,.062f,.055f},{.22f,1.02f,.47f},.07f,.12f,0,true},
                {{-.12f,.062f,.41f},{-.15f,.54f,.45f},0,-.08f}},
-        .hands={{.16f,.44f,.27f},{-.16f,.19f,.24f}},
+        .hands={{.115f,.36f,.25f},{-.16f,.19f,.24f}},
     },
     [QLCG_SIT_CHAIR_6]={
         .hips={0,.255f,-.065f}, .pitch=.49f,
-        .legs={{{.126f,.062f,.075f},{.20f,1.02f,.50f},0,.14f,0,true},
-               {{-.126f,.062f,.075f},{-.20f,1.02f,.50f},0,-.14f,0,true}},
+        .legs={{{.126f,.062f,.075f},{.20f,1.02f,.50f},.095f,.20f,0,true},
+               {{-.126f,.062f,.075f},{-.20f,1.02f,.50f},.095f,-.20f,0,true}},
         .hands={{.17f,.37f,.30f},{-.17f,.37f,.30f}},
     },
     [QLCG_SIT_CROSS_1]={
@@ -224,9 +215,9 @@ static const SeatStyle seat_styles[QLCG_SIT_COUNT] = {
     },
     [QLCG_SIT_CROSS_2]={
         .hips={0,.126f,-.07f}, .pitch=.26f,
-        .legs={{{.105f,.08f,.36f},{.48f,.24f,.32f},-.09f,-.35f,-1.34f},
-               {{-.105f,.08f,.36f},{-.48f,.24f,.32f},-.09f,.35f,1.34f}},
-        .hands={{.13f,.145f,.39f},{-.13f,.145f,.39f}},
+        .legs={{{-.042f,.217f,.115f},{.5f,.095f,.21f},-.14f,-1.04f,-1.62f},
+               {{.050f,.180f,.142f},{-.5f,.095f,.21f},-.14f,1.04f,1.62f}},
+        .hands={{.065f,.258f,.19f},{-.065f,.250f,.19f}},
     },
     [QLCG_SIT_CROSS_3]={
         .hips={0,.132f,-.10f}, .pitch=.34f,
@@ -235,27 +226,27 @@ static const SeatStyle seat_styles[QLCG_SIT_COUNT] = {
         .hands={{.21f,.28f,.28f},{-.20f,.27f,.30f}},
     },
     [QLCG_SIT_KNEEL_1]={
-        .hips={0,.246f,-.085f}, .pitch=.05f,
-        .legs={{{.125f,.068f,-.085f},{.14f,.08f,.46f},2.99f,.10f},
-               {{-.125f,.068f,-.085f},{-.14f,.08f,.46f},2.99f,-.10f}},
-        .hands={{.135f,.26f,.19f},{-.135f,.26f,.19f}},
+        .hips={0,.190f,-.160f}, .pitch=.04f,
+        .legs={{{.085f,.030f,-.158f},{.090f,.040f,.232f},2.57f,-.10f,.065f},
+               {{-.085f,.030f,-.158f},{-.090f,.040f,.232f},2.57f,.10f,-.065f}},
+        .hands={{.12f,.213f,.090f},{-.12f,.213f,.090f}},
     },
     [QLCG_SIT_KNEEL_2]={
-        .hips={.085f,.24f,-.085f}, .pitch=.16f, .roll=-.44f,
-        .legs={{{.20f,.068f,-.087f},{.24f,.08f,.46f},2.96f,.19f},
-               {{-.07f,.068f,-.092f},{-.094f,.08f,.43f},2.99f,.10f}},
+        .hips={.085f,.22f,-.085f}, .pitch=.16f, .roll=-.44f,
+        .legs={{{.20f,.026f,-.087f},{.24f,.08f,.46f},2.75f,.19f},
+               {{-.07f,.027f,-.092f},{-.094f,.08f,.43f},2.79f,.10f}},
         .hands={{.47f,.04f,.045f},{.025f,.25f,.19f}}, .hands_on_floor=1,
     },
     [QLCG_SIT_CASUAL_1]={
         .hips={0,.132f,-.10f}, .pitch=-.31f,
-        .legs={{{.150f,.076f,.696f},{.15f,.23f,.34f},-.32f,.13f},
-               {{-.150f,.076f,.696f},{-.15f,.23f,.34f},-.32f,-.13f}},
+        .legs={{{.150f,.076f,.696f},{.15f,.23f,.34f},-.57f,.21f,-.06f},
+               {{-.150f,.076f,.696f},{-.15f,.23f,.34f},-.49f,-.18f,.05f}},
         .hands={{.28f,.025f,-.22f},{-.28f,.025f,-.22f}}, .hands_on_floor=3,
     },
     [QLCG_SIT_CASUAL_2]={
         .hips={0,.135f,-.10f}, .pitch=-.18f, .roll=.10f,
         .legs={{{.205f,.062f,.30f},{.27f,.49f,.20f},0,.13f},
-               {{-.150f,.076f,.696f},{-.15f,.23f,.34f},-.32f,-.13f}},
+               {{-.150f,.076f,.696f},{-.15f,.23f,.34f},-.54f,-.20f,.055f}},
         .hands={{.19f,.44f,.15f},{-.32f,.025f,-.15f}}, .hands_on_floor=2,
     },
 };
@@ -270,6 +261,34 @@ static void seat_rotation(float pitch,float yaw,float roll,float q[4]) {
     float sz=sinf(roll*.5f),cz=cosf(roll*.5f);
     q[0]=sx*cy*cz+cx*sy*sz;q[1]=cx*sy*cz-sx*cy*sz;
     q[2]=cx*cy*sz-sx*sy*cz;q[3]=cx*cy*cz+sx*sy*sz;
+}
+
+static void resting_bone(int bone,float q[4]) {
+    float side=bone<BONE_RIGHT_SHOULDER?1.f:-1.f;
+    if (bone==BONE_SPINE) seat_rotation(-.067f,0,0,q);
+    if (bone==BONE_HEAD) seat_rotation(.03f,.15f,0,q);
+    if (bone==BONE_LEFT_ARM || bone==BONE_RIGHT_ARM) seat_rotation(.17f,0,side*.135f,q);
+    if (bone==BONE_LEFT_ELBOW || bone==BONE_RIGHT_ELBOW) seat_rotation(-.19f,side*.09f,-side*.08f,q);
+    if (bone==BONE_LEFT_HAND || bone==BONE_RIGHT_HAND) seat_rotation(.015f,-side*.58f,0,q);
+    if (bone==BONE_LEFT_FOOT) seat_rotation(.43f,.07f,-.14f,q);
+    if (bone==BONE_RIGHT_FOOT) seat_rotation(.48f,-.06f,.12f,q);
+}
+
+static void sample_bone(QlcgDollAction action, float frame, int bone, float p[3], float q[4]) {
+    int a = (int)frame, b = (a + 1) % QLCG_DOLL_FRAME_COUNT;
+    float t = frame - a;
+    const float *pa = doll_poses[doll_frames[action][a][bone]];
+    const float *pb = doll_poses[doll_frames[action][b][bone]];
+    for (int k = 0; k < 3; k++) p[k] = pa[k] + (pb[k]-pa[k])*t;
+    interpolate(pa+3, pb+3, t, q);
+    if (action==QLCG_DOLL_SLEEP) resting_bone(bone,q);
+    if ((action==QLCG_DOLL_IDLE || action==QLCG_DOLL_WORK) &&
+        (bone==BONE_LEFT_FOOT || bone==BONE_RIGHT_FOOT)) {
+        float half_yaw=bone==BONE_LEFT_FOOT?.065f:-.05f;
+        float c=cosf(half_yaw), s=sinf(half_yaw), x=q[0], y=q[1];
+        q[0]=x*c-q[2]*s; q[2]=q[2]*c+x*s;
+        q[1]=y*c+q[3]*s; q[3]=q[3]*c-y*s;
+    }
 }
 
 static void limb_frame(const float origin[3],const float end[3],float out[16]) {
@@ -342,35 +361,89 @@ static void seat_limb(const SeatedMotion *motion,int bone,float world[QLCG_DOLL_
         target[1]=hand[1]*motion->legs;
         if (!(motion->style->hands_on_floor&(1u<<index))) target[1]+=motion->height;
         target[2]=hand[2]*motion->legs;
-        pole[0]=target[0]+.24f*side_sign;
-        pole[1]=target[1]+.13f;
+        int floor_hand = (motion->style->hands_on_floor & (1u << index)) != 0;
+        pole[0]=target[0]+(floor_hand?.07f:.24f)*side_sign;
+        pole[1]=floor_hand?target[1]+.15f:fminf(target[1]+.13f, world[bone][13]-.08f);
         pole[2]=target[2]-.21f;
         seated_limb(world+bone,target,pole,.24f*motion->arms,.21f*motion->arms);
-        memcpy(world[bone+2],world[bone+1],sizeof(world[bone+2]));
-        memcpy(world[bone+2]+12,target,sizeof(target));
+        if (motion->style->hands_on_floor&(1u<<index)) {
+            /* 掌心平贴地面并微外展 */
+            float dir_z = target[2] < -.05f ? -.42f : .28f;
+            float dir_x = side_sign * sqrtf(1.0f - dir_z * dir_z);
+            float x_axis[3] = {0, side_sign, 0};
+            float y_axis[3] = {-dir_x, 0, -dir_z};
+            float z_axis[3] = {
+                x_axis[1]*y_axis[2] - x_axis[2]*y_axis[1],
+                x_axis[2]*y_axis[0] - x_axis[0]*y_axis[2],
+                x_axis[0]*y_axis[1] - x_axis[1]*y_axis[0]
+            };
+            qlcg_mat4_identity(world[bone+2]);
+            for (int i=0;i<3;i++) {
+                world[bone+2][i] = x_axis[i];
+                world[bone+2][4+i] = y_axis[i];
+                world[bone+2][8+i] = z_axis[i];
+                world[bone+2][12+i] = target[i];
+            }
+        } else {
+            /* 腕部自然内旋搭放腿膝 */
+            bool cross2 = motion->style == &seat_styles[QLCG_SIT_CROSS_2];
+            bool chair5_knee = motion->style == &seat_styles[QLCG_SIT_CHAIR_5] && index == 0;
+            bool chair3_hip = motion->style == &seat_styles[QLCG_SIT_CHAIR_3] && index == 0;
+            float pronate = (cross2 ? -.82f : chair3_hip ? 1.25f : .95f) * (-side_sign);
+            float wrist_pitch = chair5_knee ? -.18f : chair3_hip ? -.12f : cross2 ? .06f : -.06f;
+            float local[16];
+            seat_rotation(wrist_pitch, pronate, -.08f * side_sign, q);
+            compose((float[3]){0,0,0}, q, local);
+            qlcg_mat4_mul(world[bone+1], local, world[bone+2]);
+            memcpy(world[bone+2]+12,target,sizeof(target));
+        }
+        /* 前臂分担旋前防腕部扭绞 */
+        const float *fa = world[bone+1], *ha = world[bone+2];
+        float r00=0, r02=0, r20=0, r22=0;
+        for (int k=0;k<3;k++) {
+            r00 += fa[k]*ha[k];
+            r02 += fa[k]*ha[8+k];
+            r20 += fa[8+k]*ha[k];
+            r22 += fa[8+k]*ha[8+k];
+        }
+        float twist = atan2f(r02 - r20, r00 + r22);
+        float roll = .68f * twist, c = cosf(roll), s = sinf(roll);
+        for (int k=0;k<3;k++) {
+            float x = world[bone+1][k], z = world[bone+1][8+k];
+            world[bone+1][k] = c * x - s * z;
+            world[bone+1][8+k] = s * x + c * z;
+        }
     }
 }
 
 static void gesture_bone(QlcgDollAction action,int bone,float wave,float lift,float q[4]) {
     if(action==QLCG_DOLL_SIGNAL) {
-        if(bone==BONE_RIGHT_ARM) seat_rotation(-.30f-1.70f*lift,-.24f,-.23f-.22f*lift,q);
+        if(bone==BONE_RIGHT_SHOULDER) seat_rotation(-.06f*lift,-.08f*lift,-.28f*lift,q);
+        if(bone==BONE_RIGHT_ARM) seat_rotation(-.28f-1.46f*lift,-.22f,-.16f-.10f*lift,q);
         if(bone==BONE_RIGHT_ELBOW) seat_rotation(-.42f-.35f*lift,0,0,q);
+        if(bone==BONE_RIGHT_HAND) seat_rotation(0,.28f,.18f*wave,q);
         if(bone==BONE_HEAD) seat_rotation(-.10f*lift,.22f*wave,0,q);
     } else if(action==QLCG_DOLL_SURVEY) {
         if(bone==BONE_CHEST) seat_rotation(0,.18f*wave,0,q);
         if(bone==BONE_HEAD) seat_rotation(-.13f,.42f*wave,0,q);
-        if(bone==BONE_RIGHT_ARM) seat_rotation(-1.51f,-.21f,-.31f,q);
-        if(bone==BONE_RIGHT_ELBOW) seat_rotation(-1.46f,0,.30f,q);
+        if(bone==BONE_RIGHT_SHOULDER) seat_rotation(-.06f,-.10f,-.22f,q);
+        if(bone==BONE_RIGHT_ARM) seat_rotation(-1.25f,-.20f,0,q);
+        if(bone==BONE_RIGHT_ELBOW) seat_rotation(-1.62f,0,.72f,q);
+        if(bone==BONE_RIGHT_HAND) seat_rotation(.18f,.95f,.24f,q);
     } else if(action==QLCG_DOLL_GUARD) {
         if(bone==BONE_HEAD) seat_rotation(-.07f,.31f*wave,0,q);
         if(bone==BONE_LEFT_ELBOW || bone==BONE_RIGHT_ELBOW) seat_rotation(-.23f,0,0,q);
+        if(bone==BONE_LEFT_HAND) seat_rotation(-.06f,-.52f,-.06f,q);
+        if(bone==BONE_RIGHT_HAND) seat_rotation(-.06f,.52f,.06f,q);
     } else if(action==QLCG_DOLL_CRAFT) {
         if(bone==BONE_SPINE) seat_rotation(.26f+.06f*wave,0,0,q);
         if(bone==BONE_HEAD) seat_rotation(.22f,-.15f,0,q);
         if(bone==BONE_LEFT_ARM) seat_rotation(-.62f,.11f,.16f,q);
         if(bone==BONE_LEFT_ELBOW) seat_rotation(-.84f,0,0,q);
+        if(bone==BONE_LEFT_HAND) seat_rotation(.06f,.32f,-.10f,q);
         if(bone==BONE_RIGHT_ARM) seat_rotation(-.70f-.46f*lift,-.11f,-.14f,q);
         if(bone==BONE_RIGHT_ELBOW) seat_rotation(-.46f-.80f*lift,0,0,q);
+        if(bone==BONE_RIGHT_HAND) seat_rotation(.18f-.42f*lift,.16f,.08f,q);
     }
 }
 

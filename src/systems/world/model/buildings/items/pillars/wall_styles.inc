@@ -2,13 +2,12 @@ static const struct {
     const char *wall_id;
     int pillar;
 } wall_pillars[] = {
-    {"item_walls_bracedwall_1", HAND_PILLAR_BAMBOO},
     {"item_walls_copingwall_1", HAND_PILLAR_BLUE_BRICK},
     {"item_walls_courtyardwall_1", HAND_PILLAR_DARK_TIMBER},
-    {"item_walls_framedwall_1", HAND_PILLAR_INDIGO_TIMBER},
     {"item_walls_plinthwall_1", HAND_PILLAR_BLUE_BRICK},
     {"item_walls_simplewall_1", HAND_PILLAR_DARK_TIMBER},
     {"item_walls_wainscotwall_1", HAND_PILLAR_BLUE_BRICK},
+#include <systems/world/model/buildings/items/pillars/farmstead_wall_styles.inc>
 };
 
 int qlcg_building_item_wall_pillar(int wall_handle) {

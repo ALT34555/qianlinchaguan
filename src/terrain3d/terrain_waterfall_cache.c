@@ -9,6 +9,7 @@ int qlcg_waterfall_prepare(TerrainChunkGPU *gpu,const RegionData *c,bool cave) {
     const MacroWorld *w=c->water_world;
     if(!w || (!cave && c->water_form==WATER_FORM_CUTOFF))return 0;
     uint32_t water=qlcg_cave_water_chunk_revision(c);
+    uint32_t surface=qlcg_world_terrain_revision(w);
     if(w->planes){
         for(int corner=0;corner<4;corner++){
             double x=c->center_x+(corner&1?16:-16),z=c->center_z+(corner&2?16:-16);
@@ -18,7 +19,7 @@ int qlcg_waterfall_prepare(TerrainChunkGPU *gpu,const RegionData *c,bool cave) {
     }
     if(!gpu->falls.ready || (cave && !gpu->falls.caves) || gpu->falls.water!=water ||
        gpu->falls.ice!=c->ice_revision || gpu->falls.mesh!=c->mesh_revision ||
-       gpu->falls.surface!=w->surface_revision || gpu->falls.delta!=w->delta_version){
+       gpu->falls.surface!=surface || gpu->falls.delta!=w->delta_version){
         WaterfallMesh mesh={0};
         TerrainWaterImpact curtain_impacts[QLCG_CAVE_CHUNK_MAX]={0};
         float widths[QLCG_CAVE_CHUNK_MAX]={0};
@@ -52,7 +53,7 @@ int qlcg_waterfall_prepare(TerrainChunkGPU *gpu,const RegionData *c,bool cave) {
         memcpy(gpu->falls.curtain_impacts,curtain_impacts,sizeof(curtain_impacts));
         memcpy(gpu->falls.widths,widths,sizeof(widths));
         gpu->falls.ice=c->ice_revision;gpu->falls.mesh=c->mesh_revision;gpu->falls.water=water;
-        gpu->falls.surface=w->surface_revision;gpu->falls.delta=w->delta_version;
+        gpu->falls.surface=surface;gpu->falls.delta=w->delta_version;
         gpu->falls.caves=cave;gpu->falls.ready=true;
     }
     return cave?gpu->falls.count:gpu->falls.stream_count;

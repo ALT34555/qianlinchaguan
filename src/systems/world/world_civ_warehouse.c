@@ -1,4 +1,5 @@
 #include "world_civ_internal.h"
+#include "world_governance_internal.h"
 #include "world_road_internal.h"
 #include "world_claims.h"
 #include "world_lot.h"
@@ -172,6 +173,86 @@ bool qlcg_civ_warehouse_rebuild_ore_stock(CivHousehold *h) {
     return true;
 }
 
+bool qlcg_civ_clone_ledger(CivHousehold *out,const CivHousehold *source) {
+    *out=*source;
+    out->stock=NULL;out->warehouse=NULL;out->warehouse_capacity=0;
+    if (source->stock_count) {
+        out->stock=malloc(source->stock_count*sizeof(*out->stock));
+        if (!out->stock) return false;
+        memcpy(out->stock,source->stock,source->stock_count*sizeof(*out->stock));
+    }
+    if (!qlcg_civ_warehouse_reserve(out,source->warehouse_count)) {
+        free(out->stock);out->stock=NULL;
+        return false;
+    }
+    if (source->warehouse_count)
+        memcpy(out->warehouse,source->warehouse,source->warehouse_count*sizeof(*out->warehouse));
+    return true;
+}
+
+bool qlcg_civ_merge_ledger(CivHousehold *target,const CivHousehold *source) {
+    if (target->food>QLCG_CIV_RESOURCE_MAX-source->food ||
+        target->materials>QLCG_CIV_RESOURCE_MAX-source->materials ||
+        target->energy>QLCG_CIV_RESOURCE_MAX-source->energy) return false;
+
+    for (size_t i=0;i<source->warehouse_count;i++) {
+        const QlcgWarehouseEntry *entry=source->warehouse+i;
+        if (!warehouse_insert(target,entry->id,entry->count,entry->wear,false)) return false;
+        bool found=false;
+        int at=warehouse_pos(target,entry->id,entry->wear,&found);
+        target->warehouse[at].player_count+=entry->player_count;
+        target->warehouse[at].flags|=entry->flags;
+    }
+    for (unsigned i=0;i<source->stock_count;i++) {
+        const QlcgCivStockEntry *entry=source->stock+i;
+        if (entry->kind==CIV_RARE_ITEM && qlcg_civ_ore_item_id(entry->id)) continue;
+        if (!qlcg_civ_stock_change_raw(target,entry->kind,entry->id,entry->amount)) return false;
+    }
+    if (!qlcg_civ_warehouse_rebuild_ore_stock(target)) return false;
+    target->food+=source->food;target->materials+=source->materials;target->energy+=source->energy;
+    int next=0;
+    for (int i=0;i<QLCG_CIV_FARMS;i++) {
+        if (!source->farms[i].active) continue;
+        while (next<QLCG_CIV_FARMS && target->farms[next].active) next++;
+        if (next==QLCG_CIV_FARMS) break;
+        target->farms[next++]=source->farms[i];
+    }
+    return true;
+}
+
+static bool merge_inventory_position(CivHousehold *target,Inventory *inventory,InventoryPosition position) {
+    InventoryItem item=INV_ITEM_NONE;
+    uint16_t wear=0;
+    unsigned amount=inventory_take_stack(inventory,position,0,&item,&wear);
+    if (!amount) return true;
+    const InventoryItemInfo *info=inventory_item_info(item);
+    return info && warehouse_credit(target,info->id,amount,wear,false);
+}
+
+bool qlcg_civ_merge_detached_stores(CivHousehold *target,const QlcgDollLifeCamp *camp) {
+    const QlcgCaravan *party=&camp->caravan;
+    if (target->food>QLCG_CIV_RESOURCE_MAX-party->food ||
+        target->energy>QLCG_CIV_RESOURCE_MAX-party->energy ||
+        target->materials>QLCG_CIV_RESOURCE_MAX-party->center_paid) return false;
+    target->food+=party->food;target->energy+=party->energy;target->materials+=party->center_paid;
+    if ((party->packed_flag && !warehouse_credit(target,"core:flag",1,0,false)) ||
+        (party->copper_ore && !qlcg_civ_warehouse_change_ore(target,"ore.copper",party->copper_ore)) ||
+        (party->iron_ore && !qlcg_civ_warehouse_change_ore(target,"ore.iron",party->iron_ore))) return false;
+
+    for (int slot=0;slot<QLCG_LIFE_RESIDENTS;slot++) if (camp->reclaim_slots&(1u<<slot)) {
+        Inventory inv=camp->residents[slot].inventory;
+        for (int grid=INV_GRID_POCKET;grid>=INV_GRID_PACK;grid--) {
+            int cols,rows;
+            inventory_grid_dimensions(&inv,grid,&cols,&rows);
+            for (int y=0;y<rows;y++) for (int x=0;x<cols;x++)
+                if (!merge_inventory_position(target,&inv,(InventoryPosition){x,y,grid})) return false;
+        }
+        for (int gear=INV_SLOT_COUNT-1;gear>=0;gear--)
+            if (!merge_inventory_position(target,&inv,(InventoryPosition){.slot=gear})) return false;
+    }
+    return true;
+}
+
 void qlcg_world_set_active_host(MacroWorld *root,QlcgDollRef host) {
     if (!root || (!host.id && !root->active_host.id) || qlcg_doll_ref_equal(&root->active_host,&host)) return;
     root->active_host=host;
@@ -257,39 +338,6 @@ unsigned qlcg_civ_warehouse_withdraw(MacroWorld *w,const TerritoryFaction *f,Inv
     *inv=next;
     w->civ_economy->revision++;
     return given;
-}
-
-bool qlcg_civ_warehouse_fold_inventory(CivHousehold *h,const Inventory *inv) {
-    struct { const char *id; uint16_t count,wear; } applied[INV_CELL_COUNT];
-    unsigned used=0;
-    for (int i=0;i<INV_SLOT_COUNT;i++) {
-        const InventoryItemInfo *info=inventory_item_info(inventory_equipped(inv,(InventorySlot)i));
-        if (!info) continue;
-        if (!warehouse_insert(h,info->id,1,inv->wear[i],false)) goto rollback;
-        applied[used].id=info->id;applied[used].count=1;applied[used++].wear=inv->wear[i];
-    }
-    for (int grid=INV_GRID_POCKET;grid>=INV_GRID_PACK;grid--) {
-        int cols,rows;
-        inventory_grid_dimensions(inv,grid,&cols,&rows);
-        for (int y=0;y<rows;y++) for (int x=0;x<cols;x++) {
-            const InventoryItemInfo *info=inventory_item_info(inventory_grid_item(inv,grid,x,y));
-            if (!info) continue;
-            InventoryPosition pos={x,y,grid};
-            uint16_t count=(uint16_t)inventory_quantity(inv,pos);
-            uint16_t wear=(uint16_t)inventory_anchor_wear(inv,pos);
-            if (!warehouse_insert(h,info->id,count,wear,false)) goto rollback;
-            applied[used].id=info->id;applied[used].count=count;applied[used++].wear=wear;
-        }
-    }
-    return true;
-rollback:
-    while (used) {
-        --used;
-        bool found;
-        int at=warehouse_pos(h,applied[used].id,applied[used].wear,&found);
-        warehouse_deduct(h,at,applied[used].count,0);
-    }
-    return false;
 }
 
 bool qlcg_civ_warehouse_reclaim_inventory(MacroWorld *w,const TerritoryFaction *f,Inventory *inv) {
@@ -393,7 +441,7 @@ static void consume_entry(DeficitAvail *avail,const InventoryItemInfo *info,
 }
 
 static bool deficit_pass(CivHousehold *h,int need_food,int need_mat,int need_en,bool allow_player,
-                         MacroWorld *w,bool partial,bool (*apply)(void *),void *context) {
+                         MacroWorld *w,bool partial,bool (*apply)(void *),void *context,uint32_t *public_remaining) {
     if (need_food<=0 && need_mat<=0 && need_en<=0) return !apply || apply(context);
     size_t n=h->warehouse_count;
     if (!n) return false;
@@ -460,23 +508,52 @@ static bool deficit_pass(CivHousehold *h,int need_food,int need_mat,int need_en,
         h->food=fc;h->materials=mc;h->energy=ec;
         w->civ_economy->revision++;
     }
+    if (public_remaining) for (size_t i=0;i<n;i++) public_remaining[i]=avail[i].total-avail[i].player;
     if (avail!=local) free(avail);
     return covered;
 }
 
 bool qlcg_civ_warehouse_can_cover(const MacroWorld *w,const TerritoryFaction *f,int need_food,int need_materials,int need_energy,bool allow_player) {
     CivHousehold *h=qlcg_civ_household_mut(w,f);
-    return h && deficit_pass(h,need_food,need_materials,need_energy,allow_player,NULL,false,NULL,NULL);
+    return h && deficit_pass(h,need_food,need_materials,need_energy,allow_player,NULL,false,NULL,NULL,NULL);
 }
 
 bool qlcg_civ_warehouse_convert_deficit(MacroWorld *w,const TerritoryFaction *f,int need_food,int need_materials,int need_energy,bool allow_player) {
     CivHousehold *h=qlcg_civ_household_mut(w,f);
-    return h && deficit_pass(h,need_food,need_materials,need_energy,allow_player,w,false,NULL,NULL);
+    return h && deficit_pass(h,need_food,need_materials,need_energy,allow_player,w,false,NULL,NULL,NULL);
 }
 
 bool qlcg_civ_warehouse_convert_if(MacroWorld *w,CivHousehold *h,int food,int materials,
                                   bool (*apply)(void *),void *context) {
-    return deficit_pass(h,food,materials,0,true,w,false,apply,context);
+    return deficit_pass(h,food,materials,0,true,w,false,apply,context,NULL);
+}
+
+size_t qlcg_gov_export_items(const MacroWorld *w,const TerritoryFaction *f,
+                            const QlcgGovResource *base,QlcgGovResource *rows,size_t cap) {
+    CivHousehold *h=qlcg_civ_household_mut(w,f);
+    if (!h || !cap || !h->warehouse_count) return 0;
+    size_t n=h->warehouse_count;
+    uint32_t local[64],*remain=n<=64?local:malloc(n*sizeof(*remain));
+    if (!remain) return 0;
+    for (size_t i=0;i<n;i++) remain[i]=h->warehouse[i].count-h->warehouse[i].player_count;
+    deficit_pass(h,base[GOV_FOOD].need,base[GOV_MATERIALS].need,base[GOV_ENERGY].need,
+        false,NULL,false,NULL,NULL,remain);
+    size_t used=0;
+    for (size_t i=0;i<n;) {
+        const char *id=h->warehouse[i].id;
+        uint64_t stock=0,available=0;
+        do {
+            stock+=h->warehouse[i].count-h->warehouse[i].player_count;
+            available+=remain[i++];
+        } while (i<n && !strcmp(id,h->warehouse[i].id));
+        if (!stock || used>=cap) continue;
+        QlcgGovResource *row=rows+used++;
+        *row=(QlcgGovResource){.item=true,.stock=(int)(stock>INT_MAX?INT_MAX:stock),
+            .exportable=(int)(available>INT_MAX?INT_MAX:available),.next_harvest=INT_MAX};
+        memcpy(row->id,id,strlen(id)+1);
+    }
+    if (remain!=local) free(remain);
+    return used;
 }
 
 bool qlcg_civ_leader_logistics(MacroWorld *w,const TerritoryFaction *f,int daily_food,int daily_energy) {
@@ -487,12 +564,13 @@ bool qlcg_civ_leader_logistics(MacroWorld *w,const TerritoryFaction *f,int daily
     int ne=h->energy<daily_energy?daily_energy-h->energy:0;
     if ((nf>0 || ne>0) && h->warehouse_count) {
         int f0=h->food,e0=h->energy;
-        deficit_pass(h,nf,0,ne,true,w,true,NULL,NULL);
+        deficit_pass(h,nf,0,ne,true,w,true,NULL,NULL,NULL);
         if (h->food!=f0 || h->energy!=e0) changed=true;
     }
-    if (h->materials<16 && h->warehouse_count) {
+    int reserve=qlcg_governance_policies(w,f)&QLCG_FACTION_POLICY_MATERIALS?24:16;
+    if (h->materials<reserve && h->warehouse_count) {
         int m0=h->materials;
-        deficit_pass(h,0,16-h->materials,0,false,w,true,NULL,NULL);
+        deficit_pass(h,0,reserve-h->materials,0,false,w,true,NULL,NULL,NULL);
         if (h->materials!=m0) changed=true;
     }
     /* 留存底仓外超额折算（不动玩家物品） */
@@ -587,9 +665,9 @@ bool qlcg_civ_confirm_deficit(MacroWorld *w,TerritoryFaction *f,bool accept) {
         if (qlcg_civ_pay_cost(w,f,qlcg_civ_upgrade_cost(f->level),0,true,true,NULL,NULL)!=CIV_BLOCK_NONE)
             return false;
         double day=w->life_clock_ready ? w->life_minute/1440. : w->last_civ_day;
-        qlcg_flag_site_seed(w,f);
+        qlcg_community_center_seed(w,f);
         f->level++;w->territory_revision++;
-        qlcg_flag_sites_advance(w,day);
+        qlcg_community_centers_advance(w,day);
         if (f->level==4) qlcg_culture_evolve(w,f);
         return true;
     }
@@ -623,7 +701,7 @@ QlcgFactionAttention qlcg_civ_faction_attention(const MacroWorld *w,const Territ
     if (h && h->touch_serial && h->touch_serial+8>w->civ_economy->touch_clock) return CIV_ATTN_CONCERNED;
     const QlcgDollLifeCamp *camp=qlcg_doll_life_camp(w,f);
     if (camp) {
-        if (camp->caravan.members) return CIV_ATTN_CONCERNED;
+        if (qlcg_doll_away(camp)) return CIV_ATTN_CONCERNED;
         for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
             const QlcgDollLifeResident *r=&camp->residents[i];
             if (r->controlled || r->family_id || (r->id!=f->leader_id && (qlcg_doll_named(r) || r->clan.serial)))
@@ -635,7 +713,7 @@ QlcgFactionAttention qlcg_civ_faction_attention(const MacroWorld *w,const Territ
 
 static bool shortfall_for(const MacroWorld *w,const TerritoryFaction *f,QlcgCivCost cost,bool expansion,int *nf,int *nm) {
     const CivHousehold *h=qlcg_civ_household_mut(w,f);
-    if (!qlcg_civ_valid_flag(w,f) || !h) return false;
+    if (!qlcg_civ_has_community_center(w,f) || !h) return false;
     if (!expansion && f->level>=QLCG_CIV_LEVEL_MAX) return false;
     if (expansion && h->expanded>=h->population*4+f->level*8) return false;
     if (h->population<cost.population || h->starvation) return false;

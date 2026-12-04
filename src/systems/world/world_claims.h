@@ -2,7 +2,7 @@
 #define QLCG_WORLD_CLAIMS_H
 
 #include "planet_macro.h"
-enum { QLCG_FLAG_CHUNK = 2, QLCG_TERRITORY_CHUNK = 1, QLCG_MAX_CHUNK_CLAIMS = MAX_FACTIONS * 128 };
+enum { QLCG_CENTER_CHUNK = 2, QLCG_TERRITORY_CHUNK = 1, QLCG_MAX_CHUNK_CLAIMS = MAX_FACTIONS * 128 };
 typedef struct {
     int cx,cz;
     uint32_t next,prev;
@@ -27,10 +27,11 @@ void qlcg_claims_dispose(struct WorldClaims *claims);
 bool qlcg_claims_plan(MacroWorld *world,int cx,int cz,int faction,bool claimed);
 void qlcg_claims_apply_land(MacroWorld *world,int cx,int cz,int faction,bool claimed);
 bool qlcg_claims_add(MacroWorld *w,int cx,int cz,int faction,int type);
-bool qlcg_claims_relocate_flag(MacroWorld *w,int faction,int cx,int cz,int tx,int tz);
+bool qlcg_claims_transfer(MacroWorld *w,int cx,int cz,int from,int to,int type);
+bool qlcg_claims_relocate_center(MacroWorld *w,int faction,int cx,int cz,int tx,int tz);
 bool qlcg_claims_seed(MacroWorld *w,const TerritoryFaction *f);
-bool qlcg_claims_refresh_flag_cell(MacroWorld *w,int cell);
-bool qlcg_natural_flag_terrain(const MacroWorld *w,int cx,int cz);
+bool qlcg_claims_refresh_center_cell(MacroWorld *w,int cell);
+bool qlcg_natural_center_terrain(const MacroWorld *w,int cx,int cz);
 void qlcg_claims_remove_faction(MacroWorld *w,int faction,uint32_t day);
 bool qlcg_claims_release(MacroWorld *w,int cx,int cz,int faction);
 bool qlcg_claims_candidate(MacroWorld *w,int faction,int *cx,int *cz);

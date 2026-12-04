@@ -39,6 +39,11 @@ bool qlcg_chd_lot_swap(MacroWorld *w,int cx,int cz,ChdLotSnapshot *snapshot);
 void qlcg_chd_lot_reset(MacroWorld *w,int cx,int cz);
 void qlcg_chd_lot_clear_workbenches(MacroWorld *w,int cx,int cz);
 void qlcg_chd_lot_dispose(ChdLotSnapshot *snapshot);
+/* 坐标和位移以区块西北角为起点，单位为厘米。 */
+bool qlcg_chd_lot_has_placed(const MacroWorld *w,int cx,int cz);
+void qlcg_chd_lot_clear_placed(ChdLotSnapshot *tile,int x,int z,int width,int depth);
+bool qlcg_chd_lot_translate_placed(ChdLotSnapshot *to,const ChdLotSnapshot *from,
+                                  int x,int z,int width,int depth,int dx,int dz);
 enum { LOT_RAISE,LOT_LOWER,LOT_SMOOTH,LOT_FLAT,LOT_RECT,LOT_POND,LOT_FILL,LOT_GRASS,LOT_PATH,LOT_PAINT };
 typedef struct {
     int tool,material;

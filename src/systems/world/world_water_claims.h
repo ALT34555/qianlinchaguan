@@ -38,6 +38,7 @@ bool qlcg_water_can_claim(const MacroWorld *w,const QlcgWaterTarget *target,int 
 bool qlcg_water_expansion_candidate(const MacroWorld *w,int faction,QlcgWaterTarget *out);
 int qlcg_water_override(const MacroWorld *w,const QlcgWaterTarget *target);
 bool qlcg_water_set(MacroWorld *w,const QlcgWaterTarget *target,int faction);
+void qlcg_water_transfer_faction(MacroWorld *w,int from,int to);
 void qlcg_water_remove_faction(MacroWorld *w,int faction);
 void qlcg_water_claims_free(MacroWorld *w);
 void qlcg_water_shore_changed(MacroWorld *w,int x,int z);

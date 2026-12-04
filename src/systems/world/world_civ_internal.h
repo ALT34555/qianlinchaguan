@@ -19,6 +19,7 @@ typedef struct {
     QlcgWarehouseEntry *warehouse;
     size_t warehouse_count,warehouse_capacity;
     QlcgCivDeficitPrompt deficit;
+    int32_t watch_day;
     uint64_t touch_serial;
     CivFarm farms[QLCG_CIV_FARMS];
     bool crew_ready,start_pending;
@@ -41,7 +42,7 @@ struct CivEconomy {
 
 const QlcgCropType *qlcg_town_food_crop(const MacroWorld *w,int cell);
 CivHousehold *qlcg_civ_household_mut(const MacroWorld *w,const TerritoryFaction *f);
-bool qlcg_civ_valid_flag(const MacroWorld *w,const TerritoryFaction *f);
+bool qlcg_civ_has_community_center(const MacroWorld *w,const TerritoryFaction *f);
 bool qlcg_civ_type_id_valid(const char *id);
 bool qlcg_civ_stock_change_raw(CivHousehold *h,QlcgCivStockKind kind,const char *id,int delta);
 int qlcg_civ_food_reserve(const MacroWorld *w,const TerritoryFaction *f,const CivHousehold *h);
@@ -53,7 +54,12 @@ bool qlcg_civ_warehouse_reserve(CivHousehold *h,size_t needed);
 const char *qlcg_civ_ore_item_id(const char *stock_id);
 bool qlcg_civ_warehouse_change_ore(CivHousehold *h,const char *stock_id,int delta);
 bool qlcg_civ_warehouse_rebuild_ore_stock(CivHousehold *h);
-bool qlcg_civ_warehouse_fold_inventory(CivHousehold *h,const Inventory *inv);
+
+bool qlcg_civ_clone_ledger(CivHousehold *out,const CivHousehold *source);
+bool qlcg_civ_merge_ledger(CivHousehold *target,const CivHousehold *source);
+struct QlcgDollLifeCamp;
+bool qlcg_civ_merge_detached_stores(CivHousehold *target,const struct QlcgDollLifeCamp *camp);
+void qlcg_civ_transfer_farm(MacroWorld *w,int cx,int cz,int from,int to);
 
 typedef struct {
     MacroWorld *world;

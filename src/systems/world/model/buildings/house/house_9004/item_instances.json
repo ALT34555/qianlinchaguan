@@ -1,0 +1,104 @@
+{
+  "house_9004_room_1_living": [
+    [
+      "item_decorating_palace9roof_1",
+      0.00464,
+      3.342,
+      0.000527,
+      0
+    ]
+  ],
+  "house_9004_room_1_granary": [],
+  "house_9004_room_1_terrace": [],
+  "house_9004_room_1_workshop": [],
+  "house_9004_room_1_bakery": [],
+  "house_9004_room_1_dome": [],
+  "house_9004_room_2_loggia": [],
+  "house_9004_room_2_belvedere": [],
+  "house_9004_room_2_merchant": [],
+  "house_9004_yard_1_woodrack": [],
+  "house_9004_yard_1_dryingrack": [],
+  "house_9004_yard_1_pen_stone": [],
+  "house_9004_yard_1_pen_wood": [],
+  "house_9004_yard_1_pen_shade": [],
+  "house_9004_yard_1_seafood": [],
+  "house_9004_yard_1_stove": [],
+  "house_9004_yard_1_dyevat": [],
+  "house_9004_yard_1_forge": [],
+  "house_9004_yard_1_cistern": [],
+  "house_9004_yard_1_olivepress": [],
+  "house_9004_yard_1_herbs": [],
+  "house_9004_door_1_wooden": [],
+  "house_9004_door_1_shield": [],
+  "house_9004_door_1_plants": [],
+  "house_9004_door_1_mosaic": [],
+  "house_9004_room_3_harbor_tower": [],
+  "house_9004_yard_2_tide_garden": [
+    [
+      "item_platforms_palace9paving_1",
+      0,
+      0.074,
+      0,
+      0
+    ],
+    [
+      "item_tent_palace9canopy_1",
+      4.67,
+      0.146,
+      -4.34555,
+      0
+    ]
+  ],
+  "house_9004_yard_2_netyard": [],
+  "house_9004_yard_2_saltern": [],
+  "house_9004_door_1_port_lantern": [
+    [
+      "item_doors_palace9leaf_1",
+      0,
+      0,
+      0.02125,
+      0
+    ]
+  ],
+  "house_9004_room_1_chartroom": [
+    [
+      "item_windows_palace9sash_1",
+      -2.27069,
+      1.15496,
+      3.6415,
+      0
+    ]
+  ],
+  "house_9004_room_1_shipstores": [],
+  "house_9004_room_2_harbor_office": [],
+  "house_9004_yard_1_net_mend": [],
+  "house_9004_yard_1_brine_rinse": [],
+  "house_9004_yard_1_rain_filter": [],
+  "house_9004_yard_1_rope_service": [],
+  "house_9004_yard_2_brine_transfer": [],
+  "house_9004_room_1_tide_records": [],
+  "house_9004_room_1_sail_stock": [],
+  "house_9004_room_2_cargo_broker": [],
+  "house_9004_room_2_salt_clerk": [],
+  "house_9004_room_3_signal_terrace": [],
+  "house_9004_yard_1_cordage_dryer": [],
+  "house_9004_yard_1_cooling_basin": [],
+  "house_9004_yard_1_rain_calibration": [],
+  "house_9004_yard_1_net_service": [],
+  "house_9004_yard_2_tide_exchange": [],
+  "house_9004_yard_2_sail_loft": [],
+  "house_9004_door_1_fanlight": [],
+  "house_9004_room_1_const": [],
+  "house_9004_room_2_const": [],
+  "house_9004_room_3_const": [],
+  "house_9004_yard_1_const": [
+    [
+      "item_walls_palace9wall_1",
+      2.04,
+      0.146,
+      1.6,
+      0
+    ]
+  ],
+  "house_9004_yard_2_const": []
+}

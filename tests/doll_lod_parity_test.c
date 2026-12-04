@@ -4,6 +4,7 @@
 #include "systems/dolls/doll_life_save.h"
 #include "systems/dolls/doll_family.h"
 #include "systems/world/world_polity.h"
+#include "systems/world/world_chronicle.h"
 #include "systems/world/world_claims.h"
 #include "systems/world/world_lot.h"
 #include "systems/world/surface_stream.h"
@@ -62,6 +63,7 @@ static MacroWorld *fixture(unsigned camps,unsigned residents) {
 
 static void destroy(MacroWorld *world) {
     free(world->polity_ties);
+    qlcg_chronicle_free(world);
     qlcg_doll_life_free(world);
     free(world);
 }
@@ -78,7 +80,8 @@ static long roundtrip(MacroWorld *w) {
     uint32_t version=0;
     long section_end;
     assert(qlcg_section_open_ver(file,"DLL4",end,QLCG_DOLL_SAVE_VERSION,&version,&section_end));
-    assert(version==QLCG_DOLL_SAVE_VERSION && section_end==end);
+    assert(version==QLCG_DOLL_SAVE_VERSION && section_end<end);
+    assert(fseek(file,section_end,SEEK_SET)==0 && qlcg_section_open(file,"DPER",end,&section_end) && section_end==end);
     rewind(file);
     assert(qlcg_doll_life_read(file,end,w,NULL));
     fclose(file);
@@ -294,6 +297,41 @@ static void buckets(void) {
     assert(camp->residents[0].last_sim_minute==MORNING && camp->residents[0].last_contact_day==INT_MIN);
     destroy(w);
     puts("PASS live collapse, DLL4 bucket persistence, expansion and unnamed-resident state");
+}
+
+static void tiered_save_compaction(void) {
+    MacroWorld *w=fixture(1,QLCG_LIFE_RESIDENTS);
+    QlcgDollLifeCamp *camp=camp_at(w,0);
+    uint32_t empty=camp->residents[2].id,carrying=camp->residents[3].id;
+    assert(inventory_add(&camp->residents[3].inventory,INV_ITEM_HOE));
+    camp->residents[4].gestation_minutes=7*DAY;camp->residents[4].can_gestate=true;
+    uint32_t pregnant=camp->residents[4].id;
+    qlcg_doll_life_prepare_frame(w);
+    FILE *file=tmpfile();
+    assert(file && qlcg_doll_life_write(file,w));
+    long size=ftell(file);
+    rewind(file);
+    assert(qlcg_doll_life_read(file,size,w,NULL) && w->doll_tiered);
+    camp=camp_at(w,0);
+    uint32_t rebuilt=camp->residents[2].id;
+    assert(rebuilt && rebuilt!=empty && !qlcg_doll_member(w,0,empty));
+    assert(qlcg_civ_npc_count(w,w->factions)==QLCG_LIFE_RESIDENTS);
+    const QlcgDollLifeResident *r=qlcg_doll_member(w,0,carrying);
+    assert(r && inventory_grid_item(&r->inventory,INV_GRID_POCKET,0,0)==INV_ITEM_HOE);
+    r=qlcg_doll_member(w,0,pregnant);
+    assert(r && r->gestation_minutes==7*DAY && r->can_gestate);
+    rewind(file);
+    assert(qlcg_doll_life_read(file,size,w,NULL) && camp_at(w,0)->residents[2].id==rebuilt);
+    fclose(file);
+    camp=camp_at(w,0);
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) {
+        QlcgDollRef ref=qlcg_doll_ref(w,0,camp->residents[i].id);
+        assert(qlcg_doll_record_contact(w,ref,MORNING*60000.,DOLL_CONTACT_DIALOGUE));
+    }
+    long full=roundtrip(w);
+    assert(size<full/2);
+    printf("PASS tiered DLL4 compaction, %ld to %ld bytes\n",full,size);
+    destroy(w);
 }
 
 static void nearby_buckets_and_succession(void) {
@@ -745,6 +783,7 @@ int main(void) {
     contact_and_diplomacy();
     thresholds();
     buckets();
+    tiered_save_compaction();
     nearby_buckets_and_succession();
     independent_host_inventory();
     t4_route_and_explicit_flush();

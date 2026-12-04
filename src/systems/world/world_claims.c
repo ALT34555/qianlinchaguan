@@ -1,7 +1,8 @@
 #include "world_town.h"
 #include "world_claims.h"
+#include "world_governance.h"
 #include "world_polity.h"
-#include "world_civ_economy.h"
+#include "world_civ_internal.h"
 #include "world_lot.h"
 #include "world_delta.h"
 #include "surface_internal.h"
@@ -168,11 +169,12 @@ void qlcg_claims_apply_land(MacroWorld *w,int cx,int cz,int faction,bool claimed
     if (claimed && w->next_lot_expiry>0) qlcg_lot_claimed(w,cx,cz,faction);
 }
 static bool add_claim(MacroWorld *w,int cx,int cz,int faction,int type,bool preview) {
-    if(faction<0||faction>=MAX_FACTIONS||(type!=QLCG_FLAG_CHUNK&&type!=QLCG_TERRITORY_CHUNK)||
+    if(faction<0||faction>=MAX_FACTIONS||(type!=QLCG_CENTER_CHUNK&&type!=QLCG_TERRITORY_CHUNK)||
        !qlcg_claims_canonical(w,&cx,cz)||qlcg_claims_at(w,cx,cz)) return false;
-    if (type==QLCG_FLAG_CHUNK && w->chunk_claims)
+    if (faction<w->faction_count && w->factions[faction].active && w->factions[faction].provisional) return false;
+    if (type==QLCG_CENTER_CHUNK && w->chunk_claims)
         for (uint32_t at=w->chunk_claims->first[faction];at;at=w->chunk_claims->items[at-1].next)
-            if (w->chunk_claims->items[at-1].type==QLCG_FLAG_CHUNK) return false;
+            if (w->chunk_claims->items[at-1].type==QLCG_CENTER_CHUNK) return false;
     size_t count=w->chunk_claims?w->chunk_claims->count:0;
     bool hole=qlcg_claims_vacant(w,cx,cz);
     if (w->chunk_claims && count+w->chunk_claims->vacant_count-(size_t)hole>=QLCG_MAX_CHUNK_CLAIMS) return false;
@@ -191,7 +193,10 @@ static bool add_claim(MacroWorld *w,int cx,int cz,int faction,int type,bool prev
     claims->totals[faction]++;
     w->claim_revision++;
     qlcg_district_claim_change(w,cx,cz,faction,1);
-    if (!preview) qlcg_claims_apply_land(w,cx,cz,faction,true);
+    if (!preview) {
+        qlcg_claims_apply_land(w,cx,cz,faction,true);
+        if (w->life_clock_ready) qlcg_governance_border(w,faction,cx,cz,w->last_civ_day);
+    }
     for(int dir=0;dir<4;dir++) {
         int nx=cx+qlcg_claim_directions[dir][0],nz=cz+qlcg_claim_directions[dir][1];
         if(!qlcg_claims_canonical(w,&nx,nz)) continue;
@@ -208,29 +213,90 @@ bool qlcg_claims_add(MacroWorld *w,int cx,int cz,int faction,int type) {
     return add_claim(w,cx,cz,faction,type,false);
 }
 
-bool qlcg_claims_refresh_flag_cell(MacroWorld *w,int cell) {
+bool qlcg_claims_transfer(MacroWorld *w,int cx,int cz,int from,int to,int type) {
+    if ((unsigned)to>=(unsigned)w->faction_count || !qlcg_faction_has_territory(w->factions+to) ||
+        !qlcg_claims_canonical(w,&cx,cz) ||
+        (type!=QLCG_TERRITORY_CHUNK && type!=QLCG_CENTER_CHUNK)) return false;
+    const QlcgChunkClaim *old=qlcg_claims_at(w,cx,cz);
+    if (!old) {
+        if (qlcg_district_owner(w,cx,cz)!=from || !qlcg_claims_add(w,cx,cz,to,type)) return false;
+        qlcg_lot_transfer(w,cx,cz,from,to,false);
+        qlcg_civ_transfer_farm(w,cx,cz,from,to);
+        return true;
+    }
+    if (old->faction!=from) return false;
+    struct WorldClaims *claims=w->chunk_claims;
+    if (from==to && old->type==type) return true;
+    if (type==QLCG_CENTER_CHUNK)
+        for (uint32_t i=claims->first[to];i;i=claims->items[i-1].next)
+            if (claims->items[i-1].type==QLCG_CENTER_CHUNK) return false;
+    QlcgChunkClaim *claim=claims->items+(old-claims->items);
+    bool old_center=claim->type==QLCG_CENTER_CHUNK;
+    if (from!=to) {
+        if (claim->prev) claims->items[claim->prev-1].next=claim->next;
+        else claims->first[from]=claim->next;
+        if (claim->next) claims->items[claim->next-1].prev=claim->prev;
+        else claims->last[from]=claim->prev;
+        uint32_t at=(uint32_t)(claim-claims->items)+1;
+        claim->next=0;claim->prev=claims->last[to];
+        if (claim->prev) claims->items[claim->prev-1].next=at;
+        else claims->first[to]=at;
+        claims->last[to]=at;
+        claims->totals[from]--;claims->totals[to]++;
+        claims->first_boundary[from]=claims->first_boundary[to]=0;
+        claim->faction=(uint16_t)to;
+        qlcg_district_transfer(w,cx,cz,from,to);
+        qlcg_lot_transfer(w,cx,cz,from,to,old_center && type!=QLCG_CENTER_CHUNK);
+        qlcg_civ_transfer_farm(w,cx,cz,from,to);
+    }
+    claim->type=(uint8_t)type;
+    claim->edges=15;claim->blocked_edges=0;
+    for (int dir=0;dir<4;dir++) {
+        int nx=cx+qlcg_claim_directions[dir][0],nz=cz+qlcg_claim_directions[dir][1];
+        if (!qlcg_claims_canonical(w,&nx,nz)) continue;
+        uint32_t id=claims->index[index_slot(claims,nx,nz)];
+        if (!id) continue;
+        QlcgChunkClaim *neighbor=claims->items+id-1;
+        uint8_t edge=(uint8_t)(1u<<((dir+2)%4));
+        if (neighbor->faction==to) {
+            neighbor->edges&=(uint8_t)~edge;
+            claim->edges&=(uint8_t)~(1u<<dir);
+        } else if (neighbor->faction==from) neighbor->edges|=edge;
+        neighbor->blocked_edges&=(uint8_t)~edge;
+        claims->first_boundary[neighbor->faction]=0;
+    }
+    w->claim_revision++;w->territory_revision++;
+    if (old_center || type==QLCG_CENTER_CHUNK) {
+        int cell=qlcg_world_cell_at_wxz(w,(cx+.5f)*CHUNK_SIZE,(cz+.5f)*CHUNK_SIZE);
+        qlcg_claims_refresh_center_cell(w,cell);
+    }
+    qlcg_governance_border(w,to,cx,cz,w->last_civ_day);
+    return true;
+}
+
+bool qlcg_claims_refresh_center_cell(MacroWorld *w,int cell) {
     if (!w->claim_faction || !w->claim_type || cell<0 || cell>=w->cell_count) return false;
     int owner=-1;
     for (int i=0;i<w->faction_count;i++) {
-        if (w->factions[i].active && w->factions[i].flag_cell==cell) {owner=i;break;}
+        if (qlcg_faction_has_territory(w->factions+i) && w->factions[i].flag_cell==cell) {owner=i;break;}
     }
     bool changed=owner!=w->claim_faction[cell];
     w->claim_faction[cell]=(int16_t)owner;
-    w->claim_type[cell]=owner<0?0:QLCG_FLAG_CHUNK;
+    w->claim_type[cell]=owner<0?0:QLCG_CENTER_CHUNK;
     return changed;
 }
 
-bool qlcg_claims_relocate_flag(MacroWorld *w,int faction,int cx,int cz,int tx,int tz) {
+bool qlcg_claims_relocate_center(MacroWorld *w,int faction,int cx,int cz,int tx,int tz) {
     const QlcgChunkClaim *old=qlcg_claims_at(w,cx,cz);
     const QlcgChunkClaim *target=qlcg_claims_at(w,tx,tz);
-    if (!target && old && old->faction==faction && old->type==QLCG_FLAG_CHUNK && qlcg_district_owner(w,tx,tz)==faction) {
+    if (!target && old && old->faction==faction && old->type==QLCG_CENTER_CHUNK && qlcg_district_owner(w,tx,tz)==faction) {
         if (!qlcg_claims_add(w,tx,tz,faction,QLCG_TERRITORY_CHUNK)) return false;
         old=qlcg_claims_at(w,cx,cz);target=qlcg_claims_at(w,tx,tz);
     }
     if (!old || !target || old->faction!=faction || target->faction!=faction ||
-        old->type!=QLCG_FLAG_CHUNK || target->type!=QLCG_TERRITORY_CHUNK) return false;
+        old->type!=QLCG_CENTER_CHUNK || target->type!=QLCG_TERRITORY_CHUNK) return false;
     w->chunk_claims->items[old-w->chunk_claims->items].type=QLCG_TERRITORY_CHUNK;
-    w->chunk_claims->items[target-w->chunk_claims->items].type=QLCG_FLAG_CHUNK;
+    w->chunk_claims->items[target-w->chunk_claims->items].type=QLCG_CENTER_CHUNK;
     w->claim_revision++;
     return true;
 }
@@ -283,7 +349,7 @@ bool qlcg_claims_seed(MacroWorld *w,const TerritoryFaction *f) {
     for (int i=0;i<12;i++) for (int j=0;j<i;j++)
         if (cells[i][0]==cells[j][0] && cells[i][1]==cells[j][1]) return false;
     if (!qlcg_claims_reserve(w,count+12)) return false;
-    if (!qlcg_claims_add(w,f->cx,f->cz,f->id,QLCG_FLAG_CHUNK)) return false;
+    if (!qlcg_claims_add(w,f->cx,f->cz,f->id,QLCG_CENTER_CHUNK)) return false;
     for (int i=0;i<12;i++) if (i!=4)
         qlcg_claims_add(w,cells[i][0],cells[i][1],f->id,QLCG_TERRITORY_CHUNK);
     return true;
@@ -374,7 +440,7 @@ static void remove_claim(MacroWorld *w,size_t slot,uint32_t day,bool preview) {
 
 static bool release_claim(MacroWorld *w,int cx,int cz,int faction,bool preview) {
     const QlcgChunkClaim *removed=qlcg_claims_at(w,cx,cz);
-    if ((removed && removed->type==QLCG_FLAG_CHUNK) || qlcg_district_owner(w,cx,cz)!=faction) return false;
+    if ((removed && removed->type==QLCG_CENTER_CHUNK) || qlcg_district_owner(w,cx,cz)!=faction) return false;
     if (!qlcg_claims_canonical(w,&cx,cz)) return false;
     if (w->districts) {
         int cell=qlcg_world_cell_at_wxz(w,(cx+.5f)*CHUNK_SIZE,(cz+.5f)*CHUNK_SIZE);
@@ -389,6 +455,9 @@ bool qlcg_claims_release(MacroWorld *w,int cx,int cz,int faction) {
     return release_claim(w,cx,cz,faction,false);
 }
 bool qlcg_claims_plan(MacroWorld *w,int cx,int cz,int faction,bool claimed) {
+    if (!w || (unsigned)faction>=(unsigned)w->faction_count ||
+        !qlcg_faction_has_territory(w->factions+faction) ||
+        (claimed && qlcg_main_flag_at(w,cx,cz,NULL))) return false;
     return claimed?add_claim(w,cx,cz,faction,QLCG_TERRITORY_CHUNK,true):release_claim(w,cx,cz,faction,true);
 }
 void qlcg_claims_remove_faction(MacroWorld *w,int faction,uint32_t day) {

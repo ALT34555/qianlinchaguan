@@ -75,50 +75,30 @@ void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
     }
     s->invert_look_x=qlcg_io_bool(io,s->invert_look_x);
     s->invert_look_y=qlcg_io_bool(io,s->invert_look_y);
-    if(!io->reading||io->bytes<io->limit) s->water_mist=qlcg_io_bool(io,s->water_mist);
-    else s->water_mist=s->particles;
-    if(!io->reading||io->bytes<io->limit) {
-        s->enhanced_lighting=qlcg_io_bool(io,s->enhanced_lighting);
-        s->scroll_style=qlcg_io_bool(io,s->scroll_style);
-        s->scroll_palette=(int)qlcg_io_i32(io,s->scroll_palette);
-        s->scroll_pigment=qlcg_io_f32(io,s->scroll_pigment);
-        s->scroll_ink=qlcg_io_f32(io,s->scroll_ink);
-        s->scroll_line_width=qlcg_io_f32(io,s->scroll_line_width);
-    }
-    if (!io->reading || io->bytes < io->limit) {
-        int mode = qlcg_io_i32(io, s->window_mode);
-        s->window_mode = mode >= WINDOW_DECORATED && mode <= WINDOW_FULLSCREEN
-                       ? (WindowMode)mode : WINDOW_DECORATED;
-    }
-    if (!io->reading || io->bytes < io->limit) {
-        for (int i=0;i<QLCG_ACTION_LAYOUT_COUNT;i++)
-            for (int j=0;j<3;j++)
-                s->touch_action_layout[i][j]=qlcg_io_f32(io,s->touch_action_layout[i][j]);
-    }
-    if (!io->reading || io->bytes < io->limit) {
-        int camera=qlcg_io_i32(io,s->camera_view), status=qlcg_io_i32(io,s->character_status);
-        s->camera_view=camera>=CAMERA_FIRST_PERSON && camera<=CAMERA_THIRD_PERSON ? (CameraView)camera : CAMERA_FIRST_PERSON;
-        s->character_status=status>=CHAR_STATUS_DETAILED && status<=CHAR_STATUS_HIDDEN ? (CharacterStatusMode)status : CHAR_STATUS_DETAILED;
-    }
-    if (!io->reading || io->bytes < io->limit)
-        s->click_indicator = qlcg_io_bool(io, s->click_indicator);
-    if (!io->reading || io->bytes < io->limit) {
-        for (int i=QLCG_SETTINGS_PREFIX_BINDS;i<ACT_COUNT;i++) qlcg_fields_bind(io,&s->binds[i]);
-    }
-    if (!io->reading || io->bytes < io->limit)
-        s->aim_highlight = qlcg_io_bool(io, s->aim_highlight);
-    if (!io->reading || io->bytes < io->limit)
-        s->damage_numbers = qlcg_io_bool(io, s->damage_numbers);
-    if (!io->reading || io->bytes < io->limit)
-        s->gameplay_hints = qlcg_io_bool(io, s->gameplay_hints);
-    if (!io->reading || io->bytes < io->limit) {
-        s->shadow_distance = qlcg_io_i32(io, s->shadow_distance);
-        s->plant_detail_distance = qlcg_io_i32(io, s->plant_detail_distance);
-    }
-    if (!io->reading || io->bytes < io->limit)
-        s->ambient_wind = qlcg_io_bool(io, s->ambient_wind);
-    if (!io->reading || io->bytes < io->limit)
-        s->ambient_grass = qlcg_io_bool(io, s->ambient_grass);
+    s->water_mist=qlcg_io_bool(io,s->water_mist);
+    s->enhanced_lighting=qlcg_io_bool(io,s->enhanced_lighting);
+    s->scroll_style=qlcg_io_bool(io,s->scroll_style);
+    s->scroll_palette=(int)qlcg_io_i32(io,s->scroll_palette);
+    s->scroll_pigment=qlcg_io_f32(io,s->scroll_pigment);
+    s->scroll_ink=qlcg_io_f32(io,s->scroll_ink);
+    s->scroll_line_width=qlcg_io_f32(io,s->scroll_line_width);
+    int mode=qlcg_io_i32(io,s->window_mode);
+    s->window_mode=mode>=WINDOW_DECORATED && mode<=WINDOW_FULLSCREEN ? (WindowMode)mode : WINDOW_DECORATED;
+    for (int i=0;i<QLCG_ACTION_LAYOUT_COUNT;i++)
+        for (int j=0;j<3;j++)
+            s->touch_action_layout[i][j]=qlcg_io_f32(io,s->touch_action_layout[i][j]);
+    int camera=qlcg_io_i32(io,s->camera_view),status=qlcg_io_i32(io,s->character_status);
+    s->camera_view=camera>=CAMERA_FIRST_PERSON && camera<=CAMERA_THIRD_PERSON ? (CameraView)camera : CAMERA_FIRST_PERSON;
+    s->character_status=status>=CHAR_STATUS_DETAILED && status<=CHAR_STATUS_HIDDEN ? (CharacterStatusMode)status : CHAR_STATUS_DETAILED;
+    s->click_indicator=qlcg_io_bool(io,s->click_indicator);
+    for (int i=QLCG_SETTINGS_PREFIX_BINDS;i<ACT_COUNT;i++) qlcg_fields_bind(io,&s->binds[i]);
+    s->aim_highlight=qlcg_io_bool(io,s->aim_highlight);
+    s->damage_numbers=qlcg_io_bool(io,s->damage_numbers);
+    s->gameplay_hints=qlcg_io_bool(io,s->gameplay_hints);
+    s->shadow_distance=qlcg_io_i32(io,s->shadow_distance);
+    s->plant_detail_distance=qlcg_io_i32(io,s->plant_detail_distance);
+    s->ambient_wind=qlcg_io_bool(io,s->ambient_wind);
+    s->ambient_grass=qlcg_io_bool(io,s->ambient_grass);
 }
 
 void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {

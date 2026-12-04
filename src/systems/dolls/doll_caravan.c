@@ -1,7 +1,12 @@
 #include "doll_caravan.h"
+#include "../world/world_governance.h"
+#include "../world/world_civ_warehouse.h"
+#include "../world/world_polity.h"
+#include <limits.h>
 #include "doll_family.h"
 #include "../world/faction_naming.h"
 #include "../world/world_claims.h"
+#include "../world/world_town.h"
 #include "../world/world_infinite.h"
 #include "../world/world_culture.h"
 #include "../world/chunk_types.h"
@@ -16,7 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { DAY_MINUTES=1440, LOSS_WILL=100 };
+enum { DAY_MINUTES=1440, LOSS_WILL=100, CAMP_TRAVEL_STEPS=3, CAMP_REST_MINUTES=120 };
 enum { CAVE_SEARCH_MINUTES=30, CAVE_WORK_MINUTES=60 };
 #define CARAVAN_CAVE_SPEED 2.4f
 #define CARAVAN_FLAG_REACH 6.f
@@ -96,6 +101,7 @@ static int leg_duration(const MacroWorld *w,const QlcgCaravan *g) {
 
 static int begin_leg(const MacroWorld *w,QlcgCaravan *g) {
     int minutes=leg_duration(w,g);
+    g->road_camp_step=0;
     g->road_minutes=g->cursor<g->length && g->directions[g->cursor]==CARAVAN_ROAD?minutes:0;
     return minutes;
 }
@@ -103,16 +109,55 @@ static int step_minutes(const MacroWorld *w,const QlcgCaravan *g) {
     return g->cursor<g->length && g->directions[g->cursor]==CARAVAN_ROAD && g->road_minutes>0?g->road_minutes:leg_duration(w,g);
 }
 
-const QlcgLot *qlcg_caravan_site(const MacroWorld *w,int cx,int cz) {
+static QlcgLotEntry *local_site(const MacroWorld *w,int cx,int cz) {
     if (!w || !w->caravan_sites || !w->opt.artificial_enabled || !qlcg_claims_canonical(w,&cx,cz)) return NULL;
-    for (const QlcgLotEntry *s=w->caravan_sites;s;s=s->next)
-        if (s->cx==cx && s->cz==cz) return qlcg_claims_at(w,cx,cz)?NULL:&s->lot;
+    for (QlcgLotEntry *s=w->caravan_sites;s;s=s->next)
+        if (s->cx==cx && s->cz==cz) return s;
     return NULL;
+}
+
+const QlcgLot *qlcg_caravan_site(const MacroWorld *w,int cx,int cz) {
+    const QlcgLotEntry *s=local_site(w,cx,cz);
+    return s?&s->lot:NULL;
+}
+
+const QlcgLotEntry *qlcg_temporary_site_at(const MacroWorld *w,int cx,int cz,const MacroWorld **owner) {
+    if (!w || (!w->caravan_sites && !w->planes)) {
+        if (owner) *owner=w;
+        return NULL;
+    }
+    if (qlcg_world_flat(w)) {
+        double x=((double)cx+.5)*CHUNK_SIZE,z=((double)cz+.5)*CHUNK_SIZE;
+        w=qlcg_infinite_resolve(w,x,z,&x,&z);
+        cx=(int)floor(x/CHUNK_SIZE);cz=(int)floor(z/CHUNK_SIZE);
+    }
+    if (owner) *owner=w;
+    return local_site(w,cx,cz);
+}
+
+const QlcgLotEntry *qlcg_caravan_flag_at(const MacroWorld *w,int cx,int cz,const MacroWorld **owner) {
+    const QlcgLotEntry *site=qlcg_temporary_site_at(w,cx,cz,owner);
+    return site && !site->expedition?site:NULL;
+}
+
+bool qlcg_caravan_on_border(const MacroWorld *home,const QlcgLotEntry *site) {
+    if (!home || !site) return false;
+    QlcgCivTerritory center;
+    bool owned=qlcg_civ_territory_at(home,site->cx,site->cz,&center);
+    const TerritoryFaction *root=owned?qlcg_polity_root(center.owner,center.faction):NULL;
+    for (int i=0;i<4;i++) {
+        int x=site->cx+qlcg_claim_directions[i][0],z=site->cz+qlcg_claim_directions[i][1];
+        QlcgCivTerritory neighbor;
+        bool adjacent=qlcg_civ_territory_at(home,x,z,&neighbor);
+        if (adjacent!=owned || (adjacent && (neighbor.owner!=center.owner ||
+            qlcg_polity_root(neighbor.owner,neighbor.faction)!=root))) return true;
+    }
+    return false;
 }
 
 static void strike(MacroWorld *w,int faction) {
     QlcgLotEntry **at=&w->caravan_sites;
-    while (*at && (*at)->faction!=faction) at=&(*at)->next;
+    while (*at && ((*at)->faction!=faction || (*at)->expedition)) at=&(*at)->next;
     if (*at) {
         QlcgLotEntry *site=*at;
         *at=site->next;
@@ -122,7 +167,11 @@ static void strike(MacroWorld *w,int faction) {
 }
 
 void qlcg_caravan_free_sites(MacroWorld *w) {
-    while (w->caravan_sites) strike(w,w->caravan_sites->faction);
+    while (w->caravan_sites) {
+        QlcgLotEntry *site=w->caravan_sites;
+        w->caravan_sites=site->next;
+        free(site->lot.parts);free(site);
+    }
 }
 
 static const char *const default_tents[]={
@@ -137,13 +186,22 @@ bool qlcg_caravan_restore_site(MacroWorld *w,const QlcgDollLifeCamp *camp) {
     const QlcgCaravan *g=&camp->caravan;
     if (!g->members || g->phase!=CARAVAN_CAMPED) return true;
     for (const QlcgLotEntry *s=w->caravan_sites;s;s=s->next)
-        if (s->faction==camp->faction_id || (s->cx==g->cx && s->cz==g->cz)) return false;
-    if (qlcg_lot_tent_half(g->tent_style)<=0) return false;
+        if ((!s->expedition && s->faction==camp->faction_id) || (s->cx==g->cx && s->cz==g->cz)) return false;
+    if (!qlcg_lot_tent_for(g->tent_style,false)) return false;
     QlcgLotEntry *site=calloc(1,sizeof(*site));
     if (!site || !qlcg_lot_preset(&site->lot,g->tent_style,g->seed,(g->seed>>16)%4)) {free(site);return false;}
     site->cx=g->cx;site->cz=g->cz;site->faction=camp->faction_id;
+    site->lot.flag_x=g->flag_x;site->lot.flag_z=g->flag_z;
+    /* 避开帐篷遮挡调整旗位 */
+    if (qlcg_lot_pick(&site->lot,g->flag_x,g->flag_z,.5f)>=0) {
+        float edge=qlcg_lot_tent_half(g->tent_style)+1.f;
+        if (fabsf(g->flag_x)>=fabsf(g->flag_z)) site->lot.flag_x=copysignf(edge,g->flag_x);
+        else site->lot.flag_z=copysignf(edge,g->flag_z);
+    }
+    site->lot.flag_phase=g->center_paid?QLCG_FLAG_BUILDING:QLCG_FLAG_BARE;
+    site->lot.flag_complete_day=g->center_complete_day;
+    site->lot.revision=++w->caravan_revision;
     site->next=w->caravan_sites;w->caravan_sites=site;
-    w->caravan_revision++;
     return true;
 }
 
@@ -161,9 +219,8 @@ static bool flag_position(const Inventory *inv,InventoryPosition *position) {
     return true;
 }
 
-static bool grant_flag(Inventory *inv) {
-    InventoryPosition position;
-    if (flag_position(inv,&position) || inventory_add(inv,INV_ITEM_FLAG)) return true;
+static bool pack_one_flag(Inventory *inv) {
+    if (inventory_add(inv,INV_ITEM_FLAG)) return true;
     for (int slot=INV_SLOT_MAIN_HAND;slot<=INV_SLOT_OFF_HAND;slot++) {
         if (inv->equipped[slot]) continue;
         inv->equipped[slot]=INV_ITEM_FLAG;
@@ -173,16 +230,50 @@ static bool grant_flag(Inventory *inv) {
     return false;
 }
 
-void qlcg_caravan_issue_legacy_flag(QlcgDollLifeCamp *camp,Inventory *active_bag) {
+static bool grant_flag(Inventory *inv) {
+    InventoryPosition position;
+    return flag_position(inv,&position) || pack_one_flag(inv);
+}
+
+static Inventory *leader_bag(MacroWorld *w,QlcgDollLifeResident *r) {
+    return r->controlled && w->active_host_inventory?w->active_host_inventory:&r->inventory;
+}
+
+static void unpack_carried_flag(MacroWorld *w,QlcgDollLifeCamp *camp) {
     QlcgCaravan *g=&camp->caravan;
-    if (!g->members || g->flag_issued) return;
-    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if ((g->members&(1u<<i)) && camp->residents[i].id==g->leader_id) {
-        QlcgDollLifeResident *r=camp->residents+i;
-        Inventory *bag=r->controlled && active_bag?active_bag:&r->inventory;
-        g->flag_issued=grant_flag(bag);
-        if (g->flag_issued) camp->revision++;
-        return;
+    QlcgDollLifeResident *leader=qlcg_doll_member(w,camp->faction_id,g->leader_id);
+    if (g->packed_flag && leader) {
+        Inventory *bag=leader_bag(w,leader);
+        if (pack_one_flag(bag)) {leader->inventory=*bag;g->packed_flag=false;}
     }
+}
+
+static void cancel_center(MacroWorld *w,QlcgDollLifeCamp *camp) {
+    QlcgCaravan *g=&camp->caravan;
+    if (!g->center_paid) return;
+    const TerritoryFaction *origin=w->factions+camp->faction_id;
+    int room=QLCG_CIV_RESOURCE_MAX-qlcg_civ_materials(w,origin);
+    qlcg_civ_materials_change(w,origin,qlcg_clampi(g->center_paid,0,room));
+    g->center_paid=0;g->center_complete_day=0;
+    QlcgLotEntry *s=local_site(w,g->cx,g->cz);
+    if (s && s->faction==camp->faction_id) {
+        s->lot.flag_phase=QLCG_FLAG_BARE;s->lot.flag_complete_day=0;
+        s->lot.revision=++w->caravan_revision;
+    }
+    camp->revision++;
+}
+
+static void pack_site(MacroWorld *w,QlcgDollLifeCamp *camp) {
+    QlcgCaravan *g=&camp->caravan;
+    if (g->phase!=CARAVAN_CAMPED) return;
+    cancel_center(w,camp);
+    if (local_site(w,g->cx,g->cz)) {
+        strike(w,camp->faction_id);
+        g->packed_flag=true;
+        unpack_carried_flag(w,camp);
+    }
+    g->flag_x=0;g->flag_z=0;g->travel_steps=0;
+    camp->revision++;
 }
 
 static QlcgDollLifeResident *elect(QlcgDollLifeCamp *camp,uint32_t members,Inventory *prepared) {
@@ -215,12 +306,20 @@ static void appoint(MacroWorld *w,QlcgDollLifeCamp *camp,QlcgDollLifeResident *b
     g->leader_id=best->id;
 }
 
+void qlcg_caravan_end_for_takeover(MacroWorld *w,QlcgDollLifeCamp *camp) {
+    strike(w,camp->faction_id);
+    camp->caravan=(QlcgCaravan){0};
+    camp->revision++;
+}
+
 void qlcg_caravan_remove(MacroWorld *w,QlcgDollLifeCamp *camp,uint32_t slots,bool broken) {
     QlcgCaravan *g=&camp->caravan;
     uint32_t lost=g->members&slots;
     if (!lost) return;
+    if (lost==g->members && g->phase==CARAVAN_CAMPED) pack_site(w,camp);
     g->members&=~lost;
     if (!g->members) {
+        if (g->packed_flag) qlcg_civ_warehouse_add(w,w->factions+camp->faction_id,INV_ITEM_FLAG,1,0,false);
         strike(w,camp->faction_id);*g=(QlcgCaravan){0};
     } else {
         int penalty=broken?LOSS_WILL*member_count(lost):0;
@@ -257,7 +356,7 @@ static void return_home(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now) {
     if (!camp->caravan.members) return;
     if (camp->caravan.cave_mode==DOLL_CAVE_TRAVEL) camp->caravan.cave_mode=DOLL_CAVE_NONE;
     else if (camp->caravan.cave_mode) camp->caravan.cave_mode=DOLL_CAVE_EXIT;
-    strike(w,camp->faction_id);
+    pack_site(w,camp);
     set_goal(&camp->caravan,CARAVAN_HOME,&w->factions[camp->faction_id],now);
 }
 
@@ -285,27 +384,10 @@ bool qlcg_caravan_camp_pose(const MacroWorld *w,const QlcgDollLifeCamp *camp,con
                             const QlcgDollType *type,double unix_ms,QlcgDollAIResult *pose) {
     const QlcgCaravan *party=&camp->caravan;
     if(party->phase!=CARAVAN_CAMPED || party->cave_mode || !type || !qlcg_caravan_role_key(type->role)) return false;
-    float center_x=(party->cx+.5f)*CHUNK_SIZE;
-    int offset=qlcg_world_flat(w)||w->circumference<=0?0:qlcg_timezone_offset_min(center_x,w->circumference);
-    QlcgDollCamp calendar={.culture=qlcg_culture_for_faction(w,w->factions+camp->faction_id)};
-    float radius=qlcg_lot_tent_half(party->tent_style)+2;
-    QlcgDollAIContext ctx={.resident_id=resident->id,.local_hour=unix_ms/3600000.+offset/60.,.work_available=true,
-        .day_kind=qlcg_doll_camp_day_kind(&calendar,unix_ms,offset),.campfire={0,radius}};
-    memcpy(ctx.home,type->home,sizeof(ctx.home));
-    memcpy(ctx.work,type->work,sizeof(ctx.work));
-    memcpy(ctx.via,type->via,sizeof(ctx.via));
-    memcpy(ctx.facing,type->facing,sizeof(ctx.facing));
-    memcpy(ctx.meeting,type->meeting,sizeof(ctx.meeting));
-    if(!qlcg_doll_ai_sample(type,&ctx,pose)) *pose=(QlcgDollAIResult){.state=DOLL_STATE_IDLE};
-    if(qlcg_doll_work_blocked(resident)) *pose=(QlcgDollAIResult){.state=DOLL_STATE_IDLE};
-    /* 日程活动范围限定在帐院外侧。 */
-    int side=(type->role-DOLL_ROLE_CARAVAN_LEAD+(party->seed>>16))&3;
-    static const int axis[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
-    float tangent=qlcg_clampf(pose->x,-3.5f,3.5f),normal=qlcg_clampf(pose->z,-1,1)-radius;
-    pose->x=axis[side][0]*tangent-axis[side][1]*normal;
-    pose->z=axis[side][1]*tangent+axis[side][0]*normal;
-    pose->yaw-=side*(QLCG_TAU*.25f);
-    return true;
+    if (qlcg_doll_work_blocked(resident)) return false;
+    unsigned side=(unsigned)(type->role-DOLL_ROLE_CARAVAN_LEAD)+(party->seed>>16);
+    return qlcg_doll_expedition_pose(w,w->factions+camp->faction_id,type,resident->id,unix_ms,
+        (party->cx+.5f)*CHUNK_SIZE,qlcg_lot_tent_half(party->tent_style)+2,side,pose);
 }
 
 static const QlcgCaveVisit *party_tunnel(const MacroWorld *w,QlcgCaravan *g) {
@@ -405,7 +487,7 @@ static void position_party(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now,bool
         int rank=r->id==g->leader_id?0:++followers;
         if (r->controlled) continue;
         int role=qlcg_caravan_role(camp,r),index=role-DOLL_ROLE_CARAVAN_LEAD;
-        const QlcgDollType *type=qlcg_doll_type_for(role,r->id);
+        const QlcgDollType *type=qlcg_doll_resident_type(w,f,r);
         float along=rank<4?forward[index]:-3.4f-1.3f*((rank-4)/2);
         float side=rank<4?lateral[index]:(rank%2?.85f:-.85f);
         QlcgDollAIResult sample={.x=along*sn+side*cs,.z=along*cs-side*sn,
@@ -431,7 +513,7 @@ static void position_party(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now,bool
         r->yaw=sample.yaw;r->moving=sample.moving;
         r->indoor=cave_feet && !moving && g->cave_mode!=DOLL_CAVE_TRAVEL;
         r->cave_feet=cave_feet;r->cave_y=member_ground;
-        r->routine_state=(uint8_t)sample.state;
+        r->routine_state=(uint8_t)sample.state;r->routine_motion=sample.motion;
         if (!moving && g->cave_mode==DOLL_CAVE_MINE) r->routine_state=DOLL_STATE_CRAFT;
     }
     if (cave_feet && f->is_player) qlcg_cave_discover_at(w,x,ground+1.2f,z);
@@ -557,16 +639,16 @@ static bool as_cave_party(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now,bool 
 
 static QlcgCaravanDispatch form(MacroWorld *w,int id,uint32_t seed,int tent,int provisions,bool detailed,int64_t now) {
     TerritoryFaction *f=w->factions+id;
-    if (tent<0 || tent>UINT8_MAX || qlcg_lot_tent_half(tent)<=0) return CARAVAN_UNAVAILABLE;
+    if (tent<0 || tent>UINT8_MAX || !qlcg_lot_tent_for(tent,false)) return CARAVAN_UNAVAILABLE;
     QlcgDollLifeCamp *camp=qlcg_doll_roster(w,id,w->life_minute*60000.);
     if (!camp) return CARAVAN_UNAVAILABLE;
     if (camp->caravan.members) return CARAVAN_AWAY;
-    QlcgCaravan party={.cx=f->cx,.cz=f->cz,.seed=seed,.tent_style=(uint8_t)tent,.next_minute=now+CARAVAN_STEP_MINUTES};
+    QlcgCaravan party={.home_faction=id,.cx=f->cx,.cz=f->cz,.seed=seed,.tent_style=(uint8_t)tent,.next_minute=now+CARAVAN_STEP_MINUTES};
     int slots[QLCG_LIFE_RESIDENTS],count=0;
     uint32_t named=0;
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (camp->active_slots&(1u<<i)) {
         const QlcgDollLifeResident *r=camp->residents+i;
-        if (r->id==f->leader_id || r->controlled || r->placed || r->cave_mode || !qlcg_doll_adult(r) ||
+        if ((camp->army_members&(1u<<i)) || r->id==f->leader_id || r->controlled || r->placed || r->cave_mode || !qlcg_doll_adult(r) ||
             r->role==DOLL_ROLE_PRIEST || qlcg_doll_work_blocked(r) ||
             inventory_movement_blocked(&r->inventory,w->inventory_rules.unlimited_weight,false,f->is_player)) continue;
         if (qlcg_doll_named(r)) named|=1u<<i;
@@ -628,7 +710,6 @@ static QlcgCaravanDispatch form(MacroWorld *w,int id,uint32_t seed,int tent,int 
         return CARAVAN_NO_FOOD;
     }
     camp->caravan=party;
-    camp->caravan.flag_issued=true;
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (party.members&(1u<<i)) {
         QlcgDollLifeResident *r=camp->residents+i;
         r->placed=r->travelled=true;r->plane_x=w->opt.plane_x;r->plane_z=w->opt.plane_z;
@@ -650,7 +731,7 @@ QlcgCaravanDispatch qlcg_caravan_dispatch(MacroWorld *w,int id,int tent_style) {
 QlcgCaravanDispatch qlcg_caravan_dispatch_with_food(MacroWorld *w,int id,int tent_style,int food) {
     if (food<0) return CARAVAN_NO_FOOD;
     if (!w || !w->opt.artificial_enabled || !w->chunk_claims || id<0 || id>=w->faction_count ||
-        !w->factions[id].active || !w->factions[id].is_player) return CARAVAN_UNAVAILABLE;
+        !qlcg_faction_has_territory(w->factions+id) || !w->factions[id].is_player) return CARAVAN_UNAVAILABLE;
     int64_t now=journey_minute(w);
     uint64_t minute=(uint64_t)now;
     uint32_t seed=qlcg_hash_str(w->factions[id].uid)^qlcg_hash_u32((uint32_t)minute)^(uint32_t)(minute>>32);
@@ -664,7 +745,7 @@ QlcgCaravanDispatch qlcg_caravan_dispatch_with_food(MacroWorld *w,int id,int ten
 
 static bool accepts(const MacroWorld *w,const TerritoryFaction *f,int size) {
     QlcgCivEconomySnapshot economy;
-    return f->active && qlcg_civ_economy_snapshot(w,f,&economy) &&
+    return qlcg_faction_has_territory(f) && qlcg_civ_economy_snapshot(w,f,&economy) &&
         economy.population+size<=economy.capacity;
 }
 
@@ -699,6 +780,8 @@ static bool arrival_slots(const QlcgDollLifeCamp *dest,uint32_t members,int slot
 static void arrive(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeCamp *dest,const int *slots,uint32_t controlled) {
     uint32_t members=source->caravan.members;
     TerritoryFaction *origin=w->factions+source->faction_id,*host=w->factions+dest->faction_id;
+    unpack_carried_flag(w,source);
+    if (source->caravan.packed_flag && !qlcg_civ_warehouse_add(w,host,INV_ITEM_FLAG,1,0,false)) return;
     strike(w,source->faction_id);
     for (int i=0;i<QLCG_LIFE_RESIDENTS;i++) if (members&(1u<<i)) {
         QlcgDollLifeResident *r=source->residents+i;
@@ -739,7 +822,7 @@ static void arrive(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeCamp *dest
 static bool join(MacroWorld *w,QlcgDollLifeCamp *source) {
     const QlcgCaravan *g=&source->caravan;
     const QlcgChunkClaim *claim=qlcg_claims_at(w,g->cx,g->cz);
-    if (!claim || claim->type!=QLCG_FLAG_CHUNK) return false;
+    if (!claim || claim->type!=QLCG_CENTER_CHUNK) return false;
     TerritoryFaction *f=w->factions+claim->faction;
     int size=member_count(g->members);
     if (strcmp(f->uid,g->destination) || !accepts(w,f,size)) return false;
@@ -766,10 +849,11 @@ static void transfer_player_faction(MacroWorld *w,int faction) {
     }
 }
 
-static bool found(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeResident *leader,
-                  const Inventory *after_flag,float wx,float wz,bool player,QlcgDollRef *out) {
+static bool found(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeResident *leader,float wx,float wz) {
     const QlcgCaravan *g=&source->caravan;
-    if (!qlcg_flag_site_can_claim(w,wx,wz)) return false;
+    QlcgDollLifeResident *controlled=NULL;
+    for (int i=0;i<QLCG_LIFE_RESIDENTS;i++)
+        if ((g->members&(1u<<i)) && source->residents[i].controlled) controlled=source->residents+i;
     int cx=(int)floorf(wx/CHUNK_SIZE),cz=(int)floorf(wz/CHUNK_SIZE);
     if (!qlcg_claims_canonical(w,&cx,cz)) return false;
     int id=0;
@@ -783,6 +867,8 @@ static bool found(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeResident *l
     snprintf(salt,sizeof(salt),"caravan-%s-%08x",source->faction_uid,(unsigned)g->seed);
     qlcg_faction_init_identity(&f,w->opt.seed,salt,NULL);
     const TerritoryFaction *origin=w->factions+source->faction_id;
+    f.era=origin->era;
+    f.governance.founded_by_caravan=true;
     WorldCreatorOptions naming=w->opt;
     if (origin->culture[0]) memcpy(naming.culture,origin->culture,sizeof(naming.culture));
     qlcg_faction_generate_name(&f,w->chunk_type[f.flag_cell],&naming);
@@ -798,71 +884,213 @@ static bool found(MacroWorld *w,QlcgDollLifeCamp *source,QlcgDollLifeResident *l
     QlcgDollLifeCamp *dest=qlcg_doll_roster(w,id,w->life_minute*60000.);
     int slots[QLCG_LIFE_RESIDENTS];
     bool ready=dest && !dest->active_slots && !dest->bucket_count && arrival_slots(dest,g->members,slots);
-    QlcgDollRef new_ref=qlcg_doll_ref(w,id,leader->id);
-    bool indexed=player && ready && qlcg_doll_index(w,new_ref,true);
-    if (!ready || (player && !indexed) || !qlcg_flag_site_claim(w,id,wx,wz)) {
+    QlcgDollRef new_ref=qlcg_doll_ref(w,id,controlled?controlled->id:0);
+    bool indexed=controlled && ready && qlcg_doll_index(w,new_ref,true);
+    if (!ready || (controlled && !indexed) || !qlcg_caravan_claim_center(w,source->faction_id,id,wx,wz)) {
         if (indexed) qlcg_doll_index(w,new_ref,false);
         if (dest && !existing) qlcg_doll_life_drop_camp(w,id);
         w->factions[id]=prior;w->faction_count=previous_count;
         return false;
     }
-    leader->inventory=*after_flag;
-    if (player) {
-        transfer_player_faction(w,id);
-        *out=new_ref;
+    if (controlled) {
+        if (w->active_host_inventory) controlled->inventory=*w->active_host_inventory;
+        if (controlled==leader) transfer_player_faction(w,id);
+        qlcg_world_set_active_host(w,new_ref);
     }
     qlcg_civ_economy_found(w,&w->factions[id],w->last_civ_day,0,0);
     qlcg_road_seed_town(w,&w->factions[id]);
-    arrive(w,source,dest,slots,player?new_ref.id:0);
+    arrive(w,source,dest,slots,new_ref.id);
     w->territory_revision++;
     qlcg_civ_economy_update(w,w->last_civ_day,w->last_civ_day,false);
     return true;
 }
 
-bool qlcg_caravan_plant_flag(MacroWorld *w,int id,uint32_t leader_id,const Inventory *hand_bag,
+static void record_visit(MacroWorld *w,const QlcgDollLifeCamp *camp,int64_t at) {
+    const QlcgCaravan *g=&camp->caravan;
+    QlcgCivTerritory visit;
+    if (qlcg_civ_jurisdiction_at(w,g->cx,g->cz,&visit) &&
+        (visit.owner!=w || visit.faction->id!=camp->faction_id))
+        qlcg_governance_contact(w,w->factions+camp->faction_id,(MacroWorld *)visit.owner,visit.faction,
+            qlcg_doll_game_day(w->life_minute-(journey_minute(w)-at)),0);
+}
+
+/* 仅记入名册，建成才入领地 */
+static bool pitch(MacroWorld *w,QlcgDollLifeCamp *camp,int cx,int cz,float x,float z,
+                  int resume,int64_t until,Inventory *bag,InventoryPosition flag) {
+    QlcgCaravan *g=&camp->caravan;
+    if (g->phase==CARAVAN_CAMPED || g->cave_mode ||
+        !qlcg_caravan_campsite(w,cx,cz,camp->faction_id,g->tent_style)) return false;
+    Inventory next;
+    if (!g->packed_flag) {
+        if (!bag || inventory_at(bag,&flag)!=INV_ITEM_FLAG) return false;
+        next=*bag;
+        if (!inventory_discard(&next,flag)) return false;
+    }
+    int old_x=g->cx,old_z=g->cz;
+    uint8_t old_phase=g->phase;
+    g->cx=cx;g->cz=cz;g->phase=CARAVAN_CAMPED;g->flag_x=x;g->flag_z=z;
+    if (!qlcg_caravan_restore_site(w,camp)) {
+        g->cx=old_x;g->cz=old_z;g->phase=old_phase;g->flag_x=g->flag_z=0;return false;
+    }
+    if (!g->packed_flag) {
+        *bag=next;
+        qlcg_doll_member(w,camp->faction_id,g->leader_id)->inventory=next;
+    }
+    g->resume_phase=(uint8_t)resume;g->next_minute=until;
+    g->length=g->cursor=0;g->road_minutes=g->road_camp_step=0;g->travel_steps=0;g->packed_flag=false;g->mined=false;
+    g->checked_surface=w->surface_revision;g->checked_delta=w->delta_version;
+    camp->revision++;
+    return true;
+}
+
+static bool pitch_along_route(MacroWorld *w,QlcgDollLifeCamp *camp,int cx,int cz,bool destination,int64_t at) {
+    QlcgCaravan *g=&camp->caravan;
+    QlcgDollLifeResident *r=qlcg_doll_member(w,camp->faction_id,g->leader_id);
+    InventoryPosition pos={0};
+    if (!r || (!g->packed_flag && !flag_position(&r->inventory,&pos))) return false;
+    int stay=destination?(1+(g->seed>>5)%3)*DAY_MINUTES:CAMP_REST_MINUTES;
+    return pitch(w,camp,cx,cz,qlcg_lot_tent_half(g->tent_style)+1.f,0,
+                 destination?CARAVAN_CAMPED:g->phase,at+stay,&r->inventory,pos);
+}
+
+bool qlcg_caravan_plant_flag(MacroWorld *w,int id,uint32_t leader_id,Inventory *hand_bag,
                              InventorySlot hand,float wx,float wz,QlcgDollRef *out) {
     if (!w || !hand_bag || !out || !isfinite(wx) || !isfinite(wz) ||
-        (hand!=INV_SLOT_MAIN_HAND && hand!=INV_SLOT_OFF_HAND) ||
-        id<0 || id>=w->faction_count || !w->factions[id].active ||
-        inventory_equipped(hand_bag,hand)!=INV_ITEM_FLAG || !qlcg_flag_site_can_claim(w,wx,wz)) return false;
+        fabs((double)wx/CHUNK_SIZE)>INT_MAX-1. || fabs((double)wz/CHUNK_SIZE)>INT_MAX-1. ||
+        (hand!=INV_SLOT_MAIN_HAND && hand!=INV_SLOT_OFF_HAND) || id<0 || id>=w->faction_count ||
+        inventory_equipped(hand_bag,hand)!=INV_ITEM_FLAG) return false;
     QlcgDollLifeCamp *camp=qlcg_doll_roster(w,id,w->life_minute*60000.);
     QlcgDollLifeResident *leader=qlcg_doll_member(w,id,leader_id);
-    if (!camp || !leader || !leader->controlled || !leader->placed || qlcg_doll_work_blocked(leader) ||
-        leader->plane_x!=w->opt.plane_x || leader->plane_z!=w->opt.plane_z ||
+    if (!camp || !leader || !leader->controlled || !leader->placed || leader->cave_feet ||
+        qlcg_doll_work_blocked(leader) || leader->plane_x!=w->opt.plane_x || leader->plane_z!=w->opt.plane_z ||
         camp->caravan.leader_id!=leader_id || !(camp->caravan.members&(1u<<leader->slot))) return false;
     float dx=wx-leader->wx,dz=wz-leader->wz;
     if (!qlcg_world_flat(w) && w->circumference>0) dx=remainderf(dx,w->circumference);
     if (!isfinite(dx) || !isfinite(dz) || hypotf(dx,dz)>CARAVAN_FLAG_REACH) return false;
     int cx=(int)floorf(wx/CHUNK_SIZE),cz=(int)floorf(wz/CHUNK_SIZE);
+    float x=wx-(cx+.5f)*CHUNK_SIZE,z=wz-(cz+.5f)*CHUNK_SIZE;
     if (!qlcg_claims_canonical(w,&cx,cz)) return false;
-    for (const QlcgLotEntry *site=w->caravan_sites;site;site=site->next)
-        if (site->cx==cx && site->cz==cz && site->faction!=id) return false;
-    Inventory next=*hand_bag;
-    if (!inventory_discard(&next,(InventoryPosition){.slot=hand})) return false;
-    if (!found(w,camp,leader,&next,wx,wz,true,out)) return false;
-    if (hand_bag==&w->inventory) w->inventory=next;
+    if (!pitch(w,camp,cx,cz,x,z,camp->caravan.phase,journey_minute(w)+CAMP_REST_MINUTES,
+               hand_bag,(InventoryPosition){.slot=hand})) return false;
+    *out=qlcg_doll_ref(w,id,leader_id);
+    record_visit(w,camp,journey_minute(w));
+    position_party(w,camp,journey_minute(w),true);
     return true;
 }
 
-static bool found_at_camp(MacroWorld *w,QlcgDollLifeCamp *camp) {
+static void resume_route(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now) {
+    QlcgCaravan *g=&camp->caravan;
+    if (g->resume_phase==CARAVAN_CAMPED) {return_home(w,camp,now);return;}
+    pack_site(w,camp);
+    g->phase=g->resume_phase;g->next_minute=now;g->cave_minute=now;
+    if (g->cave_mode) g->cave_mode=DOLL_CAVE_EXIT;
+}
+
+bool qlcg_caravan_can_build_center(const MacroWorld *w,const QlcgDollLifeCamp *camp) {
+    if (!w || !camp) return false;
     const QlcgCaravan *g=&camp->caravan;
-    if (!w->opt.flag_independence || !qlcg_caravan_campsite(w,g->cx,g->cz,camp->faction_id,g->tent_style)) return false;
-    QlcgDollLifeResident *leader=qlcg_doll_member(w,camp->faction_id,g->leader_id);
-    InventoryPosition flag;
-    if (!leader || leader->controlled || !flag_position(&leader->inventory,&flag)) return false;
-    if (!qlcg_natural_flag_terrain(w,g->cx,g->cz)) return false;
-    Inventory next=leader->inventory;
-    return inventory_discard(&next,flag) &&
-        found(w,camp,leader,&next,(g->cx+.5f)*CHUNK_SIZE,(g->cz+.5f)*CHUNK_SIZE,false,NULL);
+    const QlcgLotEntry *s=local_site(w,g->cx,g->cz);
+    QlcgCivTerritory host;
+    if (!s || s->faction!=camp->faction_id || !g->members || g->phase!=CARAVAN_CAMPED ||
+        qlcg_civ_territory_at(w,g->cx,g->cz,&host) || qlcg_district_owner(w,g->cx,g->cz)>=0 ||
+        qlcg_lot_local(w,g->cx,g->cz)) return false;
+    return qlcg_caravan_campsite(w,g->cx,g->cz,camp->faction_id,g->tent_style);
+}
+
+static bool start_center(MacroWorld *w,QlcgDollLifeCamp *camp,double day) {
+    QlcgCaravan *g=&camp->caravan;
+    if (g->center_paid || g->cave_mode || !qlcg_caravan_can_build_center(w,camp)) return false;
+    int cost=qlcg_community_center_build_cost();
+    if (cost<=0 || !qlcg_civ_materials_change(w,w->factions+camp->faction_id,-cost)) return false;
+    g->center_paid=cost;g->center_complete_day=day+1.;
+    QlcgLotEntry *s=local_site(w,g->cx,g->cz);
+    s->lot.flag_phase=QLCG_FLAG_BUILDING;s->lot.flag_complete_day=g->center_complete_day;
+    s->lot.revision=++w->caravan_revision;camp->revision++;
+    return true;
+}
+
+bool qlcg_caravan_camp_action(MacroWorld *w,int faction,int cx,int cz,QlcgDollRef actor,bool build) {
+    QlcgLotEntry *s=local_site(w,cx,cz);
+    if (!s || s->faction!=faction || !qlcg_doll_ref_equal(&actor,&w->active_host)) return false;
+    QlcgDollLifeCamp *camp=qlcg_doll_roster(w,faction,w->life_minute*60000.);
+    QlcgDollLifeResident *r=qlcg_doll_member(w,faction,actor.id);
+    if (!camp || !r || !r->controlled || qlcg_doll_work_blocked(r) || camp->caravan.phase!=CARAVAN_CAMPED ||
+        camp->caravan.leader_id!=actor.id || strcmp(actor.camp_uid,camp->faction_uid)) return false;
+    if (build) return start_center(w,camp,w->life_minute/(double)DAY_MINUTES);
+    resume_route(w,camp,journey_minute(w));
+    return true;
+}
+
+void qlcg_caravan_centers_advance(MacroWorld *w,double day) {
+    for (QlcgLotEntry *s=w->caravan_sites,*next;s;s=next) {
+        next=s->next;
+        if (s->expedition || s->lot.flag_phase!=QLCG_FLAG_BUILDING) continue;
+        QlcgDollLifeCamp *camp=qlcg_doll_roster(w,s->faction,w->life_minute*60000.);
+        if (!camp || !camp->caravan.center_paid) continue;
+        QlcgCaravan *g=&camp->caravan;
+        if (!qlcg_caravan_can_build_center(w,camp)) {
+            if (qlcg_caravan_campsite(w,g->cx,g->cz,camp->faction_id,g->tent_style)) {
+                cancel_center(w,camp);g->next_minute=journey_minute(w)+CAMP_REST_MINUTES;
+            } else resume_route(w,camp,journey_minute(w));
+            continue;
+        }
+        if (day<g->center_complete_day) continue;
+        QlcgDollLifeResident *leader=qlcg_doll_member(w,camp->faction_id,g->leader_id);
+        if (leader) found(w,camp,leader,(g->cx+.5f)*CHUNK_SIZE+g->flag_x,(g->cz+.5f)*CHUNK_SIZE+g->flag_z);
+    }
+}
+
+/* 沿长公路按游标分段选址 */
+static bool road_stop(MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now) {
+    QlcgCaravan *g=&camp->caravan;
+    if (g->cave_mode || g->cursor>=g->length || g->directions[g->cursor]!=CARAVAN_ROAD || g->road_minutes<=0) return false;
+    RoadLeg *leg=g->roads+g->cursor;
+    double chunks=fabs(leg->end-leg->start)/CHUNK_SIZE;
+    if (chunks<=1 || !isfinite(chunks)) return false;
+    int64_t start=g->next_minute-g->road_minutes;
+    int first=qlcg_clampi(CAMP_TRAVEL_STEPS-g->travel_steps,1,CAMP_TRAVEL_STEPS);
+    int scans=0;
+    for (int i=first>g->road_camp_step?first:g->road_camp_step+1;i<chunks && scans<CARAVAN_ROUTE_MAX;i++,scans++) {
+        int64_t at=start+(int64_t)ceil(g->road_minutes*i/chunks);
+        if (at>now) break;
+        g->road_camp_step=i;
+        RoadPoint p;
+        if (!qlcg_road_pose(w,leg,(float)(i/chunks),&p,NULL)) continue;
+        int cx=(int)floor(p.x/CHUNK_SIZE),cz=(int)floor(p.z/CHUNK_SIZE);
+        if (!qlcg_claims_canonical(w,&cx,cz) || (cx==g->cx && cz==g->cz) ||
+            (cx==g->goal_x && cz==g->goal_z)) continue;
+        if (pitch_along_route(w,camp,cx,cz,false,at)) {record_visit(w,camp,at);return true;}
+    }
+    return false;
+}
+
+static bool site_still_allowed(const MacroWorld *w,QlcgDollLifeCamp *camp,int64_t now) {
+    QlcgCaravan *g=&camp->caravan;
+    uint32_t farms=qlcg_civ_farms_revision(w);
+    if (g->checked_minute==now && g->checked_surface==w->surface_revision && g->checked_delta==w->delta_version &&
+        g->checked_territory==w->territory_revision && g->checked_claim==w->claim_revision &&
+        g->checked_farms==farms) return true;
+    g->checked_surface=w->surface_revision;g->checked_delta=w->delta_version;
+    g->checked_minute=now;g->checked_territory=w->territory_revision;g->checked_claim=w->claim_revision;g->checked_farms=farms;
+    return qlcg_caravan_campsite(w,g->cx,g->cz,camp->faction_id,g->tent_style);
+}
+
+void qlcg_caravans_revalidate(MacroWorld *w) {
+    for (QlcgLotEntry *site=w->caravan_sites,*next;site;site=next) {
+        next=site->next;
+        if (site->expedition || qlcg_territory_allows_camp(w,site->cx,site->cz,site->faction)) continue;
+        QlcgDollLifeCamp *camp=(QlcgDollLifeCamp *)qlcg_doll_life_camp_at(w,site->faction);
+        if (camp) resume_route(w,camp,journey_minute(w));
+    }
 }
 
 static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t now) {
     QlcgCaravan *g=&camp->caravan;
-    if (!g->flag_issued) {
-        QlcgDollRef leader=qlcg_doll_ref(w,camp->faction_id,g->leader_id);
-        Inventory *bag=qlcg_doll_ref_equal(&leader,&w->active_host)?w->active_host_inventory:NULL;
-        qlcg_caravan_issue_legacy_flag(camp,bag);
-    }
+    if (g->phase==CARAVAN_CAMPED && local_site(w,g->cx,g->cz) &&
+        !site_still_allowed(w,camp,now))
+        resume_route(w,camp,now);
+    if (g->center_paid) return;
+    if (g->packed_flag) unpack_carried_flag(w,camp);
     if (party_paused(w,camp)) {
         if (now>g->cave_minute) {
             int64_t pause=now-g->cave_minute;
@@ -886,7 +1114,7 @@ static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t n
                 if(qlcg_claims_canonical(w,&cx,cz)) {g->cx=cx;g->cz=cz;}
                 break;
             }
-            g->length=g->cursor=0;g->road_minutes=0;g->next_minute=now;
+            g->length=g->cursor=0;g->road_minutes=g->road_camp_step=0;g->next_minute=now;
         }
     }
     int64_t unix_minute=w->life_minute-(journey_minute(w)-now);
@@ -919,24 +1147,21 @@ static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t n
         }
     }
     if (g->phase==CARAVAN_CAMPED) {
-        if (now<g->next_minute && g->checked_surface==w->surface_revision && g->checked_delta==w->delta_version &&
-            !qlcg_claims_at(w,g->cx,g->cz) && !qlcg_lot_local(w,g->cx,g->cz)) {
-            if(detailed && g->pose_minute!=now) position_party(w,camp,now,true);
+        if (now<g->next_minute) {
+            if (detailed && g->pose_minute!=now) position_party(w,camp,now,true);
             return;
         }
-        bool suitable=qlcg_caravan_campsite(w,g->cx,g->cz,camp->faction_id,g->tent_style);
-        g->checked_surface=w->surface_revision;g->checked_delta=w->delta_version;
-        if (suitable && now<g->next_minute) {
-            position_party(w,camp,now,detailed);
-            return;
+        if (g->resume_phase!=CARAVAN_CAMPED) resume_route(w,camp,now);
+        else {
+            unsigned choice=qlcg_hash_u32(g->seed^0xc53f82a1u)%3;
+            if (choice==0 && w->opt.flag_independence && qlcg_natural_center_terrain(w,g->cx,g->cz) &&
+                start_center(w,camp,unix_minute/(double)DAY_MINUTES)) return;
+            const TerritoryFaction *target=choice!=2?nearest_host(w,camp):NULL;
+            if (target) {
+                pack_site(w,camp);
+                set_goal(g,CARAVAN_JOIN,target,now);
+            } else return_home(w,camp,now);
         }
-        unsigned choice=qlcg_hash_u32(g->seed^0xc53f82a1u)%3;
-        if (suitable && choice==0 && found_at_camp(w,camp)) return;
-        const TerritoryFaction *target=choice!=2?nearest_host(w,camp):NULL;
-        if (target) {
-            strike(w,camp->faction_id);
-            set_goal(g,CARAVAN_JOIN,target,now);
-        } else return_home(w,camp,now);
     }
     if (g->cursor==g->length && (g->cx!=g->goal_x || g->cz!=g->goal_z)) {
         if (now+CARAVAN_STEP_MINUTES<g->next_minute) return;
@@ -950,7 +1175,9 @@ static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t n
     /* 背景只走已缓存的一段，不回放离线期间的每一步。 */
     if (g->next_minute<now-(CARAVAN_ROUTE_MAX-1)*CARAVAN_STEP_MINUTES)
         g->next_minute=now-(CARAVAN_ROUTE_MAX-1)*CARAVAN_STEP_MINUTES;
-    while (g->cursor<g->length && now>=g->next_minute) {
+    while (g->cursor<g->length) {
+        if (road_stop(w,camp,now)) {position_party(w,camp,now,detailed);return;}
+        if (now<g->next_minute) break;
         unsigned dir=g->directions[g->cursor];
         const QlcgTunnelShortcut *tunnel=g->tunnels+g->cursor;
         CavePoint end;
@@ -967,7 +1194,11 @@ static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t n
         else if (dir==CARAVAN_TUNNEL) {g->cx=tunnel->cx;g->cz=tunnel->cz;}
         else {g->cx+=qlcg_claim_directions[dir][0];g->cz+=qlcg_claim_directions[dir][1];}
         qlcg_claims_canonical(w,&g->cx,g->cz);
+        int64_t arrival=g->next_minute;
+        int walked=dir==CARAVAN_ROAD?(int)fmin(CAMP_TRAVEL_STEPS,ceil(fabs(g->roads[g->cursor].end-g->roads[g->cursor].start)/CHUNK_SIZE)):1;
+        g->travel_steps=(uint8_t)qlcg_clampi(g->travel_steps+walked,0,CAMP_TRAVEL_STEPS);
         g->cursor++;g->next_minute+=begin_leg(w,g);
+        record_visit(w,camp,arrival);
         if (g->cave_mode==DOLL_CAVE_TRAVEL && g->cx==g->cave_cx && g->cz==g->cave_cz) {
             g->cursor=g->length=0;
             g->cave_mode=DOLL_CAVE_MINE;g->cave_distance=0;g->cave_minute=now;
@@ -980,16 +1211,16 @@ static void advance(MacroWorld *w,QlcgDollLifeCamp *camp,bool detailed,int64_t n
             position_party(w,camp,now,detailed);
             return;
         }
+        if (!g->cave_mode && (g->cx!=g->goal_x || g->cz!=g->goal_z) &&
+            (g->travel_steps>=CAMP_TRAVEL_STEPS || storm) && pitch_along_route(w,camp,g->cx,g->cz,false,arrival)) {
+            position_party(w,camp,now,detailed);return;
+        }
     }
     if (g->cave_mode!=DOLL_CAVE_TRAVEL && g->cx==g->goal_x && g->cz==g->goal_z) {
         if (g->phase==CARAVAN_HOME) {arrive(w,camp,camp,NULL,0);return;}
         if (g->phase==CARAVAN_JOIN && join(w,camp)) return;
-        if (g->phase==CARAVAN_OUTBOUND && qlcg_caravan_campsite(w,g->cx,g->cz,-1,g->tent_style)) {
-            g->phase=CARAVAN_CAMPED;g->cursor=g->length=0;
-            g->mined=false;
-            g->checked_surface=w->surface_revision;g->checked_delta=w->delta_version;
-            g->next_minute=now+(1+(g->seed>>5)%3)*DAY_MINUTES;
-            if (qlcg_caravan_restore_site(w,camp)) {position_party(w,camp,now,detailed);return;}
+        if (g->phase==CARAVAN_OUTBOUND && pitch_along_route(w,camp,g->cx,g->cz,true,now)) {
+            position_party(w,camp,now,detailed);return;
         }
         return_home(w,camp,now);
     }
@@ -1018,7 +1249,16 @@ void qlcg_caravans_day(MacroWorld *w,int day,int focus) {
         if (!f->active) continue;
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(w,i);
         if (camp && camp->caravan.members) {
-            advance(w,qlcg_doll_roster(w,i,w->life_minute*60000.),i==focus,now);
+            QlcgDollLifeCamp *source=qlcg_doll_roster(w,i,w->life_minute*60000.);
+            /* 回放到期行程以结束途中休息 */
+            for (int n=0;n<CARAVAN_ROUTE_MAX*2 && source->caravan.members && !source->caravan.center_paid &&
+                 !source->caravan.cave_mode && !party_paused(w,source);n++) {
+                int64_t at=source->caravan.next_minute;
+                if (at>=now || at<source->caravan.cave_minute) break;
+                advance(w,source,i==focus,at);
+                if (source->caravan.next_minute<=at && source->caravan.phase!=CARAVAN_CAMPED) break;
+            }
+            if (source->caravan.members) advance(w,source,i==focus,now);
         } else {
             uint32_t seed=qlcg_hash_u32(qlcg_hash_str(f->uid)^qlcg_hash_u32((uint32_t)day));
             QlcgCivEconomySnapshot economy;

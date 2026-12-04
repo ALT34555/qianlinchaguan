@@ -1,4 +1,6 @@
 #include "world_lot.h"
+#include "../dolls/doll_caravan.h"
+#include "core/i18n.h"
 #include "model/buildings/editor_buildings.h"
 /* 区域着色与植被散布 */
 #include "planet_macro.h"
@@ -352,32 +354,38 @@ PropInstance *qlcg_region_add_rock(RegionData *reg, int rock, float x, float z,
     return rk;
 }
 
-/* 旗帜直接读取本块领地 */
+/* 驻扎点使用独立场景标记。 */
 static void scatter_flag(RegionData *reg,const MacroWorld *w) {
-    const TerritoryFaction *territory=qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
-    if(!territory||reg->flag_count>=32) return;
-    const QlcgLot *lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
+    const MacroWorld *home=NULL;
+    const QlcgLotEntry *camp=qlcg_temporary_site_at(w,reg->center_cx,reg->center_cz,&home);
+    if (!camp) camp=qlcg_main_flag_at(w,reg->center_cx,reg->center_cz,&home);
+    const TerritoryFaction *territory=camp?
+        ((unsigned)camp->faction<(unsigned)home->faction_count && home->factions[camp->faction].active?
+            home->factions+camp->faction:NULL):qlcg_settlement_chunk(w,reg->center_cx,reg->center_cz);
+    if ((!territory && !camp) || reg->flag_count>=32) return;
+    const QlcgLot *lot=camp?&camp->lot:qlcg_lot_at(w,reg->center_cx,reg->center_cz);
     if(lot && lot->type==LOT_FLAG && lot->count) return;
     PropInstance *fl=&reg->flags[reg->flag_count++];
     fl->x=fl->z=0;
     QlcgSettlementPart parts[QLCG_SETTLEMENT_PARTS];
     if(lot && (lot->flag_phase || lot->flag_moved)) {
         fl->x=lot->flag_x;fl->z=lot->flag_z;
-    } else if(qlcg_settlement_layout(territory,parts)>0 && parts[0].scale>1) {
+    } else if(territory && qlcg_settlement_layout(territory,parts)>0 && parts[0].scale>1) {
         float yaw=qlcg_settlement_yaw(territory);
         fl->x=QLCG_SETTLEMENT_PLAZA_X*cosf(yaw);
         fl->z=QLCG_SETTLEMENT_PLAZA_X*sinf(yaw);
     }
     fl->y=qlcg_region_height_at(reg,fl->x,fl->z);
     fl->scale_x=fl->scale_y=fl->scale_z=1;
-    fl->r=(float)((territory->main_color>>16)&0xFF)/255;
-    fl->g=(float)((territory->main_color>>8)&0xFF)/255;
-    fl->b=(float)(territory->main_color&0xFF)/255;
-    fl->trim_color=territory->trim_color;
-    fl->faction_id=(int16_t)territory->id;
-    bool main_flag=qlcg_settlement_claim_type(w,reg->center_cx,reg->center_cz)==2;
-    const char *kind=main_flag?qlcg_flag_site_name(w,reg->center_cx,reg->center_cz):"有主界标";
-    snprintf(fl->label,sizeof(fl->label),"%s · %s%s",qlcg_faction_display_name(territory),kind,main_flag?"主旗":"");
+    uint32_t color=territory?territory->main_color:0x887c66u;
+    fl->r=(float)((color>>16)&0xFF)/255;
+    fl->g=(float)((color>>8)&0xFF)/255;
+    fl->b=(float)(color&0xFF)/255;
+    fl->trim_color=territory?territory->trim_color:0xeadbc3u;
+    fl->faction_id=territory?(int16_t)territory->id:-1;
+    const char *kind=qlcg_site_display_name(w,reg->center_cx,reg->center_cz);
+    if (territory) snprintf(fl->label,sizeof(fl->label),"%s · %s",qlcg_faction_display_name(territory),kind);
+    else snprintf(fl->label,sizeof(fl->label),"%s",kind);
 }
 
 /* 散布植被、岩石与旗帜 */
@@ -410,7 +418,7 @@ static bool structure_cleared(const ScatterJob *job,float x,float z,float pad) {
         return hypotf(x-job->lot->flag_x,z-job->lot->flag_z)<1+pad;
     if(job->lot->natural_camp) return qlcg_settlement_clearing(job->lot->camp_yaw,x,z,pad);
     if(qlcg_lot_pick(job->lot,x,z,pad)>=0) return true;
-    if(job->lot->extra_x || job->lot->extra_z) for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
+    if(job->lot->parcel_count || job->lot->extra_x || job->lot->extra_z) for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
         const QlcgLot *other=job->neighbors[(j+1)*3+i+1];
         if(other && qlcg_lot_pick(other,x-i*32,z-j*32,pad)>=0) return true;
     }
@@ -426,7 +434,8 @@ static void scatter_site(ScatterJob *job, const RegionData *reg, const MacroWorl
     job->reg=reg;
     job->road_world=qlcg_road_chunk_used(w,reg->center_cx,reg->center_cz)?w:NULL;
     job->lot=qlcg_lot_at(w,reg->center_cx,reg->center_cz);
-    const QlcgLot *tent=job->lot?NULL:qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
+    const QlcgLot *scene=qlcg_lot_scene_at(w,reg->center_cx,reg->center_cz);
+    const QlcgLot *tent=scene!=job->lot?scene:NULL;
     job->caravan_half=tent?qlcg_lot_tent_half(tent->pack):0;
     if(job->lot && (job->lot->parcel_count || job->lot->extra_x || job->lot->extra_z)) for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++) {
         job->neighbors[(z+1)*3+x+1]=(x || z)?qlcg_lot_neighbor(w,job->lot,reg->center_cx,reg->center_cz,x,z):NULL;
@@ -495,7 +504,7 @@ static void refresh_site_type(RegionData *reg,const MacroWorld *w,const QlcgFarm
     int type=farm && farm->type?farm->type->chunk_type:0;
     reg->site_artificial_chunk_type=qlcg_civ_artificial_chunk_type(w,reg->center_cx,reg->center_cz,type);
     int middle=(reg->height/2)*reg->width+reg->width/2;
-    reg->has_farm_surface=type && reg->site_artificial_chunk_type!=QLCG_CHUNK_FLAG &&
+    reg->has_farm_surface=type && reg->site_artificial_chunk_type!=QLCG_CHUNK_COMMUNITY_CENTER &&
         (reg->water_form==WATER_FORM_CUTOFF || !reg->heights || !reg->water_levels ||
          qlcg_farm_surface_dry(reg->heights[middle],reg->water_levels[middle]));
 }
@@ -1088,6 +1097,8 @@ RegionData *qlcg_chunk_sample(const MacroWorld *w,int cx,int cz,int season,const
     RegionData *data=qlcg_chunk_build_take(job);data->sample_ms=qlcg_time_ms()-start;return data;
 }
 void qlcg_chunk_resample(RegionData *reg,const MacroWorld *w,int season_idx,const GameSettings *settings) {
+    reg->has_source_drop=false;
+    free(reg->river_stations);reg->river_stations=NULL;
     qlcg_ice_chunk_free(reg->ice);reg->ice=NULL;
     qlcg_chunk_caves_free(reg->caves);reg->caves=NULL;
     RegionBuildJob job={0};job.data=reg;job.world=w;job.season=season_idx;job.settings=*settings;

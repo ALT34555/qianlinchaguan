@@ -12,7 +12,7 @@
 #include <string.h>
 
 enum { FARM_VISIBLE_CAP=16,FARM_PLACEMENT_CAP=64,FARM_MODEL_CAP=32,FARM_CROP_CAP=576 };
-typedef struct {float p[3],n[3],color[3];} CropVertex;
+typedef struct {float p[3],color[3];} CropVertex;
 typedef struct {
     int cx,cz,faction,plot_id;
     uint64_t serial,touched;
@@ -40,15 +40,16 @@ struct TerrainFarms {
     int count;
     const MacroWorld *world;
     const RegionStream *stream;
+    uint64_t stream_identity;
     FarmModel *submitted[FARM_VISIBLE_CAP];
     double anchor_x,anchor_z;
 };
 typedef struct {QlcgFarmPlot plot;int cx,cz,slot;uint64_t serial;bool player_owned;float distance;} FarmCandidate;
 
 static void vertex_layout(void) {
-    const int attributes[3]={0,1,5};
-    const size_t offsets[3]={offsetof(CropVertex,p),offsetof(CropVertex,n),offsetof(CropVertex,color)};
-    for(int i=0;i<3;i++) {glEnableVertexAttribArray((GLuint)attributes[i]);glVertexAttribPointer((GLuint)attributes[i],3,GL_FLOAT,GL_FALSE,sizeof(CropVertex),(void *)offsets[i]);}
+    const int attributes[]={0,5};
+    const size_t offsets[]={offsetof(CropVertex,p),offsetof(CropVertex,color)};
+    for(int i=0;i<2;i++) {glEnableVertexAttribArray((GLuint)attributes[i]);glVertexAttribPointer((GLuint)attributes[i],3,GL_FLOAT,GL_FALSE,sizeof(CropVertex),(void *)offsets[i]);}
 }
 
 static void placement_prepare(FarmPlacement *g,const FarmCandidate *candidate,const RegionData *chunk,TerrainRenderer *tr,const MacroWorld *w) {
@@ -126,7 +127,7 @@ static FarmModel *crop_model(struct TerrainFarms *cache,const QlcgFarmPlot *plot
     CropVertex *vertices=calloc((size_t)geometry.vertex_count,sizeof(*vertices));
     if(!vertices) {qlcg_lp_geometry_free(&geometry);return NULL;}
     for(int i=0;i<geometry.vertex_count;i++) for(int k=0;k<3;k++) {
-        vertices[i].p[k]=geometry.positions[i*3+k];vertices[i].n[k]=geometry.normals[i*3+k];
+        vertices[i].p[k]=geometry.positions[i*3+k];
         vertices[i].color[k]=geometry.colors[i*3+k]/255.0f;
     }
     glGenVertexArrays(1,&slot->vao);glGenBuffers(1,&slot->vbo);glGenBuffers(1,&slot->ebo);glGenBuffers(1,&slot->instances);
@@ -181,10 +182,11 @@ void qlcg_terrain_farms_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         if(!tr->farms) return;
     }
     struct TerrainFarms *cache=tr->farms;
-    if(cache->world!=w || cache->stream!=stream) {
+    if(cache->world!=w || cache->stream!=stream || cache->stream_identity!=(stream?stream->identity:0)) {
         memset(cache->placements,0,sizeof(cache->placements));
         cache->world=w;
         cache->stream=stream;
+        cache->stream_identity=stream?stream->identity:0;
     }
     cache->frame++;
     FarmCandidate candidates[FARM_VISIBLE_CAP];
@@ -253,7 +255,7 @@ void qlcg_terrain_farms_prepare(TerrainRenderer *tr,const RegionData *reg,const 
 void qlcg_terrain_farms_draw(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w) {
     struct TerrainFarms *cache=tr->farms;
     if(!cache || !w || cache->world!=w || !w->opt.artificial_enabled || !reg->stream) return;
-    if(cache->stream!=reg->stream||cache->anchor_x!=tr->anchor_x||cache->anchor_z!=tr->anchor_z) return;
+    if(cache->stream!=reg->stream||cache->stream_identity!=reg->stream->identity||cache->anchor_x!=tr->anchor_x||cache->anchor_z!=tr->anchor_z) return;
     for(int i=0;i<FARM_MODEL_CAP;i++) {const FarmModel *m=cache->models+i;if(m->count) {glBindVertexArray(m->vao);glDrawElementsInstanced(GL_TRIANGLES,m->index_count,GL_UNSIGNED_INT,0,m->count);}}
 }
 

@@ -1,6 +1,10 @@
+#ifdef QLCG_TERRITORY_LAB
+#include "lab_prototypes.h"
+#endif
 #include "systems/world/world_lot.h"
 #include "systems/world/model/buildings/editor_buildings.h"
 #include "systems/world/model/buildings/items/item_geometry.h"
+#include "systems/world/model/buildings/items/roofs/roof_mesh.h"
 #include "systems/world/model/items/tools/torch.h"
 #include <limits.h>
 #include "terrain_settlement.h"
@@ -24,13 +28,14 @@ enum { SURFACE_WORKBENCH=1, SURFACE_POLISHED_GLASS=2 };
 /* 表面种类低两位，纹理深度高六位 */
 enum { SURFACE_CUSTOM_FINISH=1, SURFACE_WINDOW_PANE=2, SURFACE_KIND_MASK=3, SURFACE_DEPTH_SHIFT=2 };
 typedef struct {
-    float p[3],n[3],origin[3];
+    float p[3],origin[3];
     uint8_t color[3],surface_flags,response[4],material,opacity,surface_kind,texture;
 } SettlementVertex;
 typedef struct { size_t first; int count; float center[3],radius; } SettlementPane;
 typedef struct { const SettlementVertex *vertices; int count; float depth; } SortedPane;
 typedef struct { float x,y,z,flame_height,phase,lamp_strength; } SettlementLight;
 typedef struct { SettlementLight light; float depth,visibility; } FireDraw;
+typedef struct { uint32_t main,trim; bool owned; } SettlementColors;
 typedef struct {
     GLuint vao,vbo;
     int count, building_count, season;
@@ -39,11 +44,14 @@ typedef struct {
     SettlementVertex *pane_vertices;
     size_t pane_count,pane_capacity,pane_vertices_count,pane_vertices_capacity;
     int light_count,fire_count;
-    bool has_plants,has_chair,has_translucent_surfaces;
+    bool has_plants,has_chair,has_translucent_surfaces,room_only,uses_faction_color;
+    SettlementColors colors;
     float chair_pose[3];
     TerrainBounds building_bounds,plant_bounds,pane_bounds;
     uint64_t serial,lot_seed,shadow_hash;
-    uint32_t mesh,territory,preview_revision;
+    uint32_t mesh,territory,preview_revision,visibility_revision;
+    uint32_t roof_revision;
+    const QlcgBuildingAppearance *roof_palette;
     double anchor_x,anchor_z;
     const MacroWorld *world;
     const TerritoryFaction *faction;
@@ -81,7 +89,6 @@ static void setup_settlement_vertex_array(GLuint *vao,GLuint *vbo) {
     glGenVertexArrays(1,vao);glGenBuffers(1,vbo);
     glBindVertexArray(*vao);glBindBuffer(GL_ARRAY_BUFFER,*vbo);
     glEnableVertexAttribArray(0);glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(SettlementVertex),(void *)offsetof(SettlementVertex,p));
-    glEnableVertexAttribArray(1);glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(SettlementVertex),(void *)offsetof(SettlementVertex,n));
     glEnableVertexAttribArray(2);glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,sizeof(SettlementVertex),(void *)offsetof(SettlementVertex,origin));
     glEnableVertexAttribArray(5);glVertexAttribPointer(5,3,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(SettlementVertex),(void *)offsetof(SettlementVertex,color));
     glEnableVertexAttribArray(6);glVertexAttribPointer(6,1,GL_UNSIGNED_BYTE,GL_FALSE,sizeof(SettlementVertex),(void *)offsetof(SettlementVertex,surface_flags));
@@ -178,8 +185,12 @@ static float building_lamp(const QlcgBuildingModel *model,const QlcgBuildingSock
     bool item=model->kind==QLCG_BUILDING_ITEM;
     float strength=1.f;
     if(!strncmp(socket->name,prefix,sizeof(prefix)-1)) {
-        if(!item && (!model->pack || (strncmp(model->pack,"tent_",5) &&
-           strncmp(model->pack,"temple_",7) && strncmp(model->pack,"flag_",5)))) return 0;
+        bool allowed=item || (model->pack && (!strncmp(model->pack,"tent_",5) ||
+            !strncmp(model->pack,"temple_",7) || !strncmp(model->pack,"flag_",5)));
+#ifdef QLCG_TERRITORY_LAB
+        allowed=allowed || lab_house_unreleased(model->pack);
+#endif
+        if(!allowed) return 0;
         const char *level=socket->name+sizeof(prefix)-1;
         if((*level!='1' && *level!='2') || (level[1] && level[1]!='_')) return 0;
         strength=*level=='2'?1.f:.55f;
@@ -213,12 +224,16 @@ static void append_sockets(SettlementChunk *gpu,SettlementVertex *vertices,Terra
         float local_z=(float)(socket->position[0]*s+socket->position[2]*c)*part->scale;
         float x=origin_x+local_x,z=origin_z+local_z;
         float y=base+part->y+(float)socket->position[1]*part->scale+local_x*dx+local_z*dz;
+        const QlcgGroundPose ground=qlcg_settlement_ground_pose(chunk,part,model,socket->ground);
+        y=qlcg_settlement_ground_y(chunk,part,ground,local_x,socket->position[1],local_z,y);
         if(fire && gpu->lights) {
             uint32_t seed=(uint32_t)chunk->center_cx*374761393u+(uint32_t)chunk->center_cz;
             float phase=6.2831853f*qlcg_hash2((int)lroundf((part->x+local_x)*100),
                                                (int)lroundf((part->z+local_z)*100),seed);
-            float height=part->scale*qlcg_settlement_flame_height(model->unit_id);
-            gpu->lights[gpu->light_count++]=(SettlementLight){x,y-.25f*height,z,height,phase};
+            float wick=qlcg_settlement_wick_height(socket->name);
+            float height=part->scale*(wick>0?wick:qlcg_settlement_flame_height(model->unit_id));
+            float flame_base=wick>0?y:y-.25f*height;
+            gpu->lights[gpu->light_count++]=(SettlementLight){x,flame_base,z,height,phase};
             gpu->fire_count++;
         }
         if(lamp && gpu->lights) gpu->lights[gpu->light_count++]=(SettlementLight){.x=x,.y=y,.z=z,.lamp_strength=lamp};
@@ -237,36 +252,56 @@ static void append_sockets(SettlementChunk *gpu,SettlementVertex *vertices,Terra
         float root_x=root[0]*pc-root[2]*ps,root_z=root[0]*ps+root[2]*pc;
         x+=root_x*part->scale;
         z+=root_z*part->scale;
-        y+=(root[1]+root_x*dx+root_z*dz)*part->scale;
+        const float root_slope=ground.mode?0:root_x*dx+root_z*dz;
+        y+=(root[1]+root_slope)*part->scale;
         float lean_x=-root[0]/height,lean_z=-root[2]/height;
-        float rise=1-(root_x*dx+root_z*dz)/height;
+        float rise=1-root_slope/height;
         for(int j=0;j<g->index_count;j++) {
             unsigned k=g->indices[j]*3;
-            const float *p=g->positions+k,*n=g->normals+k;
+            const float *p=g->positions+k;
             float px=p[0]+lean_x*p[1],pz=p[2]+lean_z*p[1];
             SettlementVertex *v=vertices+gpu->count++;
             *v=(SettlementVertex){
                 .p={x+(px*pc-pz*ps)*scale,y+p[1]*scale*rise,z+(px*ps+pz*pc)*scale},
-                .n={(n[0]*pc-n[2]*ps)*rise,n[1]-lean_x*n[0]-lean_z*n[2],(n[0]*ps+n[2]*pc)*rise},
                 .color={g->colors[k],g->colors[k+1],g->colors[k+2]},
             };
         }
     }
 }
 
+static bool has_surface_dye(const SettlementChunk *gpu,QlcgSurfaceFinish finish) {
+    return (finish&QLCG_DYE_SET) && (!(finish&QLCG_DYE_FACTION) || gpu->colors.owned);
+}
+
 static void finish_surfaces(SettlementChunk *gpu,SettlementVertex *front,const QlcgBuildingModel *model,
-                            const QlcgBuildingAppearance *appearance,const QlcgBuildingAppearance *next) {
+                            const QlcgBuildingAppearance *appearance,const QlcgBuildingAppearance *next,int tile) {
     const LpGeometry *g=model->geometry;
-    unsigned reference[2][QLCG_BMAT_COUNT]={0};
-    int start=0;
-    for (unsigned i=0;start<g->index_count;i++) {
-        bool authored=i<model->material_span_count;
-        int source=authored?qlcg_material_code(model->material_spans[i]):QLCG_BMAT_OTHER;
-        int count=authored?(int)qlcg_material_triangles(model->material_spans[i])*3:g->index_count-start;
-        int end=qlcg_clampi(start+count,start,g->index_count);
-        QlcgSurfaceFinish finishes[]={appearance->slots[source],next?next->slots[source]:0};
+    unsigned reference[3][QLCG_BMAT_COUNT]={0},span=0,run=0;
+    int start=0,span_end=0,original=QLCG_BMAT_OTHER;
+    const QlcgBuildingAppearance *palette=gpu->roof_palette;
+    while(start<g->index_count) {
+        if(start==span_end) {
+            bool authored=span<model->material_span_count;
+            original=authored?qlcg_material_code(model->material_spans[span]):QLCG_BMAT_OTHER;
+            span_end=authored?start+3*(int)qlcg_material_triangles(model->material_spans[span++]):g->index_count;
+        }
+        int end=qlcg_clampi(span_end,start,g->index_count),group=tile;
+        if(palette && (palette->mask || appearance->mask) && run<g->roof_run_count) {
+            const QlcgRoofRun *piece=g->roof_runs+run;
+            int first=(int)piece->first*3,last=first+(int)qlcg_roof_run_count(piece)*3;
+            if(start<first) end=qlcg_clampi(first,start,end);
+            else {group=qlcg_roof_run_material(piece);end=qlcg_clampi(last,start,end);if(end==last) run++;}
+        }
+        bool shared=palette && group>=0;
+        int source=shared && (palette->mask&(1u<<group))?group:original;
+        const QlcgBuildingAppearance *finish_source=shared?palette:appearance;
+        QlcgSurfaceFinish finishes[]={shared?palette->slots[group]:appearance->slots[source],next?next->slots[source]:0};
+        gpu->uses_faction_color|=((finishes[0]|finishes[1])&QLCG_DYE_FACTION)!=0;
+        bool dyed[]={has_surface_dye(gpu,finishes[0]),has_surface_dye(gpu,finishes[1])};
+        uint32_t dyes[]={qlcg_surface_dye_rgb(finishes[0],gpu->colors.main,gpu->colors.trim),
+                         qlcg_surface_dye_rgb(finishes[1],gpu->colors.main,gpu->colors.trim)};
         QlcgMaterialControls controls[]={
-            qlcg_surface_controls(finishes[0],source,appearance->texture_depths[source]),
+            qlcg_surface_controls(finishes[0],source,finish_source->texture_depths[shared?group:source]),
             qlcg_surface_controls(finishes[1],source,next?next->texture_depths[source]:0)
         };
         int materials[]={qlcg_surface_material(finishes[0],source),qlcg_surface_material(finishes[1],source)};
@@ -300,12 +335,13 @@ static void finish_surfaces(SettlementChunk *gpu,SettlementVertex *front,const Q
                 v->response[3]=values[QLCG_MCTL_EMISSION];
                 if (code)
                     v->surface_flags=(unsigned char)((code<<2) | (code==QLCG_BMAT_GLASS+1?SURFACE_POLISHED_GLASS:0));
-                if (finish&QLCG_DYE_SET) {
+                if (dyed[arm]) {
                     unsigned light=32u+(54u*v->color[0]+183u*v->color[1]+19u*v->color[2])/256u;
-                    if (!reference[arm][source]) reference[arm][source]=light;
-                    float shade=qlcg_clampf((float)light/reference[arm][source],.4f,1.6f);
+                    unsigned *basis=&reference[shared?2:arm][source];
+                    if (!*basis) *basis=light;
+                    float shade=qlcg_clampf((float)light / *basis,.4f,1.6f);
                     for (int ch=0;ch<3;ch++) {
-                        unsigned dye=(finish>>(16-8*ch))&255u;
+                        unsigned dye=(dyes[arm]>>(16-8*ch))&255u;
                         v->color[ch]=(unsigned char)fminf(255.f,dye*shade+.5f);
                     }
                 }
@@ -321,17 +357,23 @@ static void append_building(SettlementChunk *gpu,SettlementVertex *vertices,Terr
     const LpGeometry *g=model->geometry;
     float c=cosf(p.yaw),s=sinf(p.yaw);
     int first=gpu->count;
+    int draw=0,end=0;
+    QlcgGroundPose ground={0};
     for(int j=0;j<g->index_count;j++) {
+        while(model->grounding && j>=end && draw<model->draw_count) {
+            const QlcgBuildingDraw *range=model->draws+draw++;
+            end=range->start+range->count;
+            ground=qlcg_settlement_ground_pose(chunk,&p,model,range->ground);
+        }
         int k=(int)g->indices[j];SettlementVertex *v=vertices+gpu->count++;
         float x=g->positions[k*3]*c-g->positions[k*3+2]*s,z=g->positions[k*3]*s+g->positions[k*3+2]*c;
         x*=p.scale;z*=p.scale;
         v->p[0]=(float)((double)chunk->center_x-tr->anchor_x)+p.x+x;
         float y=g->positions[k*3+1];
         v->p[1]=base+p.y+y*p.scale+x*dx+z*dz;
+        if(ground.mode) v->p[1]=qlcg_settlement_ground_y(chunk,&p,ground,x,y,z,v->p[1]);
         if(top_drop && fabsf(y-(float)model->bounds_max[1])<.0005f) v->p[1]-=top_drop;
         v->p[2]=(float)((double)chunk->center_z-tr->anchor_z)+p.z+z;
-        float nx=g->normals[k*3]*c-g->normals[k*3+2]*s,ny=g->normals[k*3+1],nz=g->normals[k*3]*s+g->normals[k*3+2]*c;
-        v->n[0]=nx-dx*ny;v->n[1]=ny;v->n[2]=nz-dz*ny;
         for(int q=0;q<3;q++) v->color[q]=g->colors[k*3+q];
         memcpy(v->origin,g->positions+3*k,3*sizeof(float));
         v->surface_flags=0;
@@ -342,17 +384,20 @@ static void append_building(SettlementChunk *gpu,SettlementVertex *vertices,Terr
             for(int k=0;k<draw.count;k++) vertices[first+draw.start+k].surface_flags|=SURFACE_POLISHED_GLASS;
         }
         if(draw.paint && gpu->faction) {
+            gpu->uses_faction_color=true;
             uint32_t color=draw.paint==1?gpu->faction->main_color:gpu->faction->trim_color;
             unsigned char rgb[]={(unsigned char)(color>>16),(unsigned char)(color>>8),(unsigned char)color};
             for(int k=0;k<draw.count;k++) memcpy(vertices[first+draw.start+k].color,rgb,sizeof(rgb));
         }
     }
-    finish_surfaces(gpu,vertices+first,model,&p.appearance,next);
+    const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
+    int tile=item && item->subtype==QLCG_ITEM_ROOF_TILE?qlcg_roof_tile_material(p.model):-1;
+    finish_surfaces(gpu,vertices+first,model,&p.appearance,next,tile);
     QlcgSurfaceFinish pane_finish=p.appearance.slots[QLCG_BMAT_GLASS];
     QlcgWindowOpening opening;
-    if(!(pane_finish&QLCG_DYE_SET) && qlcg_surface_material(pane_finish,QLCG_BMAT_GLASS)==QLCG_BMAT_PAPER &&
+    if(!has_surface_dye(gpu,pane_finish) && qlcg_surface_material(pane_finish,QLCG_BMAT_GLASS)==QLCG_BMAT_PAPER &&
        qlcg_building_window_opening(p.model,&opening)) {
-        for(int i=0;i<6;i++) for(int ch=0;ch<3;ch++)
+        for(int i=0;i<model->draws[0].count;i++) for(int ch=0;ch<3;ch++)
             vertices[first+i].color[ch]=(unsigned char)(QLCG_WINDOW_PAPER_RGB>>(16-8*ch));
     }
     for(int j=0;j<model->draw_count;j++) {
@@ -361,7 +406,6 @@ static void append_building(SettlementChunk *gpu,SettlementVertex *vertices,Terr
         for(int k=0;k<draw.count;k+=3) {
             SettlementVertex *front=vertices+first+draw.start+k;
             SettlementVertex back[]={front[2],front[1],front[0]};
-            for(int t=0;t<3;t++)for(int a=0;a<3;a++)back[t].n[a]=-back[t].n[a];
             if(draw.side==2) {
                 memcpy(vertices+gpu->count,back,sizeof(back));
                 gpu->count+=3;
@@ -383,7 +427,6 @@ static SettlementVertex cut_vertex(const SettlementVertex *a,const SettlementVer
     SettlementVertex out=*a;
     for(int i=0;i<3;i++) {
         out.p[i]=qlcg_lerpf(a->p[i],b->p[i],t);
-        out.n[i]=qlcg_lerpf(a->n[i],b->n[i],t);
         out.origin[i]=qlcg_lerpf(a->origin[i],b->origin[i],t);
         out.color[i]=(unsigned char)(qlcg_lerpf(a->color[i],b->color[i],t)+.5f);
     }
@@ -421,9 +464,10 @@ static void append_cut_building(SettlementChunk *gpu,SettlementVertex *vertices,
     }
     /* 从预留尾段读原面写前段 */
     SettlementVertex *source=vertices+gpu->count+2*building_vertices(model);
-    SettlementChunk mesh={.faction=gpu->faction};
+    SettlementChunk mesh={.faction=gpu->faction,.roof_palette=gpu->roof_palette,.colors=gpu->colors};
     append_building(&mesh,source,tr,chunk,model,part,base,dx,dz,0,next);
     gpu->has_translucent_surfaces|=mesh.has_translucent_surfaces;
+    gpu->uses_faction_color|=mesh.uses_faction_color;
     for(int i=0;i<mesh.count;i+=3) {
         SettlementVertex a[5],b[5];
         int n=cut_polygon(a,source+i,3,world[0]);
@@ -484,8 +528,10 @@ static bool append_pane(SettlementChunk *gpu,const SettlementVertex *vertices,in
         if(!panes) return false;
         gpu->panes=panes;gpu->pane_capacity=capacity;
     }
-    if(gpu->pane_vertices_count+count>gpu->pane_vertices_capacity) {
+    size_t needed=gpu->pane_vertices_count+(size_t)count;
+    if(needed>gpu->pane_vertices_capacity) {
         size_t capacity=gpu->pane_vertices_capacity?gpu->pane_vertices_capacity*2:48;
+        if(capacity<needed) capacity=needed;
         if(capacity>INT_MAX || capacity>SIZE_MAX/sizeof(*vertices)) return false;
         SettlementVertex *space=realloc(gpu->pane_vertices,capacity*sizeof(*space));
         if(!space) return false;
@@ -506,25 +552,29 @@ static bool append_pane(SettlementChunk *gpu,const SettlementVertex *vertices,in
     return true;
 }
 
-/* 首两个三角形是窗芯 */
+/* 首组双面玻璃是窗芯 */
 static void collect_window_pane(SettlementChunk *gpu,SettlementVertex *vertices,int first,
                                 const QlcgBuildingModel *model,QlcgSurfaceFinish finish) {
     if((finish&QLCG_FINISH_CUSTOM) || qlcg_surface_material(finish,QLCG_BMAT_GLASS)!=QLCG_BMAT_GLASS) return;
+    if(!model->draw_count || model->draws[0].start || model->draws[0].side!=2 ||
+       !model->draws[0].polished_glass) return;
+    int n=model->geometry->index_count,glass_count=model->draws[0].count;
+    if(glass_count<=0 || glass_count>n || glass_count%3) return;
     SettlementVertex *front=vertices+first;
-    SettlementVertex pane[6];
-    memcpy(pane,front,sizeof(pane));
-    for(int i=0;i<6;i++) {
+    size_t pane_start=gpu->pane_vertices_count;
+    if(!append_pane(gpu,front,glass_count)) return;
+    SettlementVertex *pane=gpu->pane_vertices+pane_start;
+    uint8_t opacity=has_surface_dye(gpu,finish)?112:34;
+    for(int i=0;i<glass_count;i++) {
         pane[i].surface_kind=SURFACE_WINDOW_PANE;
-        pane[i].opacity=(finish&QLCG_DYE_SET)?112:34;
+        pane[i].opacity=opacity;
     }
-    if(!append_pane(gpu,pane,6)) return;
-    int n=model->geometry->index_count;
-    memmove(front,front+6,(size_t)(n-6)*sizeof(*front));
-    int write=n-6,read=n;
+    memmove(front,front+glass_count,(size_t)(n-glass_count)*sizeof(*front));
+    int write=n-glass_count,read=n;
     for(int i=0;i<model->draw_count;i++) {
         const QlcgBuildingDraw *draw=model->draws+i;
         if(draw->side!=2) continue;
-        int skip=qlcg_clampi(6-draw->start,0,draw->count);
+        int skip=qlcg_clampi(glass_count-draw->start,0,draw->count);
         int keep=draw->count-skip;
         memmove(front+write,front+read+skip,(size_t)keep*sizeof(*front));
         write+=keep;read+=draw->count;
@@ -554,7 +604,7 @@ typedef struct {
 
 static const QlcgBuildingAppearance *part_finish(const QlcgSettlementPart *parts,int index,
                                                  const TerrainSettlementPreview *preview) {
-    return preview && preview->part==index?preview->appearance:&parts[index].appearance;
+    return preview && !preview->roof && preview->part==index?preview->appearance:&parts[index].appearance;
 }
 
 static float frame_span(const QlcgBuildingModel *frame,int axis) {
@@ -749,7 +799,7 @@ static void append_frame_corners(SettlementChunk *gpu,SettlementVertex *vertices
 
 static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const MacroWorld *world,const TerritoryFaction *f,
                         const QlcgDollLifeCamp *life,const QlcgLot *lot,TerrainRenderer *tr,
-                        const TerrainSettlementPreview *preview) {
+                        const TerrainSettlementPreview *preview,const uint8_t *hidden) {
     gpu->count=0;
     gpu->building_count=0;
     free(gpu->lights);gpu->lights=NULL;
@@ -761,7 +811,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     gpu->plant_bounds=(TerrainBounds){0};
     gpu->pane_bounds=(TerrainBounds){0};
     gpu->faction=f;
-    unsigned benches=qlcg_chd_workbench_count(world,chunk->center_cx,chunk->center_cz);
+    unsigned benches=gpu->room_only?0:qlcg_chd_workbench_count(world,chunk->center_cx,chunk->center_cz);
     if(!f && !lot && !benches) return;
     qlcg_lot_models_init();
     const QlcgBuildingModel *bench=benches?qlcg_building_model_find(QLCG_WORKBENCH_MODEL):NULL;
@@ -770,7 +820,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     int count=lot?lot->count:qlcg_settlement_layout(f,generated);
     size_t capacity=bench?(size_t)benches*building_vertices(bench):0;
     LpGeometry *chair=&tr->settlements->chair;
-    bool has_chair=life || (lot && lot->has_chair);
+    bool has_chair=!gpu->room_only && (life || (lot && lot->has_chair));
     if(has_chair) {
         if(!chair->index_count) build_chair(chair,&tr->settlements->chair_spans,&tr->settlements->chair_span_count);
         capacity+=chair->index_count;
@@ -779,9 +829,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     WindowCut *window_cuts=NULL;
     bool custom=lot && lot->type==LOT_CUSTOM;
     if(custom) for(int i=0;i<count;i++) {
-        if(parts[i].parent>=0 || parts[i].work_left) continue;
-        const QlcgBuildingItem *item=qlcg_building_item_from_handle(parts[i].model);
-        if(item && item->category==QLCG_ITEM_FRAME) frame_capacity++;
+        if(!parts[i].work_left && qlcg_lot_is_room_frame(parts[i].model)) frame_capacity++;
     }
     SettlementFrameMounts *frames=frame_capacity?calloc((size_t)frame_capacity,sizeof(*frames)):NULL;
     SettlementPartPlacement *placement=count?calloc((size_t)count,sizeof(*placement)):NULL;
@@ -794,14 +842,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
         const QlcgBuildingModel *m=qlcg_lot_model(p.model);
         if(!m || !m->geometry || !m->geometry->index_count) continue;
         if(p.parent<0) {
-            if(!qlcg_settlement_part_base(chunk,&p,&at->base,&at->dx,&at->dz) || !isfinite(at->base)) continue;
-            if(frame_count<frame_capacity && p.model==parts[i].model) {
-                const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
-                if(item && item->category==QLCG_ITEM_FRAME) {
-                    frames[frame_count].part=i;
-                    at->frame=++frame_count;
-                }
-            }
+            if(!qlcg_settlement_part_base(chunk,parts+i,&at->base,&at->dx,&at->dz) || !isfinite(at->base)) continue;
         } else {
             const QlcgSettlementPart *host=parts+p.parent;
             const SettlementPartPlacement *parent=placement+p.parent;
@@ -810,7 +851,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
             at->base=parent->base+(p.x-host->x)*at->dx+(p.z-host->z)*at->dz;
             if(!isfinite(at->base)) continue;
             QlcgWindowOpening opening;
-            if(custom && (p.flags&QLCG_PART_SURFACE) && qlcg_building_window_opening(p.model,&opening)) {
+            if(custom && (!hidden || !hidden[i]) && (p.flags&QLCG_PART_SURFACE) && qlcg_building_window_opening(p.model,&opening)) {
                 at->next_wall_window=parent->first_window;
                 placement[p.parent].first_window=i+1;
                 if(host->parent>=0 && placement[host->parent].frame) {
@@ -820,7 +861,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
                 }
                 at->window_index=++window_count;
             }
-            if(parent->frame && (unsigned)p.slot<4) {
+            if(parent->frame && (!hidden || !hidden[i]) && (unsigned)p.slot<4) {
                 SettlementFrameMounts *mount=frames+parent->frame-1;
                 const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
                 if(item && item->category==QLCG_ITEM_WALL && !(p.flags&QLCG_PART_SURFACE)) mount->wall[p.slot]=i+1;
@@ -830,7 +871,12 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
                 }
             }
         }
+        if(frame_count<frame_capacity && p.model==parts[i].model && qlcg_lot_is_room_frame(p.model)) {
+            frames[frame_count].part=i;
+            at->frame=++frame_count;
+        }
         at->model=m;
+        if(hidden && hidden[i]) continue;
         capacity+=building_vertices(m);
         for(int j=0;j<m->socket_count;j++) {
             if(qlcg_settlement_fire_socket(m->sockets[j].name) || building_lamp(m,&m->sockets[j])) light_capacity++;
@@ -860,7 +906,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     for(int i=0;i<count;i++) {
         const SettlementPartPlacement *at=placement+i;
         QlcgSettlementPart p;
-        if(!at->model || !qlcg_lot_scene_part(parts,i,&p)) continue;
+        if((hidden && hidden[i]) || !at->model || !qlcg_lot_scene_part(parts,i,&p)) continue;
         if(p.model==parts[i].model) p.appearance=*part_finish(parts,i,preview);
         int first=gpu->count;
         if(at->frame) {
@@ -902,7 +948,8 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     for(int i=0;i<count;i++) {
         QlcgSettlementPart p;
         const SettlementPartPlacement at=placement[i];
-        if(at.model && qlcg_lot_scene_part(parts,i,&p)) append_sockets(gpu,vertices,tr,chunk,&p,at.base,at.dx,at.dz);
+        if((!hidden || !hidden[i]) && at.model && qlcg_lot_scene_part(parts,i,&p))
+            append_sockets(gpu,vertices,tr,chunk,&p,at.base,at.dx,at.dz);
     }
     compute_vertex_bounds_and_hash(vertices,gpu->building_count,&gpu->building_bounds,&gpu->shadow_hash);
     compute_vertex_bounds_and_hash(vertices+gpu->building_count,gpu->count-gpu->building_count,&gpu->plant_bounds,NULL);
@@ -939,6 +986,17 @@ static uint64_t settlement_lot_seed(const QlcgLot *lot) {
     return stamp;
 }
 
+static SettlementColors settlement_colors(const MacroWorld *world,const RegionData *chunk,const TerritoryFaction *center) {
+    QlcgCivTerritory land;
+    const TerritoryFaction *owner=center;
+    if(!owner && qlcg_civ_territory_at(world,chunk->center_cx,chunk->center_cz,&land)) owner=land.faction;
+    return owner?(SettlementColors){owner->main_color,owner->trim_color,true}:(SettlementColors){0};
+}
+
+static bool colors_changed(SettlementColors previous,SettlementColors current) {
+    return previous.main!=current.main || previous.trim!=current.trim || previous.owned!=current.owned;
+}
+
 bool qlcg_terrain_settlement_needs_refresh(const TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w) {
     if(!w||!w->opt.artificial_enabled||!reg->stream||!tr->settlements) return false;
     for(int i=0;i<tr->settlements->count;i++) {
@@ -947,8 +1005,9 @@ bool qlcg_terrain_settlement_needs_refresh(const TerrainRenderer *tr,const Regio
         const RegionData *chunk=reg->stream->slots[slot].data;
         if(gpu->world!=w||!chunk||gpu->serial!=reg->stream->slots[slot].serial) continue;
         const QlcgLot *lot=qlcg_lot_scene_at(w,chunk->center_cx,chunk->center_cz);
-        if(gpu->lot_seed!=settlement_lot_seed(lot) ||
-            (!tr->build_camera && gpu->preview_revision) ||
+        if(gpu->lot_seed!=settlement_lot_seed(lot) || gpu->roof_revision!=qlcg_lot_material_world((MacroWorld *)w)->roof_finish_revision ||
+            (gpu->uses_faction_color && colors_changed(gpu->colors,settlement_colors(w,chunk,gpu->faction))) ||
+            (!tr->build_camera && (gpu->preview_revision || gpu->visibility_revision || gpu->room_only)) ||
             (gpu->has_plants&&gpu->season!=settlement_season(w,chunk,tr))||chair_changed(gpu,qlcg_settlement_auto_tea(w,chunk,gpu->faction)))
             return true;
     }
@@ -965,21 +1024,43 @@ static void settlement_add(TerrainRenderer *tr,const RegionData *reg,const Macro
     if(!tr->settlements || tr->settlements->count>=QLCG_STREAM_CAP) return;
     RegionStream *st=reg->stream;
     const RegionData *chunk=st->slots[slot].data;
+    bool room_only=tr->build_room_cell!=NULL;
+    if(room_only && !tr->build_room_cell(chunk->center_cx,chunk->center_cz)) return;
     SettlementChunk *gpu=tr->settlements->chunks+slot;
     int season=settlement_season(w,chunk,tr);
     const TerritoryFaction *f=qlcg_settlement_chunk(w,chunk->center_cx,chunk->center_cz);
-    const QlcgDollLifeCamp *life=qlcg_settlement_auto_tea(w,chunk,f);
+    const QlcgDollLifeCamp *life=room_only?NULL:qlcg_settlement_auto_tea(w,chunk,f);
     const QlcgLot *lot=qlcg_lot_scene_at(w,chunk->center_cx,chunk->center_cz);
-    if(preview && (!lot || preview->cx!=chunk->center_cx || preview->cz!=chunk->center_cz)) preview=NULL;
+    if(preview && !preview->roof && (!lot || preview->cx!=chunk->center_cx || preview->cz!=chunk->center_cz)) preview=NULL;
+    const MacroWorld *home=qlcg_lot_material_world((MacroWorld *)w);
     uint32_t version=preview?preview->revision:0;
+    uint32_t visibility=0;
+    const uint8_t *hidden=lot && tr->build_hidden_parts?
+        tr->build_hidden_parts(chunk->center_cx,chunk->center_cz,lot->count,&visibility):NULL;
     uint64_t lot_seed=settlement_lot_seed(lot);
-    if(gpu->world!=w||gpu->serial!=st->slots[slot].serial||gpu->mesh!=chunk->mesh_revision||gpu->territory!=w->territory_revision||gpu->anchor_x!=tr->anchor_x||gpu->anchor_z!=tr->anchor_z||(gpu->has_plants&&gpu->season!=season)||chair_changed(gpu,life)||gpu->lot_seed!=lot_seed||gpu->preview_revision!=version) {
+    bool refresh=gpu->world!=w || gpu->serial!=st->slots[slot].serial || gpu->mesh!=chunk->mesh_revision ||
+        gpu->territory!=w->territory_revision || gpu->anchor_x!=tr->anchor_x || gpu->anchor_z!=tr->anchor_z ||
+        (gpu->has_plants && gpu->season!=season) || chair_changed(gpu,life) || gpu->lot_seed!=lot_seed ||
+        gpu->preview_revision!=version || gpu->roof_revision!=home->roof_finish_revision ||
+        gpu->visibility_revision!=visibility || gpu->room_only!=room_only;
+    if(refresh || gpu->uses_faction_color) {
+        SettlementColors colors=settlement_colors(w,chunk,f);
+        refresh|=colors_changed(gpu->colors,colors);
+        gpu->colors=colors;
+    }
+    if(refresh) {
         int old_building_count=gpu->building_count;
         uint64_t old_shadow_hash=gpu->shadow_hash;
         gpu->season=season;
         gpu->lot_seed=lot_seed;
         gpu->preview_revision=version;
-        build_chunk(gpu,chunk,w,f,life,lot,tr,preview);
+        gpu->visibility_revision=visibility;
+        gpu->room_only=room_only;
+        gpu->uses_faction_color=false;
+        gpu->roof_revision=home->roof_finish_revision;
+        gpu->roof_palette=preview && preview->roof?preview->appearance:&home->roof_finishes;
+        build_chunk(gpu,chunk,w,f,life,lot,tr,preview,hidden);
+        gpu->roof_palette=NULL;
         tr->settlements->revision++;
         if(gpu->building_count!=old_building_count || gpu->shadow_hash!=old_shadow_hash)
             tr->settlements->shadow_revision++;
@@ -1100,7 +1181,7 @@ static void append_torch_mesh(const CaveTorch *torch,float x,float y,float z,voi
             tex=qlcg_material_texture(ctrl,mat);
         }
         unsigned at=mesh->indices[i]*3;
-        const float *p=mesh->positions+at,*n=mesh->normals+at;
+        const float *p=mesh->positions+at;
         SettlementVertex *v=cache->torch_vertices+draw->count++;
         *v=(SettlementVertex){
             .origin={p[0],p[1],p[2]},
@@ -1114,7 +1195,6 @@ static void append_torch_mesh(const CaveTorch *torch,float x,float y,float z,voi
         };
         for(int dim=0;dim<3;dim++) {
             v->p[dim]=base[dim]+p[0]*side[dim]+p[1]*span[dim]+p[2]*cross[dim];
-            v->n[dim]=n[0]*side[dim]+n[1]*axis[dim]+n[2]*cross[dim];
         }
     }
 }
@@ -1209,6 +1289,7 @@ void qlcg_terrain_settlement_lights(TerrainRenderer *tr,const RegionData *reg,co
         if(!gpu) continue;
         for(int j=0;j<gpu->light_count;j++) select_light(&search,&gpu->lights[j],false);
     }
+    if(tr->build_room_cell) return;
     qlcg_cave_visit_torches(world,reg->center_x+tr->frame_camera[0],reg->center_z+tr->frame_camera[2],
                            120,select_torch,&search);
     if(tr->held_torch.active) {
@@ -1319,9 +1400,9 @@ void qlcg_terrain_settlement_fire(TerrainRenderer *tr,const RegionData *reg,cons
         if(!gpu || !gpu->fire_count) continue;
         for(int j=0;j<gpu->light_count;j++) select_fire(&search,&gpu->lights[j]);
     }
-    qlcg_cave_visit_torches(world,(float)(tr->anchor_x+frame->camera[0]),(float)(tr->anchor_z+frame->camera[2]),
-                           120,select_torch_fire,&search);
-    if(tr->held_torch.active && !tr->held_torch.foreground) {
+    if(!tr->build_room_cell) qlcg_cave_visit_torches(world,(float)(tr->anchor_x+frame->camera[0]),(float)(tr->anchor_z+frame->camera[2]),
+                                                    120,select_torch_fire,&search);
+    if(!tr->build_room_cell && tr->held_torch.active && !tr->held_torch.foreground) {
         SettlementLight light=held_torch_light(&tr->held_torch,false);
         select_fire(&search,&light);
     }

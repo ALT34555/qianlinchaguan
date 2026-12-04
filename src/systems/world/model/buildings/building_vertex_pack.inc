@@ -34,45 +34,9 @@ typedef struct {
 } VertexPage;
 
 static VertexPack vertex_packs[BVP_PACK_CACHE];
-static VertexPage vertex_pages[BVP_PAGE_CACHE];
+static VertexPage *vertex_pages[BVP_PAGE_CACHE];
 static uint64_t vertex_use;
-static uint8_t vertex_planes[BVP_PAGE_BYTES],vertex_compressed[BVP_PAGE_BYTES];
-static uint32_t vertex_crc_table[8][256];
-static bool vertex_crc_ready;
-
-static void ensure_vertex_crc(void) {
-    uint32_t (*table)[256]=vertex_crc_table;
-    if(!vertex_crc_ready) {
-        for(unsigned i=0;i<256;i++) {
-            uint8_t byte=(uint8_t)i;
-            table[0][i]=qlcg_crc32(UINT32_MAX,&byte,1)^UINT32_MAX;
-        }
-        for(unsigned lane=1;lane<8;lane++) for(unsigned i=0;i<256;i++) {
-            uint32_t crc=table[lane-1][i];
-            table[lane][i]=table[0][crc&255]^(crc>>8);
-        }
-        vertex_crc_ready=true;
-    }
-}
-
-static uint32_t vertex_crc_ready_calc(const uint8_t *data,unsigned size) {
-    const uint32_t (*table)[256]=vertex_crc_table;
-    uint32_t crc=UINT32_MAX;
-    while(size>=8) {
-        uint32_t a=read_u32(data)^crc;
-        crc=table[7][a&255]^table[6][(a>>8)&255]^table[5][(a>>16)&255]^table[4][a>>24]^
-            table[3][data[4]]^table[2][data[5]]^table[1][data[6]]^table[0][data[7]];
-        data+=8;
-        size-=8;
-    }
-    while(size--) crc=table[0][(crc^*data++)&255]^(crc>>8);
-    return crc^UINT32_MAX;
-}
-
-static uint32_t vertex_crc(const uint8_t *data,unsigned size) {
-    ensure_vertex_crc();
-    return vertex_crc_ready_calc(data,size);
-}
+static uint8_t *vertex_planes, *vertex_compressed;
 
 #ifdef _WIN32
 static SRWLOCK vertex_lock=SRWLOCK_INIT;
@@ -111,7 +75,9 @@ static void free_vertex_index(VertexPack *pack) {
 void qlcg_building_pack_clear(void) {
     lock_vertex_packs();
     for(unsigned i=0;i<BVP_PACK_CACHE;i++) free_vertex_index(&vertex_packs[i]);
-    for(unsigned i=0;i<BVP_PAGE_CACHE;i++) vertex_pages[i].generation=vertex_pages[i].used=0;
+    for(unsigned i=0;i<BVP_PAGE_CACHE;i++) { free(vertex_pages[i]); vertex_pages[i]=NULL; }
+    free(vertex_planes); vertex_planes=NULL;
+    free(vertex_compressed); vertex_compressed=NULL;
     clear_recipe_index();
     vertex_use=0;
     unlock_vertex_packs();
@@ -235,23 +201,31 @@ static bool read_filtered(FILE *file,unsigned offset,unsigned stored,uint8_t *fi
 static const uint8_t *get_vertex_page(FILE *file,VertexPack *pack,unsigned index) {
     VertexPageRow *row=&pack->page[index];
     if(row->cache_slot<BVP_PAGE_CACHE) {
-        VertexPage *cached=&vertex_pages[row->cache_slot];
-        if(cached->generation==pack->generation && cached->index==index) {
+        VertexPage *cached=vertex_pages[row->cache_slot];
+        if(cached && cached->generation==pack->generation && cached->index==index) {
             cached->used=++vertex_use;
             return cached->data;
         }
     }
     unsigned slot=0;
-    for(unsigned i=1;i<BVP_PAGE_CACHE;i++) if(vertex_pages[i].used<vertex_pages[slot].used) slot=i;
-    VertexPage *page=&vertex_pages[slot];
+    for(unsigned i=1;i<BVP_PAGE_CACHE;i++) {
+        uint64_t ui=vertex_pages[i]?vertex_pages[i]->used:0;
+        uint64_t us=vertex_pages[slot]?vertex_pages[slot]->used:0;
+        if(ui<us) slot=i;
+    }
+    if(!vertex_pages[slot]) vertex_pages[slot]=calloc(1,sizeof(VertexPage));
+    if(!vertex_planes) vertex_planes=malloc(BVP_PAGE_BYTES);
     const unsigned count=page_vertex_count(pack,index);
     const unsigned bytes=count*BVP_VERTEX_BYTES;
+    if(row->bytes!=bytes && !vertex_compressed) vertex_compressed=malloc(BVP_PAGE_BYTES);
+    VertexPage *page=vertex_pages[slot];
+    if(!page || !vertex_planes || (row->bytes!=bytes && !vertex_compressed)) return NULL;
     if(!read_filtered(file,row->offset,row->bytes,vertex_planes,bytes,vertex_compressed)) return NULL;
     page->generation=page->used=0;
     for(unsigned i=0;i<count;i++)
         for(unsigned lane=0;lane<BVP_VERTEX_BYTES;lane++)
             page->data[i*BVP_VERTEX_BYTES+lane]=vertex_planes[lane*count+i];
-    if(vertex_crc(page->data,bytes)!=row->crc) return NULL;
+    if(qlcg_crc32(0,page->data,bytes)!=row->crc) return NULL;
     row->cache_slot=slot;
     page->generation=pack->generation;page->used=++vertex_use;page->index=index;
     return page->data;
@@ -320,7 +294,7 @@ static uint8_t *read_vertex_pack(FILE *file,const char *name,unsigned file_size,
         if(filtered && read_filtered(file,mesh->payload,mesh->bytes,filtered,decoded,compressed)) {
             raw=malloc(raw_size);
             if(raw && (!expand_vertex_mesh(file,pack,mesh,width,filtered,raw) ||
-                       vertex_crc(raw,raw_size)!=mesh->crc)) {
+                       qlcg_crc32(0,raw,raw_size)!=mesh->crc)) {
                 free(raw);
                 raw=NULL;
             }

@@ -3,8 +3,29 @@
 #include "../world/world_claims.h"
 #include <float.h>
 
-typedef struct { int parent,heap;RoadLeg leg;double cost,score;bool seen; } Stop;
-typedef struct { Stop *stops;int *heap,count; } Open;
+typedef struct { int parent,heap;RoadLeg leg;double cost,score;uint32_t epoch;bool seen; } Stop;
+struct RoadSearch {
+    int capacity;
+    uint32_t epoch;
+    Stop stops[];
+};
+typedef struct { Stop *stops;int *heap,count;uint32_t epoch; } Open;
+static bool open_search(RoadNetwork *n,Open *open) {
+    struct RoadSearch *s=n->route_search;
+    if(!s || s->capacity<n->nodes_used) {
+        int capacity=s?s->capacity:64;
+        while(capacity<n->nodes_used) capacity*=2;
+        struct RoadSearch *grown=calloc(1,sizeof(*grown)+(size_t)capacity*(sizeof(Stop)+sizeof(int)));
+        if(!grown) return false;
+        free(s);n->route_search=s=grown;s->capacity=capacity;
+    }
+    if(!++s->epoch) {
+        memset(s->stops,0,(size_t)s->capacity*sizeof(*s->stops));
+        s->epoch=1;
+    }
+    *open=(Open){.stops=s->stops,.heap=(int *)(s->stops+s->capacity),.epoch=s->epoch};
+    return true;
+}
 static void queue(Open *q,int node) {
     int at=q->stops[node].heap;
     if(at<0) at=q->count++;
@@ -28,7 +49,7 @@ static int pop(Open *q) {
 static double gap(const MacroWorld *w,RoadPoint p,RoadPoint q) {return hypot(qlcg_road_dx(w,p.x,q.x),p.z-q.z);}
 static bool leg_add(const MacroWorld *w,QlcgCaravan *g,RoadLeg leg) {
     if(fabsf(leg.start-leg.end)<.05f) return true;
-    if(g->length>=CARAVAN_ROUTE_MAX) return true;
+    if(g->length>=CARAVAN_ROUTE_MAX) return false;
     const RoadEdge *e=w->roads->edges+leg.edge;
     int k=g->length;
     if(e->tunnel) {
@@ -62,22 +83,23 @@ bool qlcg_caravan_road_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site
     const RoadEdge *first=n->edges+entry.edge,*last=has_exit?n->edges+exit.edge:NULL;
     if(has_exit && !qlcg_road_pose(w,&exit,0,&goal,NULL)) return false;
     int gx=(int)floor(goal.x/CHUNK_SIZE),gz=(int)floor(goal.z/CHUNK_SIZE);
-    if(choose_site && (!has_exit || gap(w,start,goal)<2.5*CHUNK_SIZE || !qlcg_caravan_campsite(w,gx,gz,-1,g->tent_style))) return false;
+    if(choose_site && (!has_exit || gap(w,start,goal)<2.5*CHUNK_SIZE || !qlcg_caravan_campsite(w,gx,gz,g->home_faction,g->tent_style))) return false;
     g->cursor=g->length=0;
     double best_cost=DBL_MAX;
     bool direct=last==first;
     if(direct) best_cost=fabs(entry.start-exit.start)/qlcg_caravan_road_speed(g,first->tier);
-    int count=n->nodes_used;
-    Open open={.stops=malloc((size_t)count*sizeof(Stop)),.heap=malloc((size_t)count*sizeof(int))};
-    if(!open.stops || !open.heap) {free(open.stops);free(open.heap);return false;}
-    for(int i=0;i<count;i++) open.stops[i]=(Stop){.cost=DBL_MAX,.heap=-1,.parent=-1};
+    double top_speed=qlcg_road_speed(3);
     double best_gap=gap(w,start,goal);int best=-1,finish=-1;
     RoadLeg end_leg={0};
+    Open open={0};
     for(int k=0;k<2;k++) {
         int id=k?first->b:first->a;
         RoadLeg leg={entry.edge,entry.start,k?first->length:0};
         double cost=fabs(leg.end-leg.start)/qlcg_caravan_road_speed(g,first->tier);
-        open.stops[id]=(Stop){.cost=cost,.score=cost+gap(w,n->nodes[id].p,goal)/qlcg_road_speed(3),.leg=leg,.heap=-1,.parent=-1};
+        double score=cost+gap(w,n->nodes[id].p,goal)/top_speed;
+        if(score>=best_cost) continue;
+        if(!open.stops && !open_search(n,&open)) return false;
+        open.stops[id]=(Stop){.cost=cost,.score=score,.leg=leg,.heap=-1,.parent=-1,.epoch=open.epoch};
         queue(&open,id);
     }
     while(open.count) {
@@ -95,11 +117,15 @@ bool qlcg_caravan_road_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site
             bool rev=e->b==at;
             int to=rev?e->a:e->b;i=e->next[rev];
             Stop *next=open.stops+to;
-            if(e->retired || next->seen) continue;
+            if(e->retired) continue;
             double cost=s->cost+e->length/(e->tunnel?1.f:qlcg_caravan_road_speed(g,e->tier));
-            if(cost>=next->cost) continue;
-            next->parent=at;next->cost=cost;next->score=cost+gap(w,n->nodes[to].p,goal)/qlcg_road_speed(3);
-            next->leg=(RoadLeg){edge,rev?e->length:0,rev?0:e->length};queue(&open,to);
+            bool visited=next->epoch==open.epoch;
+            if(visited && (next->seen || cost>=next->cost)) continue;
+            double score=cost+gap(w,n->nodes[to].p,goal)/top_speed;
+            if(score>=best_cost) continue;
+            *next=(Stop){.parent=at,.heap=visited?next->heap:-1,.cost=cost,.score=score,.epoch=open.epoch,
+                .leg={edge,rev?e->length:0,rev?0:e->length}};
+            queue(&open,to);
         }
     }
     bool ok=true;
@@ -108,16 +134,15 @@ bool qlcg_caravan_road_route(const MacroWorld *w,QlcgCaravan *g,bool choose_site
         if(finish<0 && choose_site) ok=false;
         int at=finish>=0?finish:best,used=0;
         while(at>=0) {open.heap[used++]=at;at=open.stops[at].parent;}
-        for(int i=used-1;ok && i>=0 && g->length<CARAVAN_ROUTE_MAX;i--) ok=leg_add(w,g,open.stops[open.heap[i]].leg);
+        for(int i=used-1;ok && i>=0;i--) ok=leg_add(w,g,open.stops[open.heap[i]].leg);
         if(ok && finish>=0) ok=leg_add(w,g,end_leg);
     }
-    free(open.heap);free(open.stops);
     if(!ok || !g->length) {g->length=0;return false;}
     /* 避免重上同格收尾支线 */
     int k=g->length-1;RoadPoint end;
     if(g->directions[k]==CARAVAN_TUNNEL) {gx=g->tunnels[k].cx;gz=g->tunnels[k].cz;}
     else if(qlcg_road_pose(w,g->roads+k,1,&end,NULL)) {gx=(int)floor(end.x/CHUNK_SIZE);gz=(int)floor(end.z/CHUNK_SIZE);}
-    if((gx==g->cx && gz==g->cz) || (choose_site && !qlcg_caravan_campsite(w,gx,gz,-1,g->tent_style))) {g->length=0;return false;}
+    if((gx==g->cx && gz==g->cz) || (choose_site && !qlcg_caravan_campsite(w,gx,gz,g->home_faction,g->tent_style))) {g->length=0;return false;}
     if(choose_site) {g->goal_x=gx;g->goal_z=gz;}
     return true;
 }

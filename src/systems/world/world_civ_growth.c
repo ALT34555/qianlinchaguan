@@ -1,6 +1,7 @@
 #include "world_civ_growth.h"
 #include "world_civ_economy.h"
 #include "world_civ_internal.h"
+#include "world_governance_internal.h"
 #include "world_road.h"
 #include "world_claims.h"
 #include "world_culture.h"
@@ -8,8 +9,33 @@
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { CIV_ATTEMPTS = 64, CIV_CLAIMS = 8 };
+typedef struct {
+    const TerritoryFaction *faction;
+    int x,z;
+} ClaimIntent;
+
+static int compare_intent(const void *left,const void *right) {
+    const ClaimIntent *a=left,*b=right;
+    if (a->x!=b->x) return a->x<b->x?-1:1;
+    if (a->z!=b->z) return a->z<b->z?-1:1;
+    return strcmp(a->faction->uid,b->faction->uid);
+}
+
+static void record_competition(MacroWorld *w,ClaimIntent *intents,size_t n,int day) {
+    qsort(intents,n,sizeof(*intents),compare_intent);
+    for (size_t i=0;i<n;) {
+        size_t end=i+1;
+        while (end<n && intents[end].x==intents[i].x && intents[end].z==intents[i].z) end++;
+        for (size_t a=i;a<end;a++) for (size_t b=a+1;b<end && b<a+5;b++)
+            qlcg_governance_contact(w,intents[a].faction,w,intents[b].faction,day,2);
+        i=end;
+    }
+}
+
+
 typedef struct {
     int *cells;
     int head, count, capacity, flag;
@@ -87,18 +113,51 @@ bool qlcg_civ_growth_step(MacroWorld *w, int previous_day, int current_day) {
     if (!w->civ_economy && !qlcg_civ_economy_update(w,previous_day,previous_day,false)) return false;
     bool changed=false;
     bool housing_due[MAX_FACTIONS]={false};
+    int pending_claims[MAX_FACTIONS]={0};
+    ClaimIntent intents[MAX_FACTIONS];
+    size_t intent_count=0;
+    if (current_day>previous_day) for (int i=0;i<w->faction_count && i<MAX_FACTIONS;i++) {
+        TerritoryFaction *f=w->factions+i;
+        if (!f->active) continue;
+        float rate=qlcg_governance_player(w,f)?0.f:qlcg_governance_trait(w,f,GOV_EXPANSION)/5.f;
+        float labor=qlcg_civ_labor_efficiency(w,f)*qlcg_civ_economy_labor_scale(w,f);
+        pending_claims[i]=periods(&f->claim_progress,previous_day,current_day,w->opt.natural_expansion*rate*labor,12,CIV_CLAIMS);
+        if (!w->chunk_claims || (!pending_claims[i] && !qlcg_gov_has_claim_order(w,f,current_day)) ||
+            qlcg_civ_economy_expand_block(w,f)!=CIV_BLOCK_NONE) continue;
+        int x,z;
+        if (qlcg_claims_candidate(w,i,&x,&z) && qlcg_claims_canonical(w,&x,z))
+            intents[intent_count++]=(ClaimIntent){f,x,z};
+    }
+    if (intent_count>1) record_competition(w,intents,intent_count,current_day);
     struct CivGrowthCache *cache=NULL;
     for (int f=0; f<w->faction_count && f<MAX_FACTIONS; f++) {
         TerritoryFaction *tf=&w->factions[f];
         if (!tf->active) continue;
-        if(!tf->is_player && current_day>previous_day && w->opt.natural_evolution>0 &&
+        bool governed=qlcg_governance_player(w,tf);
+        int reserved[GOV_RESOURCES_BASE];
+        qlcg_gov_reserved(w,tf,reserved);
+        if(!governed && !reserved[GOV_MATERIALS] && !tf->is_player && current_day>previous_day && w->opt.natural_evolution>0 &&
            (current_day-previous_day>=7 || ((unsigned)current_day+(unsigned)f)%7u<(unsigned)(current_day-previous_day)) &&
            qlcg_road_ai_build(w,tf,current_day)) changed=true;
         float efficiency=qlcg_civ_labor_efficiency(w,tf)*qlcg_civ_economy_labor_scale(w,tf);
-        const QlcgCulture *culture=qlcg_culture_for_faction(w,tf);
-        float willingness=culture?.5f+culture->expansion_willingness*.01f:1.f;
-        int claims=periods(&tf->claim_progress,previous_day,current_day,w->opt.natural_expansion*efficiency*willingness,12,CIV_CLAIMS);
-        int levels=periods(&tf->upgrade_progress,previous_day,current_day,w->opt.natural_evolution*efficiency,60,4);
+        int claims=pending_claims[f];
+        int levels=governed?0:periods(&tf->upgrade_progress,previous_day,current_day,w->opt.natural_evolution*efficiency,60,4);
+        if (reserved[GOV_MATERIALS] || reserved[GOV_FOOD]) {
+            CivHousehold *h=qlcg_civ_household_mut(w,tf);
+            if (h) {
+                int food=h->food-qlcg_civ_food_reserve(w,tf,h)-reserved[GOV_FOOD];
+                int material=h->materials-reserved[GOV_MATERIALS];
+                QlcgCivCost land=qlcg_civ_expand_cost(),build=qlcg_civ_upgrade_cost(tf->level);
+                if (food<land.food || material<land.materials) claims=0;
+                else {
+                    int limit=food/land.food;
+                    if (material/land.materials<limit) limit=material/land.materials;
+                    if (claims>limit) claims=limit;
+                }
+                if (food<build.food+claims*land.food || material<build.materials+claims*land.materials) levels=0;
+                else if (levels>1) levels=1;
+            }
+        }
         housing_due[f]=(claims || levels) && !tf->is_player;
         for (int step=0;step<levels && tf->level<QLCG_CIV_LEVEL_MAX;step++) {
             int blk=qlcg_civ_economy_upgrade_block(w,tf);

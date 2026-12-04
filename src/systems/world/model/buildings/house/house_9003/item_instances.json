@@ -1,0 +1,103 @@
+{
+  "house_9003_room_1_living": [
+    [
+      "item_decorating_canal9roof_1",
+      0,
+      3.235,
+      0.0875,
+      0
+    ]
+  ],
+  "house_9003_room_1_granary": [],
+  "house_9003_room_1_terrace": [],
+  "house_9003_room_1_workshop": [],
+  "house_9003_room_1_bakery": [],
+  "house_9003_room_2_windcatcher": [],
+  "house_9003_room_2_merchant": [],
+  "house_9003_room_2_observatory": [],
+  "house_9003_yard_1_woodrack": [],
+  "house_9003_yard_1_dryingrack": [],
+  "house_9003_yard_1_livestock_pen_a": [],
+  "house_9003_yard_1_livestock_pen_b": [],
+  "house_9003_yard_1_livestock_pen_c": [],
+  "house_9003_yard_1_veggie_grid": [],
+  "house_9003_yard_1_veggie_trellis": [],
+  "house_9003_yard_1_veggie_oasis": [],
+  "house_9003_yard_1_stonework": [],
+  "house_9003_yard_1_forge": [],
+  "house_9003_yard_1_well": [],
+  "house_9003_yard_1_date_grove": [],
+  "house_9003_door_1_wooden": [],
+  "house_9003_door_1_bone": [],
+  "house_9003_door_1_leaf": [],
+  "house_9003_door_1_inlaid": [],
+  "house_9003_room_3_cistern_tower": [],
+  "house_9003_yard_2_watercourt": [
+    [
+      "item_platforms_canal9paving_1",
+      0.1,
+      0.074,
+      -0.666667,
+      0
+    ],
+    [
+      "item_tent_canal9canopy_1",
+      4.71252,
+      0.145,
+      -4.32,
+      0
+    ]
+  ],
+  "house_9003_yard_2_orchard": [],
+  "house_9003_yard_2_clayworks": [],
+  "house_9003_door_1_copper_lantern": [
+    [
+      "item_doors_canal9leaf_1",
+      0,
+      0,
+      0.02475,
+      0
+    ]
+  ],
+  "house_9003_room_1_water_records": [
+    [
+      "item_windows_canal9sash_1",
+      -2.2987,
+      1.19876,
+      3.648,
+      0
+    ]
+  ],
+  "house_9003_room_1_weighing": [],
+  "house_9003_room_2_wind_study": [],
+  "house_9003_yard_1_filter_bed": [],
+  "house_9003_yard_1_silt_gate": [],
+  "house_9003_yard_1_clay_crates": [],
+  "house_9003_yard_1_bucket_service": [],
+  "house_9003_yard_2_lift_irrigation": [],
+  "house_9003_room_1_cistern_records": [],
+  "house_9003_room_1_seed_exchange": [],
+  "house_9003_room_2_evaporation_lab": [],
+  "house_9003_room_2_route_office": [],
+  "house_9003_room_3_headwater_tower": [],
+  "house_9003_yard_1_canal_gauge": [],
+  "house_9003_yard_1_seed_washing": [],
+  "house_9003_yard_1_cool_storage": [],
+  "house_9003_yard_1_well_winch": [],
+  "house_9003_yard_2_header_reservoir": [],
+  "house_9003_yard_2_seed_orchard": [],
+  "house_9003_door_1_lattice": [],
+  "house_9003_room_1_const": [],
+  "house_9003_room_2_const": [],
+  "house_9003_room_3_const": [],
+  "house_9003_yard_1_const": [
+    [
+      "item_walls_canal9wall_1",
+      2.16,
+      0.216,
+      1.745,
+      0
+    ]
+  ],
+  "house_9003_yard_2_const": []
+}

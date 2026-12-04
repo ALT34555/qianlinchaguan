@@ -28,6 +28,14 @@ void qlcg_world_tunnel_dirty(MacroWorld *w,double ax,double az,double bx,double 
     publish_change(w,w->delta_version,before,b);
 }
 
+void qlcg_world_prop_dirty(MacroWorld *w,double x,double z) {
+    uint32_t before=w->surface_revision++;
+    w->prop_revision++;
+    publish_change(w,w->delta_version,before,(QlcgSurfaceBounds){
+        .x0=x-2,.z0=z-2,.x1=x+2,.z1=z+2,.wrap_x=!qlcg_world_flat(w)
+    });
+}
+
 void qlcg_world_surface_appearance(MacroWorld *w,uint32_t before_surface) {
     publish_change(w,w->delta_version,before_surface,(QlcgSurfaceBounds){.appearance_only=true});
 }

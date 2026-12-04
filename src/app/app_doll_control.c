@@ -1,6 +1,7 @@
 #include "app_state.h"
 #include "systems/world/world_caves.h"
 #include "systems/dolls/doll_caravan.h"
+#include "systems/dolls/doll_social.h"
 #include "app_doll_control.h"
 #include "systems/world/world_infinite.h"
 #include "systems/world/world_civ_economy.h"
@@ -34,11 +35,15 @@ const QlcgDollLifeResident *app_doll_controlled_resident(void) {
     return app_doll_lookup(control.host,NULL,NULL);
 }
 const char *app_doll_controlled_name(void) {
-    const QlcgDollLifeResident *r=app_doll_controlled_resident();
+    MacroWorld *home=NULL;
+    int faction=-1;
+    const QlcgDollLifeResident *r=app_doll_lookup(control.host,&home,&faction);
     if (!r) return NULL;
     static char name[QLCG_DOLL_FULL_NAME_BYTES];
     qlcg_doll_display_name(r,name,sizeof(name));
-    return name[0]?name:qlcg_i18n_content_text(qlcg_doll_role_name(r->role));
+    if (name[0]) return name;
+    const QlcgDollType *type=qlcg_doll_resident_type(home,faction>=0?home->factions+faction:NULL,r);
+    return qlcg_i18n_content_text(type?qlcg_doll_profession_name(type):qlcg_doll_role_name(r->role));
 }
 static bool nearby(TerrainDollRef ref,float pose[5]) {
     if (g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_TERRAIN || !g_app.region ||
@@ -53,11 +58,24 @@ const QlcgDollLifeResident *app_doll_interact(TerrainDollRef ref) {
     return qlcg_doll_ref_equal(&ref,&control.host) || nearby(ref,pose)?app_doll_lookup(ref,NULL,NULL):NULL;
 }
 bool app_doll_give(TerrainDollRef ref,InventoryPosition item) {
-    MacroWorld *w;int f;
-    bool given=control.host.id && !control.saving && app_doll_interact(ref) && app_doll_lookup(ref,&w,&f) &&
-        qlcg_doll_life_give(w,f,ref.id,&g_app.world->inventory,item);
-    if (given) qlcg_doll_record_contact(g_app.world,ref,g_app.clock.unix_ms,DOLL_CONTACT_GIFT);
-    return given;
+    if (!control.host.id || control.saving || !app_doll_interact(ref)) return false;
+    MacroWorld *w;
+    int faction;
+    QlcgDollLifeResident *recipient=app_doll_lookup(ref,&w,&faction);
+    if (!recipient) return false;
+    Inventory *bag=&g_app.world->inventory;
+    bool share=recipient->durability>0 && recipient->satiety<=DOLL_SOCIAL_HUNGRY &&
+        qlcg_doll_food_satiety(inventory_at(bag,&item)) && qlcg_doll_food_supplies(bag,NULL)>=2;
+    if (!qlcg_doll_life_give(w,faction,ref.id,bag,item)) return false;
+    qlcg_doll_record_contact(g_app.world,ref,g_app.clock.unix_ms,DOLL_CONTACT_GIFT);
+    if (share) {
+        MacroWorld *giver_home;
+        int giver_faction;
+        QlcgDollLifeResident *giver=app_doll_lookup(control.host,&giver_home,&giver_faction);
+        int64_t minute=(int64_t)floor(g_app.clock.unix_ms/60000.0);
+        qlcg_doll_reputation_award(giver_home,giver_faction,giver,w,recipient,DOLL_SHARE_FOOD,minute);
+    }
+    return true;
 }
 void app_doll_bind_inventory(void) {
     if (!control.host.id || control.saving || !g_app.world) return;
@@ -101,8 +119,8 @@ bool app_doll_reproduce(TerrainDollRef ref,TerrainDollRef *mother_ref) {
     return true;
 }
 
-static float body_height(const QlcgDollLifeResident *r) {
-    return qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_type_for(r->role,r->id)));
+static float body_height(const MacroWorld *home,int faction,const QlcgDollLifeResident *r) {
+    return qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_resident_type(home,faction>=0?home->factions+faction:NULL,r)));
 }
 
 void app_doll_worked(void) {
@@ -114,7 +132,7 @@ void app_doll_sync_pose(void) {
     if (!r || !g_app.region) return;
     if (g_app.view_mode!=VIEW_MODE_TERRAIN) {r->active_motion=false;return;}
     TerrainRenderer *tr=&g_app.terrain;
-    float height=body_height(r);
+    float height=body_height(home,f,r);
     if (tr->controlled_doll_height>0) tr->y+=(height-tr->controlled_doll_height)*.94f;
     tr->controlled_doll_height=height;
     if (r->plane_x!=g_app.world->opt.plane_x || r->plane_z!=g_app.world->opt.plane_z) {
@@ -165,7 +183,7 @@ bool app_doll_plant_flag(InventorySlot hand) {
     if (!qlcg_terrain_tool_target(tr,g_app.region,home,QLCG_RETICLE_REACH,&hit) || hit.kind!=AIM_HIT_GROUND) return false;
     float ground=qlcg_region_height_at(g_app.region,hit.wx-g_app.region->center_x,hit.wz-g_app.region->center_z);
     float standing_ground=qlcg_region_height_at(g_app.region,tr->x,tr->z);
-    float feet=tr->y-body_height(leader)*.94f;
+    float feet=tr->y-body_height(home,faction,leader)*.94f;
     if (!isfinite(ground) || hit.wy<ground-.18f ||
         !isfinite(standing_ground) || feet<standing_ground-.25f) return false;
     app_doll_sync_pose();
@@ -195,13 +213,16 @@ static void leave_body(bool write_bag) {
         r->active_motion=false;r->company=false;
         float ground=g_app.region?qlcg_region_height_at(g_app.region,g_app.terrain.x,g_app.terrain.z):NAN;
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,f);
-        bool travelling=camp && (camp->caravan.members&(1u<<r->slot));
-        if (travelling && g_app.region) {
+        uint32_t slot=r->slot<QLCG_LIFE_RESIDENTS?1u<<r->slot:0;
+        bool caravan=camp && (camp->caravan.members&slot);
+        float eye_height=body_height(home,f,r)*.94f;
+        if (caravan && g_app.region) {
             r->cave_feet=qlcg_cave_environment(g_app.region,g_app.terrain.x,r->eye_y,g_app.terrain.z,NULL);
-            if (r->cave_feet) r->cave_y=r->eye_y-body_height(r)*.94f;
+            if (r->cave_feet) r->cave_y=r->eye_y-eye_height;
         }
-        if (f>=0 && r->placed && !travelling && home->opt.plane_x==r->plane_x && home->opt.plane_z==r->plane_z &&
-            fabsf(r->x)<16 && fabsf(r->z)<16 && isfinite(ground) && fabsf(r->eye_y-body_height(r)*.94f-ground)<=.25f) {
+        if (f>=0 && r->placed && !(camp && (qlcg_doll_away(camp)&slot)) &&
+            home->opt.plane_x==r->plane_x && home->opt.plane_z==r->plane_z &&
+            fabsf(r->x)<16 && fabsf(r->z)<16 && isfinite(ground) && fabsf(r->eye_y-eye_height-ground)<=.25f) {
             qlcg_doll_unplace(home,home->factions+f,r);
         }
     }
@@ -232,7 +253,7 @@ static bool bind_body(TerrainDollRef ref,bool move,const float near_pose[5]) {
     if (r->placed) place=qlcg_infinite_find(g_app.world,r->plane_x,r->plane_z);
     else if (f>=0) {wx=home->factions[f].wx+r->x;wz=home->factions[f].wz+r->z;}
     if (!place) return false;
-    float height=body_height(r);
+    float height=body_height(home,f,r);
     if (near_pose) {
         place=g_app.world;wx=g_app.region->center_x+near_pose[0];wz=g_app.region->center_z+near_pose[2];
         height=near_pose[4];
@@ -342,6 +363,15 @@ void app_doll_check_host(void) {
     if (!control.host.id || !g_app.world) return;
     TerrainDollRef old=control.host;
     if (app_doll_controlled_resident()) return;
+    TerrainDollRef relocated=g_app.world->active_host;
+    if (relocated.id==old.id && relocated.plane_x==old.plane_x && relocated.plane_z==old.plane_z &&
+        strcmp(relocated.camp_uid,old.camp_uid)) {
+        const QlcgDollLifeResident *r=app_doll_lookup(relocated,NULL,NULL);
+        if (r && r->controlled) {
+            control.host=relocated;g_app.terrain.controlled_doll=relocated;app_doll_bind_inventory();
+            return;
+        }
+    }
     MacroWorld *home=qlcg_infinite_find(g_app.world,old.plane_x,old.plane_z);
     int f=-1;
     if (home) for (int i=0;i<home->faction_count;i++)

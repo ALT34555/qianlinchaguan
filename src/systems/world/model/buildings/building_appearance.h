@@ -4,8 +4,12 @@
 #include "building_model.h"
 
 enum { QLCG_WINDOW_PAPER_RGB = 0xf0e6cf };
-/* 低二十四位保存独立染色 */
+/* 阵营染色记录通道，固定染色记录 RGB */
 enum { QLCG_DYE_RGB = 0xffffff, QLCG_DYE_SET = 1u << 29, QLCG_FINISH_CUSTOM = 1u << 30 };
+#define QLCG_DYE_FACTION (UINT32_C(1) << 31)
+#define QLCG_DYE_FACTION_MAIN (QLCG_DYE_FACTION | QLCG_DYE_SET)
+#define QLCG_DYE_FACTION_TRIM (QLCG_DYE_FACTION_MAIN | 1u)
+#define QLCG_DYE_MASK (QLCG_DYE_FACTION_MAIN | QLCG_DYE_RGB)
 enum { QLCG_MCTL_TEXTURE_STRENGTH, QLCG_MCTL_TRANSPARENCY, QLCG_MCTL_REFLECTIVITY,
        QLCG_MCTL_SMOOTHNESS, QLCG_MCTL_EMISSION, QLCG_MCTL_COUNT };
 enum { QLCG_MATERIAL_CONTROL_BITS = 6, QLCG_MATERIAL_CONTROL_MAX = 63 };
@@ -24,6 +28,7 @@ typedef struct {
 
 uint32_t qlcg_building_surface_mask(const QlcgBuildingModel *model);
 uint32_t qlcg_building_surface_rgb(const QlcgBuildingModel *model, int source);
+uint32_t qlcg_surface_dye_rgb(QlcgSurfaceFinish finish, uint32_t main_color, uint32_t trim_color);
 int qlcg_surface_material(QlcgSurfaceFinish finish, int source);
 QlcgSurfaceFinish qlcg_surface_replace(QlcgSurfaceFinish finish, int source, int material);
 QlcgSurfaceFinish qlcg_surface_custom(QlcgSurfaceFinish finish, uint32_t controls);

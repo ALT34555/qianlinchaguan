@@ -46,7 +46,7 @@ bool qlcg_cave_water_write(FILE *file,const MacroWorld *w) {
     if(s->dirty && !qlcg_water_graph_rebuild((MacroWorld *)w,s))return false;
     if(s->dirty){
         s->settled=false;s->dirty=false;s->revision++;s->topology++;
-        s->surface=w->surface_revision;s->delta=w->delta_version;
+        s->surface=qlcg_world_terrain_revision(w);s->delta=w->delta_version;
     }
     const WaterGraph *g=&s->graph;
     int records=s->saved_count,reaches=0;

@@ -83,7 +83,7 @@
 #define LAYER_CONTOURS          LAYER_CONTOUR
 #define LAYER_ELEVATION         LAYER_HEIGHT
 
-#define FILTER_FLAG             FILTER_RIVER
+#define FILTER_COMMUNITY_CENTER             FILTER_RIVER
 #define FILTER_CLAIMED          FILTER_WATER
 #define FILTER_PLAIN            FILTER_MOUNTAIN
 #define FILTER_HILL             FILTER_SNOW

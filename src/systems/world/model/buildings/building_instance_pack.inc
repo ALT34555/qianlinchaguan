@@ -488,11 +488,10 @@ static bool restore_recipe(FILE *file,const RecipeLocation *recipe,uint8_t *raw,
     }
     if(items) {
         lock_vertex_packs();
-        if(ok) ensure_vertex_crc();
         for(unsigned i=0;i<recipe->dict_count;i++) if(items[i].owns_mesh) release_recipe_source(items[i].source.mesh);
         unlock_vertex_packs();
     }
-    if(ok) ok=vertex_crc_ready_calc(raw,size)==row->crc;
+    if(ok) ok=qlcg_crc32(0,raw,size)==row->crc;
     if(input.file) fclose(input.file);
     free(instances);
     free(seen);

@@ -239,7 +239,7 @@ static bool upload_borders(AtlasRenderer *ar,const MacroWorld *w) {
         if (!source->districts) continue;
         for (int j=0;j<source->faction_count;j++) {
             const TerritoryFaction *f=source->factions+j;
-            if (!f->active) continue;
+            if (!qlcg_faction_has_territory(f)) continue;
             int head=qlcg_district_shared_first(source,f->flag_cell);
             if (head<0 || qlcg_district_base_owner(source,f->flag_cell,f->cx,f->cz)<0) continue;
             int tie=0;
@@ -270,7 +270,7 @@ static bool upload_borders(AtlasRenderer *ar,const MacroWorld *w) {
         }
         if (!source->jurisdiction || source->water[cell]==1 || source->water[cell]==2) continue;
         int id=source->jurisdiction[cell];
-        if ((unsigned)id>=(unsigned)source->faction_count || !source->factions[id].active) continue;
+        if ((unsigned)id>=(unsigned)source->faction_count || !qlcg_faction_has_territory(source->factions+id)) continue;
         const TerritoryFaction *owner=qlcg_polity_at_depth(source,source->factions+id,ar->display.border_depth-1);
         data[at][0]=(float)(owner->id+1);data[at][1]=(float)(owner->main_color&0xffffffu);
     }
@@ -332,7 +332,7 @@ static bool upload_rect(const GLuint textures[4],const MacroWorld *w,const Atlas
         bool governed=false;
         if (source->jurisdiction && source->water[cell]!=1 && source->water[cell]!=2) {
             int id=source->jurisdiction[cell];
-            if (id>=0 && id<source->faction_count && source->factions[id].active) {
+            if (id>=0 && id<source->faction_count && qlcg_faction_has_territory(source->factions+id)) {
                 uint32_t color=qlcg_polity_at_depth(source,source->factions+id,depth)->main_color;
                 bufz[i*4+1]=(uint8_t)(color>>16);
                 bufz[i*4+2]=(uint8_t)(color>>8);

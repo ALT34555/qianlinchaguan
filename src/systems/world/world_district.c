@@ -3,6 +3,7 @@
 #include "world_claims.h"
 #include "world_infinite.h"
 #include "world_civ_economy.h"
+#include "world_polity.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,7 +42,7 @@ int qlcg_district_base_owner(const MacroWorld *w,int cell,int x,int z) {
     if (!w || !w->jurisdiction || (unsigned)cell>=(unsigned)w->cell_count ||
         w->water[cell]==1 || w->water[cell]==2) return -1;
     int id=w->jurisdiction[cell];
-    if ((unsigned)id>=(unsigned)w->faction_count || !w->factions[id].active) return -1;
+    if ((unsigned)id>=(unsigned)w->faction_count || !qlcg_faction_has_territory(w->factions+id)) return -1;
     if (w->districts) {
         int head=w->districts->heads[cell];
         if (head>=0 && w->districts->next[head]>=0) return nearest(w,head,x,z);
@@ -117,7 +118,7 @@ bool qlcg_district_build(MacroWorld *w,const QlcgCivRegions *regions) {
     w->districts=d;
     memset(d->heads,0xff,(size_t)w->cell_count*sizeof(*d->heads));
     memset(d->frontier,0xff,sizeof(d->frontier));
-    for (int i=0;i<w->faction_count;i++) if (w->factions[i].active) {
+    for (int i=0;i<w->faction_count;i++) if (qlcg_faction_has_territory(w->factions+i)) {
         int cell=w->factions[i].flag_cell;
         d->next[i]=d->heads[cell];d->heads[cell]=(int16_t)i;
     }
@@ -192,7 +193,7 @@ QlcgDistrictTotal qlcg_district_total(const MacroWorld *w,const TerritoryFaction
     QlcgDistrictTotal total={0};
     for (int i=0;i<w->faction_count;i++) {
         const TerritoryFaction *f=w->factions+i;
-        if (!f->active) continue;
+        if (!qlcg_faction_has_territory(f)) continue;
         if (root) {
             const TerritoryFaction *p=f;
             while (p!=root && p->depth>root->depth && (unsigned)p->polity_parent<(unsigned)w->faction_count)

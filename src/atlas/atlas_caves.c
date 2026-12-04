@@ -11,7 +11,8 @@
 
 enum {
     CAVE_MAP_MIN_LEVEL = 14,
-    CAVE_MARK_MOUTHS = CAVE_DISC_ENTRANCE_0 | CAVE_DISC_ENTRANCE_1
+    CAVE_MARK_MOUTHS = CAVE_DISC_ENTRANCE_0 | CAVE_DISC_ENTRANCE_1,
+    KNOWN_CAVE_SETS=128,KNOWN_CAVE_WAYS=4
 };
 
 typedef struct {
@@ -20,6 +21,11 @@ typedef struct {
     uint8_t mouths,kind,links;
     CaveEntrance link[4];
 } CaveMark;
+typedef struct {
+    CaveMark mark;
+    CaveDiscovery key;
+    uint64_t used;
+} KnownCave;
 typedef struct { int slot; uint32_t next,seen; } SurveyCell;
 typedef struct AtlasCaves {
     struct AtlasCaves *next;
@@ -29,6 +35,10 @@ typedef struct AtlasCaves {
     int x0,z0,nx,nz,stride,cursor,count,live,marks,cap;
     SurveyCell *cells;
     CaveMark *mark;
+    KnownCave *known;
+    uint32_t discovery;
+    size_t explored;
+    uint64_t clock;
 } AtlasCaves;
 typedef struct {
     AtlasRenderer *ar;
@@ -39,6 +49,7 @@ typedef struct {
     unsigned layers;
     bool survival;
     CaveDiscovery match;
+    CaveMark *result;
 } Map;
 
 static CaveMark make_mark(const Map *m,const QlcgCave *c,CaveDiscovery key) {
@@ -109,7 +120,8 @@ static void draw_site(const QlcgCave *c,void *context) {
     Map *m=context;CaveDiscovery key=qlcg_cave_site_key(m->world,c);
     if(m->survival && (key.id!=m->match.id || key.kind!=m->match.kind ||
        key.x!=m->match.x || key.z!=m->match.z))return;
-    CaveMark mark=make_mark(m,c,key);draw_mark(m,&mark);
+    CaveMark mark=make_mark(m,c,key);
+    if(m->result) *m->result=mark;else draw_mark(m,&mark);
 }
 static AtlasCaves *cache(AtlasRenderer *ar,const MacroWorld *w) {
     AtlasCaves **at=&ar->cave_marks;
@@ -119,8 +131,64 @@ static AtlasCaves *cache(AtlasRenderer *ar,const MacroWorld *w) {
 }
 void qlcg_atlas_caves_release(AtlasRenderer *ar) {
     AtlasCaves *c=ar->cave_marks;
-    while(c){AtlasCaves *next=c->next;free(c->cells);free(c->mark);free(c);c=next;}
+    while(c){AtlasCaves *next=c->next;free(c->cells);free(c->mark);free(c->known);free(c);c=next;}
     ar->cave_marks=NULL;
+}
+static void known_cave(Map *m,AtlasCaves *c,CaveDiscovery key) {
+    unsigned hash=qlcg_hash_u32(key.id^qlcg_hash_u32((uint32_t)key.x)^
+        qlcg_hash_u32((uint32_t)key.z+key.kind));
+    KnownCave *set=c->known+(hash%KNOWN_CAVE_SETS)*KNOWN_CAVE_WAYS,*slot=set;
+    for(int i=0;i<KNOWN_CAVE_WAYS;i++) {
+        KnownCave *entry=set+i;
+        if(entry->used && entry->key.id==key.id && entry->key.kind==key.kind &&
+           entry->key.x==key.x && entry->key.z==key.z && entry->key.flags==key.flags) {
+            entry->used=++c->clock;
+            draw_mark(m,&entry->mark);
+            return;
+        }
+        if(entry->used<slot->used) slot=entry;
+    }
+    *slot=(KnownCave){.key=key,.used=++c->clock};
+    m->match=key;m->result=&slot->mark;
+    double x=(key.x+.5)*CHUNK_SIZE,z=(key.z+.5)*CHUNK_SIZE;
+    qlcg_cave_visit(m->world,x-17,z-17,x+17,z+17,true,draw_site,m);
+    m->result=NULL;
+    draw_mark(m,&slot->mark);
+}
+static void survival(Map *m,const double b[4]) {
+    const MacroWorld *w=m->world;
+    const CaveDiscoveries *d=w->cave_discoveries;
+    if(!d || !d->count) return;
+    AtlasCaves *c=cache(m->ar,w);
+    uint32_t surface=qlcg_world_terrain_revision(w),water=qlcg_cave_water_topology(w);
+    if(c && !c->known) {
+        c->known=calloc(KNOWN_CAVE_SETS*KNOWN_CAVE_WAYS,sizeof(*c->known));
+        c->marks=0;c->nx=0;
+    }
+    if(c && c->known && (c->layers!=m->layers || c->discovery!=w->cave_discovery_revision ||
+        c->explored!=w->explored_count || c->surface!=surface || c->delta!=w->delta_version ||
+        c->water!=water || c->deposits!=w->cave_deposit_revision)) {
+        memset(c->known,0,KNOWN_CAVE_SETS*KNOWN_CAVE_WAYS*sizeof(*c->known));
+        c->layers=m->layers;c->discovery=w->cave_discovery_revision;c->explored=w->explored_count;
+        c->surface=surface;c->delta=w->delta_version;c->water=water;c->deposits=w->cave_deposit_revision;
+        c->nx=0;
+    }
+    for(int j=0;j<d->count;j++) {
+        CaveDiscovery key=d->records[j];
+        if(!(key.flags&m->layers)) continue;
+        double x=(key.x+.5)*CHUNK_SIZE,z=(key.z+.5)*CHUNK_SIZE;
+        if(!qlcg_world_flat(w)) {
+            double mid=(b[0]+b[2])*.5;
+            x=mid+remainder(x-mid,w->circumference);
+        }
+        double pad=key.kind==CAVE_KIND_CIV_TUNNEL?528:180;
+        if(x+pad<b[0] || x-pad>b[2] || z+pad<b[1] || z-pad>b[3]) continue;
+        if(c && c->known) known_cave(m,c,key);
+        else {
+            m->match=key;
+            qlcg_cave_visit(w,x-17,z-17,x+17,z+17,true,draw_site,m);
+        }
+    }
 }
 static uint32_t reverse_bits(uint32_t v) {
     v=((v&0x55555555u)<<1)|((v>>1)&0x55555555u);
@@ -139,15 +207,16 @@ static void natural(Map *m,const double b[4],double scale,double until) {
     int nx=x1-x0+1,nz=z1-z0+1;
     if(nx<=0 || nz<=0 || (int64_t)nx*nz>100000)return;
     AtlasCaves *c=cache(m->ar,w);if(!c)return;
-    uint32_t water=qlcg_cave_water_topology(w);
+    uint32_t surface=qlcg_world_terrain_revision(w),water=qlcg_cave_water_topology(w);
     if(c->layers!=m->layers || c->x0!=x0 || c->z0!=z0 || c->nx!=nx || c->nz!=nz || c->stride!=stride ||
-       c->surface!=w->surface_revision || c->delta!=w->delta_version || c->water!=water ||
+       c->surface!=surface || c->delta!=w->delta_version || c->water!=water ||
        c->deposits!=w->cave_deposit_revision) {
         int n=nx*nz;
         SurveyCell *cells=realloc(c->cells,(size_t)n*sizeof(*cells));if(!cells)return;
         c->cells=cells;c->count=c->live=n;c->cursor=0;c->marks=0;
         for(int i=0;i<n;i++)cells[i]=(SurveyCell){.slot=(i+n/2)%n};
-        c->surface=w->surface_revision;c->delta=w->delta_version;c->water=water;c->deposits=w->cave_deposit_revision;
+        c->surface=surface;c->delta=w->delta_version;c->water=water;c->deposits=w->cave_deposit_revision;
+        if(c->known) memset(c->known,0,KNOWN_CAVE_SETS*KNOWN_CAVE_WAYS*sizeof(*c->known));
         c->x0=x0;c->z0=z0;c->nx=nx;c->nz=nz;c->stride=stride;c->layers=m->layers;
     }
     uint32_t samples=(uint32_t)stride*stride;
@@ -213,18 +282,8 @@ void qlcg_atlas_draw_caves(AtlasRenderer *ar,const MacroWorld *w,UiContext *ui,f
         double b[]={view[0]-m.ox,fmax(-half,view[1]-m.oz),view[2]-m.ox,fmin(half,view[3]-m.oz)};
         if(qlcg_world_flat(w)){b[0]=fmax(b[0],-half);b[2]=fmin(b[2],half);}
         if(b[2]<b[0] || b[3]<b[1])continue;
-        if(m.survival) {
-            const CaveDiscoveries *d=m.world->cave_discoveries;
-            for(int j=0;d && j<d->count;j++) {
-                CaveDiscovery key=d->records[j];
-                if(!(key.flags & m.layers))continue;
-                double cx=(key.x+.5)*32,cz=(key.z+.5)*32;
-                if(!qlcg_world_flat(w)){double mid=(b[0]+b[2])*.5;cx=mid+remainder(cx-mid,w->circumference);}
-                double pad=key.kind==CAVE_KIND_CIV_TUNNEL?528:180;
-                if(cx+pad<b[0] || cx-pad>b[2] || cz+pad<b[1] || cz-pad>b[3])continue;
-                m.match=key;qlcg_cave_visit(m.world,cx-17,cz-17,cx+17,cz+17,true,draw_site,&m);
-            }
-        } else {
+        if(m.survival) survival(&m,b);
+        else {
             natural(&m,b,scale,until);
             if(m.layers & CAVE_MARK_MOUTHS) {
                 if(m.world->cave_works)

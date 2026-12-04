@@ -184,6 +184,26 @@ static bool actor_in_view(const TerrainRenderer *tr,const RegionData *reg,const 
         (float)(reg->center_z-tr->anchor_z)+actor->z,height*1.1f);
 }
 
+static bool resident_may_be_needed(const TerrainRenderer *tr,const RegionData *reg,const TerrainFrustum *frustum,
+        const QlcgDollLifeResident *r,const DollMotion *state,DollActor *actor,float ox,float oz,float view_radius) {
+    actor->x=ox+r->x;actor->z=oz+r->z;
+    float dx=actor->x-tr->x,dz=actor->z-tr->z;
+    actor->distance=dx*dx+dz*dz;
+    float mx=r->x-state->x,mz=r->z-state->z;
+    bool blend=!r->cave_feet && state->valid && state->id==r->id &&
+        (r->tier_ready?r->movement_tier>=DOLL_TIER_T5:r->pipe_tier!=DOLL_PIPE_T0) &&
+        mx*mx+mz*mz<36;
+    float hearing=actor->tier<DOLL_TIER_T3?65:0;
+    float reach=fmaxf(view_radius,hearing)+(blend?6:0);
+    if (actor->distance>reach*reach) return false;
+    if (blend || r->work.active || actor->distance<=hearing*hearing) return true;
+    const QlcgDollType *type=qlcg_doll_settlement_type(actor->faction,r->role,r->id);
+    if (!type) return false;
+    actor->sample.scale=r->height>.1f?r->height/qlcg_doll_model()->height:type->scale;
+    actor->cave_feet=r->cave_feet;actor->y=r->cave_feet?r->cave_y:-INFINITY;
+    return actor_may_be_in_view(tr,reg,frustum,actor);
+}
+
 static int compare_order(const void *left,const void *right) {
     const DollOrder *a=left,*b=right;
     if(a->distance<b->distance) return -1;
@@ -274,6 +294,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         float origin_x=(float)((int64_t)chunk->center_cx-reg->center_cx)*CHUNK_SIZE;
         float origin_z=(float)((int64_t)chunk->center_cz-reg->center_cz)*CHUNK_SIZE;
         float camp_x=origin_x-tr->x,camp_z=origin_z-tr->z;
+        bool player_near=camp_x*camp_x+camp_z*camp_z<80*80;
         if(!live_view && camp_x*camp_x+camp_z*camp_z>264*264) continue;
         uint64_t serial=reg->stream->slots[slot].serial;
         CampMotion *old=last+d->motion_index[slot];
@@ -297,34 +318,36 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             const QlcgDollLifeResident *resident=life?life->residents+j:NULL;
             if (resident && (resident->placed || resident->pending_visibility)) continue;
             if (resident && resident->tier_ready) actor.tier=resident->sim_tier;
-            if (resident) qlcg_doll_display_name(resident,actor.name,sizeof(actor.name));
-            else if (qlcg_doll_resident_id(f,j)==f->leader_id)
-                snprintf(actor.name,sizeof(actor.name),"%s",f->leader_name);
             int job=life?-1:qlcg_doll_next_job(jobs,j);
             if (job>=0) jobs[job]--;
-            bool sampled=resident?qlcg_doll_life_sample(camp,resident,tr->weather_unix_ms,offset,&actor.sample):
-                qlcg_doll_sample_resident(camp,j,qlcg_doll_job_role(job),qlcg_doll_resident_id(f,j),tr->weather_unix_ms,offset,&actor.sample);
-            if (sampled) {
-                actor.ref=(TerrainDollRef){.id=actor.sample.id,.plane_x=owner->opt.plane_x,.plane_z=owner->opt.plane_z,
-                                           .faction_hint=(uint16_t)(f->id+1)};
-                memcpy(actor.ref.camp_uid,f->uid,sizeof(actor.ref.camp_uid));
-                if (qlcg_doll_ref_equal(&tr->controlled_doll,&actor.ref)) {
-                    d->host_ref=actor.ref;
-                    qlcg_terrain_doll_color(f->main_color,d->host_main);
-                    qlcg_terrain_doll_color(f->trim_color,d->host_trim);
-                    state->valid=false;
-                    continue;
-                }
+            uint32_t id=resident?resident->id:qlcg_doll_resident_id(f,j);
+            actor.ref=qlcg_doll_ref(owner,f->id,id);
+            if (tr->controlled_doll.id && qlcg_doll_ref_equal(&tr->controlled_doll,&actor.ref)) {
+                d->host_ref=actor.ref;
+                qlcg_terrain_doll_color(f->main_color,d->host_main);
+                qlcg_terrain_doll_color(f->trim_color,d->host_trim);
+                state->valid=false;
+                continue;
             }
             bool cave_feet=resident && resident->cave_feet;
+            bool on_watch=!resident||(qlcg_doll_adult(resident)&&life->guard_owner==id&&
+                (resident->task==DOLL_LIFE_ROUTINE||resident->task==DOLL_LIFE_SHIFT));
+            if (resident && ((resident->indoor && !cave_feet) ||
+                (!resident->blocks_player && !state->watch.active && !(on_watch && player_near) &&
+                 !resident_may_be_needed(tr,reg,&frustum,resident,state,&actor,origin_x,origin_z,view_r)))) {
+                state->valid=false;
+                state->conversation=(QlcgDollConversation){0};
+                state->tea_with_host=false;
+                continue;
+            }
+            bool sampled=resident?qlcg_doll_life_sample(camp,resident,tr->weather_unix_ms,offset,&actor.sample):
+                qlcg_doll_sample_resident(camp,j,qlcg_doll_job_role(job),id,tr->weather_unix_ms,offset,&actor.sample);
             if(!sampled||(actor.sample.indoor&&!cave_feet)) {
                 state->valid=false;continue;
             }
             float foot_x=actor.sample.x,foot_z=actor.sample.z;
             if(!state->valid||state->id!=actor.sample.id)
                 *state=(DollMotion){.id=actor.sample.id,.gait={.phase=(actor.sample.id&255)/256.f}};
-            bool player_near=camp_x*camp_x+camp_z*camp_z<80*80;
-            qlcg_terrain_doll_health(&actor,resident);
             if(resident && !resident->combat.unconscious) {
                 actor.seated=resident->task==DOLL_LIFE_TEA && !resident->moving &&
                     (resident->seat_slot>=0 || (resident->target==DOLL_LIFE_CHAIR &&
@@ -336,8 +359,6 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                 if(actor.sample.moving) actor.seated=false;
                 if (resident->door_blend>0.01f) actor.sample.scale*=(1.f-0.25f*resident->door_blend);
             }
-            bool on_watch=!resident||(qlcg_doll_adult(resident)&&life->guard_owner==resident->id&&
-                (resident->task==DOLL_LIFE_ROUTINE||resident->task==DOLL_LIFE_SHIFT));
             if(claimed&&on_watch&&actor.tier<=DOLL_TIER_T2&&actor.sample.state==DOLL_STATE_WATCH&&(player_near||state->watch.active)) {
                 if(!player_checked&&player_near) {
                     int cx=reg->center_cx+(int)floorf((tr->x+CHUNK_SIZE*.5f)/CHUNK_SIZE);
@@ -350,21 +371,6 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             } else {
                 state->watch.active=false;
                 state->inside=state->owned=state->crossed_border=state->field_contact=false;
-            }
-            float travelled=state->valid&&actor.sample.moving&&dt>0?
-                hypotf(actor.sample.x-state->x,actor.sample.z-state->z):0;
-            if(travelled>fmaxf(.18f,dt*7)) travelled=0;
-            qlcg_doll_update_gait(&state->gait,&actor.sample,travelled,dt);
-            if(state->valid && dt>0 && !actor.seated) {
-                float turn=remainderf(actor.sample.yaw-state->yaw,QLCG_TAU);
-                actor.sample.yaw=state->yaw+qlcg_clampf(turn,-6.5f*dt,6.5f*dt);
-            }
-            state->valid=true;state->x=actor.sample.x;state->z=actor.sample.z;state->yaw=actor.sample.yaw;
-            if (actor.sample.work.active) {
-                actor.sample.work.dx+=foot_x-actor.sample.x;
-                actor.sample.work.dz+=foot_z-actor.sample.z;
-                actor.sample.work.base_dx+=foot_x-actor.sample.x;
-                actor.sample.work.base_dz+=foot_z-actor.sample.z;
             }
             actor.x=origin_x+actor.sample.x;actor.z=origin_z+actor.sample.z;
             float dx=actor.x-tr->x,dz=actor.z-tr->z;
@@ -379,10 +385,33 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                     live->blocks_player=blocks;
                 }
             }
-            if(!tr->dolls_paused && !(resident && resident->combat.unconscious)) {
+            bool visible=actor.distance<=max_d2;
+            if (visible) {
+                if (actor.sample.work.active) {
+                    actor.sample.work.dx+=foot_x-actor.sample.x;
+                    actor.sample.work.dz+=foot_z-actor.sample.z;
+                    actor.sample.work.base_dx+=foot_x-actor.sample.x;
+                    actor.sample.work.base_dz+=foot_z-actor.sample.z;
+                    work_model_floor(reg,&actor);
+                }
+                bool work_floor=actor.sample.work.active && actor.sample.work.has_foot_y && isfinite(actor.sample.work.foot_y);
+                actor.y=work_floor?actor.sample.work.foot_y:(cave_feet?resident->cave_y:-INFINITY);
+                actor.cave_feet=cave_feet;
+                visible=actor_may_be_in_view(tr,reg,&frustum,&actor);
+            }
+            bool audible=actor.tier<DOLL_TIER_T3 && actor.distance<=65*65;
+            bool awake=!tr->dolls_paused && !(resident && resident->combat.unconscious);
+            bool speaks=audible && awake;
+            if (visible || speaks) {
+                if (resident) qlcg_doll_display_name(resident,actor.name,sizeof(actor.name));
+                else if (id==f->leader_id) snprintf(actor.name,sizeof(actor.name),"%s",f->leader_name);
+            }
+            if(speaks) {
                 bool spoken=queue_dialogue(d,&actor,camp->culture,&state->conversation,state->field_contact,dialogue_dt);
                 if (resident && resident->tier_ready && spoken && state->field_contact)
                     qlcg_doll_record_contact(w,actor.ref,tr->weather_unix_ms,DOLL_CONTACT_DIALOGUE);
+            } else if (!audible) state->conversation=(QlcgDollConversation){0};
+            if(awake) {
                 bool tea=resident && resident->tier_ready && resident->task==DOLL_LIFE_TEA &&
                     !resident->moving && tr->controlled_doll.id && tr->seat.pose &&
                     tr->seat.mount.kind==QLCG_SEAT_CHAIR && actor.distance<=6.25f;
@@ -390,12 +419,19 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                     qlcg_doll_record_contact(w,actor.ref,tr->weather_unix_ms,DOLL_CONTACT_TEA);
                 state->tea_with_host=tea;
             }
-            if (actor.distance>max_d2) continue;
-            work_model_floor(reg,&actor);
-            bool work_floor=actor.sample.work.active && actor.sample.work.has_foot_y && isfinite(actor.sample.work.foot_y);
-            actor.y=work_floor?actor.sample.work.foot_y:(cave_feet?resident->cave_y:-INFINITY);
-            actor.cave_feet=cave_feet;
-            if (!actor_may_be_in_view(tr,reg,&frustum,&actor)) continue;
+            if (visible) {
+                float travelled=state->valid&&actor.sample.moving&&dt>0?
+                    hypotf(actor.sample.x-state->x,actor.sample.z-state->z):0;
+                if(travelled>fmaxf(.18f,dt*7)) travelled=0;
+                qlcg_doll_update_gait(&state->gait,&actor.sample,travelled,dt);
+                if(state->valid && dt>0 && !actor.seated) {
+                    float turn=remainderf(actor.sample.yaw-state->yaw,QLCG_TAU);
+                    actor.sample.yaw=state->yaw+qlcg_clampf(turn,-6.5f*dt,6.5f*dt);
+                }
+            }
+            state->valid=true;state->x=actor.sample.x;state->z=actor.sample.z;state->yaw=actor.sample.yaw;
+            if (!visible) continue;
+            qlcg_terrain_doll_health(&actor,resident);
             order[count]=(DollOrder){actor.distance,count};
             candidates[count++]=actor;
         }
@@ -427,30 +463,34 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             actor.distance=lx*lx+lz*lz;
             if (actor.distance>max_d2) continue;
             const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,faction);
-            int role=qlcg_caravan_role(camp,r);
-            bool travelling=qlcg_caravan_role_key(role)!=NULL;
-            const QlcgDollType *type=qlcg_doll_type_for(role,r->id);
+            bool caravan=camp && r->slot<QLCG_LIFE_RESIDENTS && (camp->caravan.members&(1u<<r->slot));
+            const QlcgDollType *type=qlcg_doll_resident_type(home,actor.faction,r);
             if (!type) continue;
+            bool expedition=caravan || type->profession_group==DOLL_PROFESSION_ARMY ||
+                type->profession_group==DOLL_PROFESSION_CARAVAN;
             QlcgDollBody body=qlcg_doll_body(r,type);
-            actor.sample=(QlcgDollSample){.id=r->id,.role=role,.yaw=r->yaw,.type=type,.type_name=type->name,
-                .type_id=type->id,.state=travelling?r->routine_state:r->routine_state==DOLL_STATE_SLEEP?DOLL_STATE_SLEEP:DOLL_STATE_WATCH,
+            actor.sample=(QlcgDollSample){.id=r->id,.role=type->role,.yaw=r->yaw,.type=type,
+                .type_name=qlcg_doll_profession_name(type),.type_id=type->id,
+                .state=expedition || r->routine_state==DOLL_STATE_SLEEP?r->routine_state:DOLL_STATE_WATCH,
+                .motion=expedition && !r->combat.unconscious && !r->battle_opponent.id?r->routine_motion:0,
                 .scale=body.scale,.body=body};
             QlcgDollAIResult pose;
             float cave_rise=0;
             qlcg_terrain_doll_health(&actor,r);
             if (r->combat.unconscious) actor.sample.state=DOLL_STATE_SLEEP;
-            else if (travelling && qlcg_caravan_camp_pose(home,camp,r,type,tr->weather_unix_ms,&pose)) {
+            else if (caravan && qlcg_caravan_camp_pose(home,camp,r,type,tr->weather_unix_ms,&pose)) {
                 float wx=(camp->caravan.cx+.5f)*CHUNK_SIZE+pose.x;
                 float wz=(camp->caravan.cz+.5f)*CHUNK_SIZE+pose.z;
                 actor.x+=!radius&&w->circumference>0?remainderf(wx-r->wx,w->circumference):wx-r->wx;
                 actor.z+=wz-r->wz;
                 actor.sample.state=pose.state;actor.sample.yaw=pose.yaw;actor.sample.moving=pose.moving;
+                actor.sample.motion=pose.motion;
                 if(pose.moving) {
                     QlcgDollAction action=pose.state==DOLL_STATE_RUN?QLCG_DOLL_RUN:QLCG_DOLL_WALK;
                     double phase=now/qlcg_doll_action_duration(action)+(r->id&255)/256.;
                     actor.sample.gait=1;actor.sample.gait_phase=(float)(phase-floor(phase));
                 }
-            } else if (travelling && r->moving && camp->caravan.pose_minute==llround(home->life_days*1440.)) {
+            } else if (caravan && r->moving && camp->caravan.pose_minute==llround(home->life_days*1440.)) {
                 actor.sample.moving=true;actor.sample.gait=1;
                 double minute=tr->weather_unix_ms/60000.;
                 float fraction=(float)(minute-floor(minute));
@@ -464,8 +504,8 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                 }
                 double phase=(minute+(r->id&255))*1.25;
                 actor.sample.gait_phase=(float)(phase-floor(phase));
-            } else if (!travelling) {
-                if (r->wild_mode==DOLL_WILD_REST) actor.sample.state=DOLL_STATE_SLEEP;
+            } else if (!caravan) {
+                if (!expedition && r->wild_mode==DOLL_WILD_REST) actor.sample.state=DOLL_STATE_SLEEP;
                 else if (r->moving) {
                     actor.sample.state=DOLL_STATE_WALK;actor.sample.moving=true;
                     double phase=(r->tier_ready?r->wild_walk_m/1.35:
@@ -476,7 +516,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             lx=actor.x-tr->x;lz=actor.z-tr->z;
             actor.distance=lx*lx+lz*lz;
             qlcg_doll_display_name(r,actor.name,sizeof(actor.name));
-            if(travelling && !r->combat.unconscious && actor.distance<=65*65) {
+            if(expedition && !r->combat.unconscious && actor.distance<=65*65) {
                 QlcgDollConversation *talk=caravan_dialogue(d,&actor,same_scene);
                 if(!tr->dolls_paused) {
                     const QlcgCulture *culture=qlcg_culture_for_faction(home,actor.faction);
@@ -486,9 +526,9 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                 }
             }
             float height=qlcg_doll_body_height(body);
-            bool wild_shelter=!travelling && r->wild_mode==DOLL_WILD_SHELTER && r->cave_feet;
-            actor.y=(travelling||wild_shelter)?(r->cave_feet?r->cave_y+cave_rise:-INFINITY):r->eye_y-height*.94f;
-            actor.cave_feet=(travelling||wild_shelter) && r->cave_feet;
+            bool wild_shelter=!expedition && r->wild_mode==DOLL_WILD_SHELTER && r->cave_feet;
+            actor.y=(expedition||wild_shelter)?(r->cave_feet?r->cave_y+cave_rise:-INFINITY):r->eye_y-height*.94f;
+            actor.cave_feet=(expedition||wild_shelter) && r->cave_feet;
             if (!actor_may_be_in_view(tr,reg,&frustum,&actor)) continue;
             order[count]=(DollOrder){actor.distance,count};candidates[count++]=actor;
         }

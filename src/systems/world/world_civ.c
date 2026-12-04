@@ -68,7 +68,7 @@ static bool survey_flag_site(const MacroWorld *w,int cx,int cz,FlagSurvey *surve
     return true;
 }
 
-bool qlcg_natural_flag_terrain(const MacroWorld *w,int cx,int cz) {
+bool qlcg_natural_center_terrain(const MacroWorld *w,int cx,int cz) {
     FlagSurvey survey={0};
     return survey_flag_site(w,cx,cz,&survey);
 }
@@ -100,15 +100,14 @@ static bool seed_initial_flag(MacroWorld *w,TerritoryFaction *f,const char *salt
 }
 
 /* 从外围八块中无放回抽取营地。 */
-void qlcg_world_seed_flag_settlement(MacroWorld *w,const TerritoryFaction *f,bool settle_free) {
+void qlcg_world_seed_community_center(MacroWorld *w,const TerritoryFaction *f,bool settle_free) {
     if(!w || !f) return;
     const QlcgLot *center=qlcg_lot_local(w,f->cx,f->cz);
-    if((center && center->flag_phase) || !qlcg_flag_site_seed(w,f)) return;
+    if((center && center->flag_phase) || !qlcg_community_center_seed(w,f)) return;
     static const int offsets[8][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
     int order[8]={0,1,2,3,4,5,6,7};
     uint32_t seed=qlcg_hash_u32(w->opt.seed^qlcg_hash_str(f->uid));
     int camp_count=qlcg_camp_pack_count();
-    int travel_styles[]={qlcg_lot_style_find("house_0006"),qlcg_lot_style_find("house_0007")};
     int remaining=2+(int)(seed%3);
     int farms[2][2];
     float yaw=qlcg_settlement_yaw(f);
@@ -129,8 +128,7 @@ void qlcg_world_seed_flag_settlement(MacroWorld *w,const TerritoryFaction *f,boo
         QlcgLotEntry *entry=calloc(1,sizeof(*entry));
         if(!entry) return;
         entry->faction=f->id;
-        unsigned choice=(seed>>8)%(unsigned)(camp_count+2);
-        int style=choice<(unsigned)camp_count?(int)choice:travel_styles[choice-camp_count];
+        int style=(int)((seed>>8)%(unsigned)camp_count);
         if(qlcg_lot_preset(&entry->lot,style,seed,(seed>>24)&3) &&
            (claim || qlcg_claims_add(w,cx,cz,f->id,QLCG_TERRITORY_CHUNK))) {
             if(qlcg_lot_swap_entry(w,cx,cz,&entry)) remaining--;
@@ -284,7 +282,7 @@ static bool build_civilizations(MacroWorld *w, bool seed_settlements) {
         return reserved;
     }
 
-    /* 1. 己方置旗地（9001） */
+    /* 1. 己方社区中心（9001） */
     if ((w->opt.initial_doll || w->opt.play_mode==PLAY_MODE_SURVIVAL) && w->opt.spawn_as_flag && (!qlcg_world_flat(w) || (!w->opt.plane_x && !w->opt.plane_z)) && w->faction_count < MAX_FACTIONS) {
         TerritoryFaction *tf = &w->factions[w->faction_count];
         tf->active = true;
@@ -332,9 +330,10 @@ static bool build_civilizations(MacroWorld *w, bool seed_settlements) {
     if (!ok) return false;
     if (seed_settlements && w->opt.initial_civ_limit!=QLCG_CIV_CONTINUOUS) {
         w->seeding_lots=true;
-        for(int i=0;i<w->faction_count;i++) qlcg_world_seed_flag_settlement(w,&w->factions[i],false);
+        for(int i=0;i<w->faction_count;i++) qlcg_world_seed_community_center(w,&w->factions[i],false);
         qlcg_lot_finish_seeding(w);
     }
+    if(seed_settlements && !qlcg_land_seed_zones(w)) return false;
     qlcg_world_seed_cultures(w);
     qlcg_faction_seed_leader_names(w);
     return true;

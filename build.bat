@@ -37,7 +37,7 @@ for /r "%PROJECT_DIR%\src" %%F in (*.c) do echo "%%F">>"%BUILD_DIR%\sources.rsp"
 
 echo [Build] Compiling release...
 pushd "%BUILD_DIR%"
-cl.exe /nologo /O2 /fp:precise /std:c11 /utf-8 /W3 /wd4244 /wd4305 /wd4996 /MT /I"%PROJECT_DIR%\src" /D_CRT_SECURE_NO_WARNINGS @sources.rsp "%BUILD_DIR%\app.res" /Fe:"%OUTPUT_EXE%" /link /IMPLIB:"%BUILD_DIR%\qianlinchaguan.lib"
+cl.exe /nologo /O2 /GF /Gy /fp:precise /std:c11 /utf-8 /W3 /wd4244 /wd4305 /wd4996 /MT /I"%PROJECT_DIR%\src" /D_CRT_SECURE_NO_WARNINGS @sources.rsp "%BUILD_DIR%\app.res" /Fe:"%OUTPUT_EXE%" /link /IMPLIB:"%BUILD_DIR%\qianlinchaguan.lib" /OPT:REF /OPT:ICF
 set "BUILD_EXIT=%ERRORLEVEL%"
 popd
 if not "%BUILD_EXIT%"=="0" (

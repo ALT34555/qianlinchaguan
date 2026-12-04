@@ -5,7 +5,9 @@
 #include "systems/world/faction_naming.h"
 #include "systems/world/world_culture.h"
 #include "systems/world/world_infinite.h"
+#include "systems/world/world_polity.h"
 #include "systems/dolls/doll_life.h"
+#include "core/math_util.h"
 #include "ui/ui_layout.h"
 #include "ui/ui_scroll.h"
 #include <stdio.h>
@@ -37,7 +39,7 @@ static bool summary_target(const MacroWorld **owner,const TerritoryFaction **f) 
     }
     for (int i=0;i<g_app.world->faction_count;i++) {
         const TerritoryFaction *player=g_app.world->factions+i;
-        if (player->is_player && qlcg_civ_economy_has_household(g_app.world,player)) {
+        if (player->is_player && qlcg_faction_has_territory(player) && qlcg_civ_economy_has_household(g_app.world,player)) {
             *owner=g_app.world;*f=player;
             return true;
         }
@@ -46,6 +48,17 @@ static bool summary_target(const MacroWorld **owner,const TerritoryFaction **f) 
 }
 
 enum { CIV_SUMMARY_ROWS=11,CIV_CULTURE_ROWS=4 };
+
+static struct {
+    const MacroWorld *owner;
+    const TerritoryFaction *faction;
+    const struct CivEconomy *economy;
+    double refresh_at;
+    int day,locale;
+    uint32_t revisions[9];
+    char uid[17];
+    char text[CIV_SUMMARY_ROWS+CIV_CULTURE_ROWS-1][QLCG_DOLL_FULL_NAME_BYTES+48];
+} summary;
 
 enum { CULTURE_SCROLL=0xc17100,CULTURE_NAME,CULTURE_WILL,CULTURE_RITUAL,CULTURE_FESTIVAL,CULTURE_MONTH,CULTURE_DAY };
 
@@ -171,17 +184,22 @@ static void population_text(char *out,size_t size,uint64_t n) {
     if (tail>out && tail[-1]=='.') --tail;
     snprintf(tail,size-(size_t)(tail-out),"%s",unit);
 }
-bool game_civilization_draw(UiContext *ui) {
-    if (draw_editor(ui)) return true;
-    if(!visible()) return false;
-    QlcgCivEconomySnapshot s;const TerritoryFaction *f=NULL;
-    const MacroWorld *owner;
-    if (!summary_target(&owner,&f) || !qlcg_civ_economy_snapshot(owner,f,&s)) return false;
-    const QlcgCulture *culture=qlcg_culture_for_faction(owner,f);
-    int rows=CIV_SUMMARY_ROWS+(culture?CIV_CULTURE_ROWS:0);
-    UiRect r=civilization_rect(ui,rows);float z=ui->met.size,font=12.0f*ui->met.scale,line=font*1.62f;
-    if(r.w<160*z) return false;
-    char text[CIV_SUMMARY_ROWS+CIV_CULTURE_ROWS][QLCG_DOLL_FULL_NAME_BYTES+48];
+static bool refresh_summary(const MacroWorld *owner,const TerritoryFaction *f,const QlcgCulture *culture) {
+    uint32_t revisions[]={qlcg_civ_economy_revision(owner),owner->territory_revision,owner->claim_revision,
+        owner->jurisdiction_revision,owner->construction_revision,qlcg_civ_farms_revision(owner),
+        qlcg_world_terrain_revision(owner),owner->delta_version,owner->doll_importance_revision};
+    double now=qlcg_now_ms();
+    int locale=qlcg_i18n_get_index();
+    if (summary.owner==owner && summary.faction==f && summary.economy==owner->civ_economy &&
+        summary.day==owner->last_civ_day && summary.locale==locale && now<summary.refresh_at &&
+        !strcmp(summary.uid,f->uid) && !memcmp(summary.revisions,revisions,sizeof(revisions))) return true;
+    QlcgCivEconomySnapshot s;
+    if (!qlcg_civ_economy_snapshot(owner,f,&s)) return false;
+    summary.owner=owner;summary.faction=f;summary.economy=owner->civ_economy;
+    summary.day=owner->last_civ_day;summary.locale=locale;summary.refresh_at=now+250;
+    memcpy(summary.uid,f->uid,sizeof(summary.uid));
+    memcpy(summary.revisions,revisions,sizeof(summary.revisions));
+    char (*text)[QLCG_DOLL_FULL_NAME_BYTES+48]=summary.text;
     QlcgCivCost expand=qlcg_civ_expand_cost(),upgrade=qlcg_civ_upgrade_cost(s.level);
     snprintf(text[0],sizeof(text[0]),tr("civ.settlement"),qlcg_faction_display_name(f),s.level);
     char population[48];population_text(population,sizeof(population),s.total_population);
@@ -206,11 +224,24 @@ bool game_civilization_draw(UiContext *ui) {
         snprintf(text[13],sizeof(text[13]),tr("civ.festival"),culture->observances.festival,
             (int)culture->observances.month,(int)culture->observances.day);
     }
+    return true;
+}
+
+bool game_civilization_draw(UiContext *ui) {
+    if (draw_editor(ui)) return true;
+    if(!visible()) return false;
+    const TerritoryFaction *f;
+    const MacroWorld *owner;
+    if (!summary_target(&owner,&f)) return false;
+    const QlcgCulture *culture=qlcg_culture_for_faction(owner,f);
+    int rows=CIV_SUMMARY_ROWS+(culture?CIV_CULTURE_ROWS:0);
+    UiRect r=civilization_rect(ui,rows);float z=ui->met.size,font=12.0f*ui->met.scale,line=font*1.62f;
+    if(r.w<160*z || !refresh_summary(owner,f,culture)) return false;
     ui_draw_rect(ui,r.x,r.y,r.w,r.h,ui_rgba(36,28,19,225));
     ui_draw_border(ui,r.x,r.y,r.w,r.h,1,ui_rgba(251,244,227,64));
     ui_draw_rect(ui,r.x,r.y,3*z,r.h,ui_rgb_hex(f->main_color,255));
     for(int i=0;i<rows-1;i++)
-        ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,i==0,r.x+12*z,r.y+10*z+line*i,r.w-24*z,0,text[i],
+        ui_draw_text_ellipsis(ui,UI_FACE_BODY,font,i==0,r.x+12*z,r.y+10*z+line*i,r.w-24*z,0,summary.text[i],
             i==0?ui_rgba(255,245,211,255):ui_rgba(234,226,211,255));
     if (!g_app.esc_paused && !g_app.settings_in_drawer &&
         ui_btn(ui,r.x+12*z,r.y+6*z+line*(rows-1),r.w-24*z,line,tr("civ.editCulture"),BTN_GHOST,true,font,false)) {

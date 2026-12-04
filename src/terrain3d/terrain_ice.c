@@ -14,7 +14,6 @@
 
 typedef struct {
     float px, py, pz;
-    float nx, ny, nz;
 } IceTplVert;
 
 /* 每次构建模板的临时缓冲 */
@@ -22,14 +21,11 @@ static IceTplVert s_tpl_pos[96];
 static uint16_t   s_tpl_idx[192];
 static int        s_tpl_v, s_tpl_i;
 
-static void tpl_push(float x, float y, float z, float nx, float ny, float nz) {
+static void tpl_push(float x, float y, float z) {
     if (s_tpl_v >= 96) return;
     s_tpl_pos[s_tpl_v].px = x;
     s_tpl_pos[s_tpl_v].py = y;
     s_tpl_pos[s_tpl_v].pz = z;
-    s_tpl_pos[s_tpl_v].nx = nx;
-    s_tpl_pos[s_tpl_v].ny = ny;
-    s_tpl_pos[s_tpl_v].nz = nz;
     s_tpl_v++;
 }
 
@@ -59,30 +55,26 @@ static void build_prism(int variant) {
     s_tpl_v = s_tpl_i = 0;
     /* 顶面 */
     int top0 = s_tpl_v;
-    for (int k = 0; k < PRISM_SIDES; k++) tpl_push(rx[k], 1.0f, rz[k], 0.0f, 1.0f, 0.0f);
-    tpl_push(0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+    for (int k = 0; k < PRISM_SIDES; k++) tpl_push(rx[k], 1.0f, rz[k]);
+    tpl_push(0.0f, 1.0f, 0.0f);
     for (int k = 0; k < PRISM_SIDES; k++)
-        tpl_tri(top0 + PRISM_SIDES, top0 + k, top0 + (k + 1) % PRISM_SIDES);
+        tpl_tri(top0 + PRISM_SIDES, top0 + (k + 1) % PRISM_SIDES, top0 + k);
     /* 底面（y=-1，上下对称，实例厚度即全厚） */
     int bot0 = s_tpl_v;
-    for (int k = 0; k < PRISM_SIDES; k++) tpl_push(rx[k], -1.0f, rz[k], 0.0f, -1.0f, 0.0f);
-    tpl_push(0.0f, -1.0f, 0.0f, 0.0f, -1.0f, 0.0f);
+    for (int k = 0; k < PRISM_SIDES; k++) tpl_push(rx[k], -1.0f, rz[k]);
+    tpl_push(0.0f, -1.0f, 0.0f);
     for (int k = 0; k < PRISM_SIDES; k++)
-        tpl_tri(bot0 + PRISM_SIDES, bot0 + (k + 1) % PRISM_SIDES, bot0 + k);
+        tpl_tri(bot0 + PRISM_SIDES, bot0 + k, bot0 + (k + 1) % PRISM_SIDES);
     /* 侧面 */
     for (int k = 0; k < PRISM_SIDES; k++) {
         int n = (k + 1) % PRISM_SIDES;
-        float ex = rx[n] - rx[k], ez = rz[n] - rz[k];
-        float nx = ez, nz = -ex;
-        float len = sqrtf(nx * nx + nz * nz);
-        if (len > 1e-6f) { nx /= len; nz /= len; }
         int base = s_tpl_v;
-        tpl_push(rx[k], 1.0f, rz[k], nx, 0.0f, nz);
-        tpl_push(rx[k], -1.0f, rz[k], nx, 0.0f, nz);
-        tpl_push(rx[n], -1.0f, rz[n], nx, 0.0f, nz);
-        tpl_push(rx[n], 1.0f, rz[n], nx, 0.0f, nz);
-        tpl_tri(base + 0, base + 1, base + 2);
-        tpl_tri(base + 0, base + 2, base + 3);
+        tpl_push(rx[k], 1.0f, rz[k]);
+        tpl_push(rx[k], -1.0f, rz[k]);
+        tpl_push(rx[n], -1.0f, rz[n]);
+        tpl_push(rx[n], 1.0f, rz[n]);
+        tpl_tri(base + 0, base + 2, base + 1);
+        tpl_tri(base + 0, base + 3, base + 2);
     }
 }
 
@@ -105,10 +97,6 @@ bool qlcg_ice_visual_init(TerrainRenderer *tr) {
                      s_tpl_pos, GL_STATIC_DRAW);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)(3 * sizeof(float)));
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(IceTplVert), (void *)(4 * sizeof(float)));
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, v->ice_tpl_ebo[t]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(s_tpl_i * (int)sizeof(uint16_t)),
                      s_tpl_idx, GL_STATIC_DRAW);

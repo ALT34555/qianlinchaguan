@@ -10,6 +10,7 @@
 #include "chunk_types.h"
 #include "ice_model.h"
 #include "world_surface_dirty.h"
+#include "model/buildings/building_appearance.h"
 #include "culture_data.h"
 #include "../dolls/doll_roles.h"
 typedef enum { WORLD_MAP_PLANET, WORLD_MAP_INFINITE } WorldMapMode;
@@ -144,12 +145,20 @@ typedef struct {
     uint8_t min_level;     /* 4 主河 ~ 8 支流 */
 } RiverSegment;
 
+typedef struct {
+    int32_t last_policy,last_planning,last_review,settled_day,order_day;
+    uint16_t active_policies,streak;
+    uint8_t traits[6],regime,unlocked,candidate,orders,topics,works;
+    bool founded_by_caravan;
+} QlcgGovernanceProfile;
+
 enum { QLCG_CORE_RESIDENTS=32, QLCG_TOWN_RESIDENTS=240 };
 typedef struct { uint32_t id; int8_t dx,dz; uint8_t job; } QlcgTownResident;
 
 /* 文明阵营与领地实体（对齐 Artific */
 typedef struct {
     bool     active;
+    bool     provisional, legacy_site_status;
     int      id;
     bool     is_player;
     char     uid[17];      /* 稳定阵营 ID，独立于数组索引 */
@@ -173,14 +182,15 @@ typedef struct {
     uint16_t culture_id;
     uint8_t  era, history_kind, depth;
     uint16_t polity_root, subtree_size;
-    uint8_t direct_children;
+    uint16_t direct_children;
     char     parent_uid[17], polity_uid[17];
     int16_t  polity_parent;
     uint64_t placeholder_population;
     int32_t town_cx,town_cz;
     uint8_t additional_residents;
     QlcgTownResident residents[QLCG_TOWN_RESIDENTS-QLCG_CORE_RESIDENTS];
-    uint8_t policies_declared, policies_enabled;
+    uint16_t policies_declared, policies_enabled;
+    QlcgGovernanceProfile governance;
 } TerritoryFaction;
 
 /* 活跃自然灾害事件实体 */
@@ -295,6 +305,8 @@ typedef struct MacroWorld {
     bool doll_tiered;
     struct QlcgPolityTie *polity_ties;
     size_t polity_tie_count;
+    struct QlcgChronicle *chronicle;
+    struct QlcgDollReputationLedger *doll_reputation;
     Inventory *active_host_inventory;
     struct QlcgDollLifeResident *independent;
     struct QlcgDollFamily *doll_family;
@@ -339,7 +351,6 @@ typedef struct MacroWorld {
     MacroOasis          oases[8];
     int                 oasis_count;
     HydrologyBalance    hydrology;
-    int                 audit_ok;        /* 一致性校验结果 */
     uint8_t            *boundary;
     float              *points;
     float              *areas;
@@ -397,7 +408,7 @@ typedef struct MacroWorld {
     struct WorldClaims *chunk_claims;
     struct CaveDiscoveries *cave_discoveries;
     struct CaveDeposits *cave_deposits;
-    uint32_t cave_deposit_revision;
+    uint32_t cave_deposit_revision,cave_discovery_revision;
     uint64_t           *explored_chunks;
     size_t              explored_count, explored_capacity;
     int                 faction_count;
@@ -407,16 +418,23 @@ typedef struct MacroWorld {
     struct QlcgWaterClaims *water_claims;
     uint32_t            water_claim_revision;
     struct CivGrowthCache *civ_growth;
+    struct QlcgGovernance *governance;
     struct CivEconomy *civ_economy;
     struct QlcgZone *zones;
     int zone_count,zone_capacity;
     struct QlcgLotEntry *lots;
     struct QlcgLotEntry **lot_index;
+    struct QlcgLotEntry **lots_by_faction;
     size_t lot_capacity,lot_count,spanning_lots;
     struct QlcgSavedMaterial *saved_materials;
     unsigned saved_material_count,saved_material_capacity;
+    QlcgBuildingAppearance roof_finishes;
+    uint32_t roof_finish_revision;
     struct QlcgDollLife *doll_life;
     struct QlcgLotEntry *caravan_sites;
+    struct QlcgArmy *armies;
+    uint32_t army_serial;
+    uint16_t *annex_owners; /* 兼并辖区归属，存阵营加1 */
     uint32_t caravan_revision;
 
     RiverSegment       *rivers;
@@ -450,7 +468,7 @@ typedef struct MacroWorld {
     struct SurfaceDeltaIndex *delta_index;
     struct ChunkDeltaTable *chunk_deltas;
     uint32_t terrain_edit_day, chunk_expiry_revision;
-    uint32_t            surface_revision;
+    uint32_t            surface_revision, prop_revision;
     QlcgSurfaceJournal  surface_changes;
 
     const CalendarSnapshot *plant_calendar;
@@ -481,6 +499,10 @@ typedef struct MacroWorld {
     QlcgCivSite         civ_sites[MAX_FACTIONS];
 } MacroWorld;
 
+static inline uint32_t qlcg_world_terrain_revision(const MacroWorld *w) {
+    return w->surface_revision-w->prop_revision;
+}
+
 static inline bool qlcg_world_flat(const MacroWorld *w) {
     return w->opt.map_mode == WORLD_MAP_INFINITE;
 }
@@ -496,7 +518,7 @@ static inline bool qlcg_world_border(const MacroWorld *w,int cell) {
 }
 
 
-/* 3D 植物、岩石与领地旗帜实例 */
+/* 3D 植物、岩石与驻扎旗帜实例 */
 typedef struct {
     float    x, y, z;
     union {
@@ -791,7 +813,7 @@ typedef struct {
     SaveSlotMeta slots[QLCG_SAVE_SLOT_COUNT];
 } SaveFileInfo;
 
-#define QLCG_SAVE_VERSION 44u
+#define QLCG_SAVE_VERSION 53u
 static inline bool qlcg_save_version_supported(uint32_t v) { return v == QLCG_SAVE_VERSION; }
 
 bool qlcg_saves_verify_file(const char *path);
@@ -859,9 +881,6 @@ void                qlcg_sample_surface_lod(const MacroWorld *w, float wx, float
 /* 贴地水位、流动、温度与冰壳 */
 void                qlcg_sample_water(const MacroWorld *w, float wx, float wz, int season_idx,
                                       SurfaceWater *out, IceSite *out_ice);
-/* 给定地表与水位的水体属性，区块采样复用 */
-void                qlcg_sample_water_at(const MacroWorld *w, float wx, float wz, int season_idx,
-                                         float bed, float wl, SurfaceWater *out, IceSite *out_ice);
 /* 标量与水属性一次算齐（区块采样用） */
 void                qlcg_sample_surface_water(const MacroWorld *w, float wx, float wz, int season_idx,
                                               float *out_h, float *out_wl, float *out_temp,
@@ -881,6 +900,9 @@ float               qlcg_region_ice_ceiling(const RegionData *reg, float x, floa
 float               qlcg_region_ice_resolve(const RegionData *reg, float x, float y, float z, float height, float half);
 bool                qlcg_region_ice_blocked(const RegionData *reg, float x, float y, float z, float height, float half);
 float               qlcg_region_slope_at(const RegionData *reg, float lx, float lz);
+typedef struct { float low, high, slope_squared; } QlcgGroundProfile;
+bool qlcg_region_ground_profile(const RegionData *reg,float x,float z,float half_x,float half_z,
+                                float yaw,QlcgGroundProfile *out);
 float               qlcg_region_water_at(const RegionData *reg, float lx, float lz);
 void                qlcg_region_free(RegionData *reg);
 

@@ -107,6 +107,7 @@ bool qlcg_infinite_attach(MacroWorld *w,MacroWorld *v) {
         p->capacity=8; p->items=malloc(p->capacity*sizeof(*p->items));
         if(!p->items) { free(p); return false; }
         p->items[0]=w; p->count=1; w->planes=p;
+        p->chronicle=w->chronicle;w->chronicle=NULL;
         p->min_x=p->max_x=w->opt.plane_x;p->min_z=p->max_z=w->opt.plane_z;
     }
     InfiniteWorld *p=w->planes;
@@ -190,6 +191,7 @@ MacroWorld *qlcg_infinite_explore(MacroWorld *w,float *wx,float *wz) {
 
 void qlcg_infinite_free_others(MacroWorld *w) {
     InfiniteWorld *p=w->planes; if(!p) return;
+    w->chronicle=p->chronicle;
     for(size_t i=0;i<p->count;i++) p->items[i]->planes=NULL;
     for(size_t i=0;i<p->count;i++) if(p->items[i]!=w) qlcg_world_free(p->items[i]);
     free(p->items); free(p);

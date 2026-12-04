@@ -1,4 +1,4 @@
-/* 生成：旗地建筑模型 */
+/* 生成：社区中心建筑模型 */
 #define FLAG_PLOT_VARIANTS 8
 static LpGeometry flag_plot_meshes[56];
 #include "flag/flag_0001/model_data.inc"

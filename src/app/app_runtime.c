@@ -1,4 +1,5 @@
 #include "systems/world/cave_water.h"
+#include "systems/world/world_governance.h"
 #include "app/app_state.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
@@ -92,7 +93,7 @@ bool app_initialize(void) {
     ui_font_mod_scan(QLCG_FONT_DIR, &g_app.mod_fonts);
     app_apply_font();
     ui_apply_theme(&g_app.ui, g_app.settings.theme);
-    if(!qlcg_atlas_init(&g_app.atlas) || !qlcg_terrain_init(&g_app.terrain)) {
+    if(!qlcg_atlas_init(&g_app.atlas) || !qlcg_terrain_init_cpu(&g_app.terrain)) {
         app_shutdown(); return false;
     }
 
@@ -132,6 +133,8 @@ void app_update(float dt) {
             app_astra_advance(before);
             QlcgDollRef host={0};
             app_doll_controlled(&host);
+            bool atlas_open=g_app.view_mode==VIEW_MODE_ATLAS;
+            qlcg_governance_atlas(atlas_open?&g_app.atlas:NULL,atlas_open?doll_atlas_contains:NULL);
             qlcg_doll_life_prepare_frame(g_app.world);
             qlcg_world_update_artificial_for(g_app.world,g_app.clock.unix_ms,g_app.player_cx,g_app.player_cz,host);
             QlcgDollViewScope scope={.tiered=true,
@@ -215,7 +218,7 @@ void app_update(float dt) {
         }
     }
 
-    if (g_app.screen==SCREEN_IN_GAME && g_app.world) app_doll_check_host();
+    if (g_app.screen==SCREEN_IN_GAME && g_app.world && !menu_stops_world) app_doll_check_host();
     if(g_app.screen==SCREEN_IN_GAME && g_app.world && !g_app.esc_paused && !game_build_open()) app_infinite_step();
     app_doll_sync_pose();
     /* 自动存档计时按现实时间走，含菜单暂停 */

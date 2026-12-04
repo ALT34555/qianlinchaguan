@@ -8,6 +8,7 @@ typedef struct {
     int cx,cz,part;
     uint32_t revision;
     const QlcgBuildingAppearance *appearance;
+    bool roof;
 } TerrainSettlementPreview;
 uint32_t qlcg_terrain_settlement_revision(const TerrainRenderer *tr);
 void qlcg_terrain_settlement_draw(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,const TerrainFrustum *frustum,GLuint program,bool shadows);

@@ -130,8 +130,9 @@ QlcgDollTierCandidate qlcg_doll_tier_candidate(const QlcgDollTierView *view,cons
         qlcg_region_chunk_at(s->region,s->cam_x+dx-s->region->center_x,z-s->region->center_z,NULL,NULL);
     QlcgDollRing ring=spatial_ring(view,place,r,dx,dz,x,z,in_view,focused,shared_ring,1.f);
     bool named=qlcg_doll_named(r),leader=f && r->id==f->leader_id;
-    bool caravan=camp && (camp->caravan.members&(1u<<r->slot));
-    bool important=leader || r->id==heir || (caravan && r->id==camp->caravan.leader_id) || diplomatically_important;
+    bool caravan=camp && (qlcg_doll_away(camp)&(1u<<r->slot));
+    bool famous=qlcg_doll_levels(r).influence>=DOLL_REPUTATION_PUBLIC;
+    bool important=leader || r->id==heir || (caravan && r->id==camp->caravan.leader_id) || diplomatically_important || famous;
     uint8_t base=base_tier(ring,own,named,important);
     if (r->tier_ready && ring>r->space_ring && !s->atlas &&
         spatial_ring(view,place,r,dx,dz,x,z,in_view,focused,shared_ring,1.1f)==r->space_ring) {
@@ -149,6 +150,7 @@ QlcgDollTierCandidate qlcg_doll_tier_candidate(const QlcgDollTierView *view,cons
         if (promoted<floor) floor=promoted;
     }
     if (own && caravan && floor>DOLL_TIER_T6) floor=DOLL_TIER_T6;
+    if (famous && floor>DOLL_TIER_T6) floor=DOLL_TIER_T6;
     return (QlcgDollTierCandidate){r,ref,distance,ring,base,floor,contact_floor(r,view->day,named),
         loaded,in_view && distance<=s->view_radius_m && (!r->indoor || r->cave_feet),own};
 }

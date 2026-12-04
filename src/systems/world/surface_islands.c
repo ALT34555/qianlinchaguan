@@ -1,11 +1,56 @@
 /* 单格海岛目录与连续坡面 */
 #include "surface_islands.h"
+#include "core/binary.h"
 #include "core/math_util.h"
 #include "gen/gen_height.h"
 #include "island_atlas_data.inc"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+static int8_t *island_atlas;
+static void island_atlas_init(void) {
+    uint8_t *raw = malloc(ISLAND_ATLAS_BYTES);
+    if (!raw) return;
+    if (!qlcg_inflate_raw(island_atlas_z, sizeof(island_atlas_z), raw, ISLAND_ATLAS_BYTES)) {
+        free(raw);
+        return;
+    }
+    uint8_t prev = 0;
+    for (unsigned i = 0; i < ISLAND_ATLAS_BYTES; i++) {
+        prev = (uint8_t)(prev + raw[i]);
+        raw[i] = prev;
+    }
+    if (qlcg_crc32(0, raw, ISLAND_ATLAS_BYTES) != ISLAND_ATLAS_CRC) {
+        free(raw);
+        return;
+    }
+    island_atlas = (int8_t *)raw;
+}
+#ifdef _WIN32
+static INIT_ONCE island_atlas_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK island_atlas_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    island_atlas_init();
+    return TRUE;
+}
+static bool ensure_island_atlas(void) {
+    InitOnceExecuteOnce(&island_atlas_once, island_atlas_cb, NULL, NULL);
+    return island_atlas != NULL;
+}
+#else
+static pthread_once_t island_atlas_once = PTHREAD_ONCE_INIT;
+static bool ensure_island_atlas(void) {
+    pthread_once(&island_atlas_once, island_atlas_init);
+    return island_atlas != NULL;
+}
+#endif
 
 static const double ISLAND_PI = 3.14159265358979323846;
 
@@ -48,27 +93,27 @@ static int cell_at(const MacroWorld *w, int x, int y) {
 }
 
 /* 有符号平方根 8 位量化反解 */
-static double decode_byte(signed char raw) {
+static double decode_byte(int8_t raw) {
     double v = (double)raw / 127.0;
     return (v < 0.0 ? -1.0 : 1.0) * v * v * 300.0;
 }
 
 /* 模板保形插值，近岸渐退 */
 static double template_height(int variant, double u, double v) {
-    if (u < 0.0 || v < 0.0 || u > 1.0 || v > 1.0) return NAN;
+    if (u < 0.0 || v < 0.0 || u > 1.0 || v > 1.0 || !ensure_island_atlas()) return NAN;
     const int side = ISLAND_ATLAS_SIDE, last = side - 1;
     double x = u * last, z = v * last;
     int ix = (int)floor(x), iz = (int)floor(z);
     if (ix > last - 1) ix = last - 1;
     if (iz > last - 1) iz = last - 1;
     double tx = x - ix, tz = z - iz;
-    const signed char *g = island_atlas + (size_t)variant * side * side + (size_t)iz * side + ix;
+    const int8_t *g = island_atlas + (size_t)variant * side * side + (size_t)iz * side + ix;
     double a = decode_byte(g[0]) + (decode_byte(g[1]) - decode_byte(g[0])) * tx;
     double b = decode_byte(g[side]) + (decode_byte(g[side + 1]) - decode_byte(g[side])) * tx;
     double linear = a + (b - a) * tz;
     if (linear <= 2.0) return linear;
     double samples[4][4];
-    const signed char *atlas = island_atlas + (size_t)variant * side * side;
+    const int8_t *atlas = island_atlas + (size_t)variant * side * side;
     for (int row = 0; row < 4; row++) {
         int rz = qlcg_clampi(iz + row - 1, 0, last);
         for (int col = 0; col < 4; col++) {

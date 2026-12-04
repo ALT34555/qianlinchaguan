@@ -1,3 +1,4 @@
+#include "systems/dolls/doll_caravan.h"
 #include "core/mesh_ray.h"
 /* 山川拾取：射线与瞄准探针 */
 #include "systems/world/cave_water.h"
@@ -97,7 +98,7 @@ bool qlcg_terrain_raycast(const TerrainRenderer *tr, const RegionData *reg,
 
 static const PropInstance *probe_plant(const TerrainRenderer *tr,const RegionData *reg,
                                        const float dir[3],float *limit,const RegionData **hit_chunk) {
-    if (!reg->stream || tr->bound_stream!=reg->stream || !tr->plant_inst_total) return NULL;
+    if (!reg->stream || tr->bound_stream!=reg->stream || tr->bound_stream_identity!=reg->stream->identity || !tr->plant_inst_total) return NULL;
     float radius=tr->probe_plant_radius+TERRAIN_GRID;
     float end_x=tr->x+dir[0]*(*limit),end_z=tr->z+dir[2]*(*limit);
     float half=CHUNK_SIZE*.5f;
@@ -520,13 +521,22 @@ void qlcg_terrain_update_aim_probe(TerrainRenderer *tr, const RegionData *reg,
         if(focused || flag.distance>QLCG_FLAG_INTERACT_REACH ||
            (qlcg_terrain_tool_target(tr,reg,w,fminf(QLCG_FLAG_INTERACT_REACH+.001f,flag.distance+.06f),&front) && front.kind==AIM_HIT_FLAG)) {
             int cx=(int)floorf(flag.wx/CHUNK_SIZE),cz=(int)floorf(flag.wz/CHUNK_SIZE);
-            const TerritoryFaction *owner=qlcg_settlement_chunk(w,cx,cz);
+            const MacroWorld *home=NULL;
+            const QlcgLotEntry *camp=qlcg_temporary_site_at(w,cx,cz,&home);
+            bool caravan=camp && !camp->expedition;
+            if (!camp) camp=qlcg_main_flag_at(w,cx,cz,&home);
+            const TerritoryFaction *owner=camp?
+                ((unsigned)camp->faction<(unsigned)home->faction_count?home->factions+camp->faction:NULL):
+                qlcg_settlement_chunk(w,cx,cz);
+            const char *name=qlcg_site_display_name(w,cx,cz);
             tr->aim=(AimProbeResult){.kind=AIM_HIT_FLAG,.dist_m=flag.distance,.wx=flag.wx,.wz=flag.wz,
                 .lx=tr->x+dx*flag.distance,.ly=tr->y+dy*flag.distance,.lz=tr->z+dz*flag.distance};
-            snprintf(tr->aim.title,sizeof(tr->aim.title),"%s",owner?qlcg_faction_display_name(owner):"主旗");
-            snprintf(tr->aim.detail1,sizeof(tr->aim.detail1),qlcg_t("probe.flag.detail"),qlcg_flag_site_name(w,cx,cz),flag.distance);
+            if (caravan && owner && qlcg_caravan_on_border(home,camp))
+                snprintf(tr->aim.title,sizeof(tr->aim.title),"%s · %s",qlcg_faction_display_name(owner),qlcg_t("gov.border_caravan"));
+            else snprintf(tr->aim.title,sizeof(tr->aim.title),"%s",owner?qlcg_faction_display_name(owner):name);
+            snprintf(tr->aim.detail1,sizeof(tr->aim.detail1),qlcg_t("probe.flag.detail"),name,flag.distance);
             QlcgCivEconomySnapshot economy;
-            if(qlcg_civ_economy_at(w,cx,cz,NULL,NULL,&economy)) {
+            if(!camp && qlcg_civ_economy_at(w,cx,cz,NULL,NULL,&economy)) {
                 char population[24];snprintf(population,sizeof(population),"%llu",(unsigned long long)economy.total_population);
                 snprintf(tr->aim.detail2,sizeof(tr->aim.detail2),qlcg_t("civ.flagStock"),population,economy.food,economy.materials);
             }

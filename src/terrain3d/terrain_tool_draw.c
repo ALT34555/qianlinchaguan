@@ -173,16 +173,27 @@ void qlcg_terrain_tools_world_draw(TerrainRenderer *tr,const MacroWorld *w,const
 
 void qlcg_terrain_flags_draw(TerrainRenderer *tr,const float vp[16],const TerrainFlagPose *flags,
                              unsigned count,float daylight) {
+    if (!count) return;
+    QlcgItemModelMesh base,batch;
+    base.count=0;
+    qlcg_item_model_pose(&base,0,0,0,1,0,0);
+    qlcg_item_model_build(&base,INV_ITEM_FLAG);
+    batch.count=0;
+    const int capacity=(int)(sizeof(batch.vertices)/sizeof(*batch.vertices));
     for (unsigned i=0;i<count;i++) {
-        QlcgItemModelMesh mesh;
-        mesh.count=0;
-        qlcg_item_model_pose(&mesh,0,0,0,flags[i].scale*.70f,0,0);
-        qlcg_item_model_build(&mesh,INV_ITEM_FLAG);
-        for (int vertex=0;vertex<mesh.count;vertex++)
-            world_tool_point(mesh.vertices[vertex].position,flags[i].wrist,flags[i].cos_yaw,
-                             flags[i].sin_yaw,.98f,.199f);
-        draw_tool_mesh(tr,&mesh,vp,daylight,false);
+        if (batch.count+base.count>capacity) {
+            draw_tool_mesh(tr,&batch,vp,daylight,false);
+            batch.count=0;
+        }
+        float scale=flags[i].scale*.70f;
+        for (int vertex=0;vertex<base.count;vertex++) {
+            QlcgItemModelVertex *v=batch.vertices+batch.count++;
+            *v=base.vertices[vertex];
+            for (int axis=0;axis<3;axis++) v->position[axis]*=scale;
+            world_tool_point(v->position,flags[i].wrist,flags[i].cos_yaw,flags[i].sin_yaw,.98f,.199f);
+        }
     }
+    draw_tool_mesh(tr,&batch,vp,daylight,false);
 }
 
 void qlcg_terrain_tools_free(TerrainRenderer *tr) {

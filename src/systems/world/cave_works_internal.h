@@ -5,6 +5,7 @@
 
 enum { CAVE_ROUTE_LIMIT=8192, CAVE_TILE_LIMIT=131072, CAVE_ROUTE_SPAN=512 };
 enum { CAVE_TORCH_LIMIT=8192 };
+#define CAVE_SURFACE_TOLERANCE .04f
 typedef struct { int x,z,y; } CaveTileKey;
 typedef struct { CaveTileKey key; uint16_t used; bool filter; uint8_t cells[CAVE_TILE_BYTES]; } CaveTile;
 typedef struct { int x,z,id; } CaveRouteRef;
