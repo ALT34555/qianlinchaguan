@@ -5,10 +5,10 @@
 #include "terrain_settlement.h"
 #include "core/dev_tools.h"
 #include "core/math_util.h"
-#include "systems/world/world_lot.h"
-#include "systems/world/world_delta.h"
-#include "systems/world/model/plant_material.h"
-#include "systems/world/model/rocks/rock_material.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/rocks/rock_material.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>

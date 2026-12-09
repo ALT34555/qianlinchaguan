@@ -1,0 +1,2 @@
+{{"house_1006_room_1_const","竹木青檐·单层立架工地",&site_meshes[22],{8,0,8},{-4,0,-4},{4,2.46,4},site_extension_22_s,2,site_extension_22_d,1,"house_1006","house_1006_room_1_const",QLCG_BUILDING_ROOM,&house_1006_construction_collision,52,0,site_extension_22_materials,16,1},777088,2562,3924},
+{{"house_1006_yard_1_const","竹边石径院落整平工地",&site_meshes[23],{8,0,8},{-3.945,0,-3.945},{3.945,1.113532,3.945},NULL,0,site_extension_23_d,1,"house_1006","house_1006_yard_1_const",QLCG_BUILDING_YARD,&house_1006_construction_collision,29,0,site_extension_23_materials,25,53},815680,2455,3000},

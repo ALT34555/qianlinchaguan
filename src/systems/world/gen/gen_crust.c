@@ -1,7 +1,7 @@
 /* 大陆壳：主核取最大分离，核间形成盆地与海岸 */
 #include "gen_crust.h"
 #include "gen_noise.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -13,27 +13,6 @@ typedef struct { int count; float basin; } CrustProfile;
 static int cmp_float(const void *a, const void *b) {
     float x = *(const float *)a, y = *(const float *)b;
     return (x > y) - (x < y);
-}
-
-static float rand01(uint32_t *s) {
-    uint32_t t = (*s += 0x6D2B79F5u);
-    t = (t ^ (t >> 15)) * (t | 1u);
-    uint32_t a = t ^ (t >> 7);
-    uint32_t b = a * (t | 61u);
-    t = t ^ (t + b);
-    return (float)((double)(t ^ (t >> 14)) / 4294967296.0);
-}
-
-static float smooth01(float v) {
-    v = qlcg_clampf(v, 0.0f, 1.0f);
-    return v * v * (3.0f - 2.0f * v);
-}
-
-static void sphere_point(float lon, float y, float out[3]) {
-    float r = sqrtf(fmaxf(0.0f, 1.0f - y * y));
-    out[0] = r * cosf(lon);
-    out[1] = y;
-    out[2] = r * sinf(lon);
 }
 
 static float noise3(float x, float y, float z, uint32_t seed) {
@@ -74,10 +53,10 @@ void qlcg_crust_build(CrustField *cf, const MacroWorld *w, const TectonicPlate *
         float best = -1e9f, c[3] = {1.0f, 0.0f, 0.0f};
         for (int n = 0; n < 32; n++) {
             /* 显式两步取随机，C 的实参求值顺序未定义 */
-            float lon = rand01(&rng) * CRUST_TAU;
-            float yy = rand01(&rng) * 2.0f - 1.0f;
+            float lon = qlcg_mulberry32_f(&rng) * CRUST_TAU;
+            float yy = qlcg_mulberry32_f(&rng) * 2.0f - 1.0f;
             float p[3];
-            sphere_point(lon, yy, p);
+            qlcg_sphere_point(lon, yy, p);
             float dist = 1.0f;
             if (k > 0) {
                 float mx = -1e9f;
@@ -93,7 +72,7 @@ void qlcg_crust_build(CrustField *cf, const MacroWorld *w, const TectonicPlate *
             }
         }
         cf->cx[k] = c[0]; cf->cy[k] = c[1]; cf->cz[k] = c[2];
-        cf->cb[k] = (rand01(&rng) - 0.5f) * 0.035f;
+        cf->cb[k] = (qlcg_mulberry32_f(&rng) - 0.5f) * 0.035f;
         /* owner 仅用于统计，这里不保存 */
         (void)plates;
     }
@@ -112,10 +91,10 @@ void qlcg_crust_build(CrustField *cf, const MacroWorld *w, const TectonicPlate *
     float samples[2048];
     const int NS = 2048;
     float golden = 3.14159265358979f * (3.0f - 2.23606797749979f);
-    float phase = rand01(&rng) * CRUST_TAU;
+    float phase = qlcg_mulberry32_f(&rng) * CRUST_TAU;
     for (int k = 0; k < NS; k++) {
         float p[3];
-        sphere_point((float)k * golden + phase, 1.0f - 2.0f * ((float)k + 0.5f) / (float)NS, p);
+        qlcg_sphere_point((float)k * golden + phase, 1.0f - 2.0f * ((float)k + 0.5f) / (float)NS, p);
         samples[k] = qlcg_crust_score(cf, p[0], p[1], p[2], NULL, NULL);
     }
     /* 改 qsort 避免 2048 元素平方复杂度 */
@@ -152,7 +131,7 @@ float qlcg_crust_score(const CrustField *cf, float px, float py, float pz,
     if (cf->half_width > 0.0f && diff < chord * cf->max_sin && chord > 1e-6f) {
         float distance = asinf(qlcg_clampf(diff / chord, -1.0f, 1.0f));
         float width = cf->half_width * (1.0f + 0.2f * noise3(px * 3.0f, py * 3.0f, pz * 3.0f, cf->seed_basin));
-        if (width > 1e-6f) basin = 1.0f - smooth01(distance / width);
+        if (width > 1e-6f) basin = 1.0f - qlcg_smooth01f(distance / width);
         else basin = 0.0f;
     }
     float coast = noise3(px * 4.1f, py * 4.1f, pz * 4.1f, cf->seed_crust) * 0.025f
@@ -173,17 +152,15 @@ int qlcg_crust_core(const CrustField *cf, float px, float py, float pz) {
 }
 
 float qlcg_crust_continental_xyz(const CrustField *cf, float px, float py, float pz,
-                                 const TectonicPlate *plate, float fraction) {
-    float t = -cf->angle * plate->speed * fraction;
-    float c = cosf(t), s = sinf(t);
-    float ax = plate->axis[0], ay = plate->axis[1], az = plate->axis[2];
+                                 const float axis[3], float c, float s) {
+    float ax = axis[0], ay = axis[1], az = axis[2];
     float d = ax * px + ay * py + az * pz;
     float k = 1.0f - c;
     float rx = px * c + (ay * pz - az * py) * s + ax * d * k;
     float ry = py * c + (az * px - ax * pz) * s + ay * d * k;
     float rz = pz * c + (ax * py - ay * px) * s + az * d * k;
     float score = qlcg_crust_score(cf, rx, ry, rz, NULL, NULL);
-    return smooth01((score - cf->reference) / 0.045f + 0.5f);
+    return qlcg_smooth01f((score - cf->reference) / 0.045f + 0.5f);
 }
 
 int qlcg_crust_core_count(const CrustField *cf) {

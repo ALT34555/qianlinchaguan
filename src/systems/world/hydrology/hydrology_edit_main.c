@@ -2,7 +2,7 @@
 #include "hydrology_river_internal.h"
 #include "hydrology_edit.h"
 #include "hydrology_sources.h"
-#include "../world_water_claims.h"
+#include "systems/world/water/world_water_claims.h"
 #include <stdlib.h>
 #include <string.h>
 

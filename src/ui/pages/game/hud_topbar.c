@@ -80,7 +80,7 @@ static void draw_menu_glyph(UiContext *ui, float cx, float cy, float size, uint3
 static void menu_btn_rect(UiContext *ui, float *bx, float *by, float *bs) {
     float z     = ui->met.size;
     float s     = 40.0f * z;
-    bool  atlas = g_app.view_mode == VIEW_MODE_ATLAS;
+    bool  atlas = g_app.view_mode == VIEW_MODE_2D;
     float right = (atlas ? 20.0f : 12.0f) * z;   /* base 顶栏右内边距 20 / 悬浮距右 12 */
     *bx = (float)ui->win_w - ui->safe_edges[2] - right - s;
     *bs = s;
@@ -198,7 +198,7 @@ static float s_rest_since;
 
 /* 悬停即复位，其余恒为 1 */
 static float menu_btn_alpha(UiContext *ui, bool hov) {
-    bool resting = g_app.view_mode == VIEW_MODE_TERRAIN && !g_app.esc_paused;
+    bool resting = g_app.view_mode == VIEW_MODE_3D && !g_app.esc_paused;
     if (resting && !s_resting) s_rest_since = ui->time;   /* 重新进入常驻态即重新计时 */
     s_resting = resting;
     if (!resting) return 1.0f;
@@ -220,7 +220,7 @@ void game_menu_button(UiContext *ui) {
     bool hov   = ui_hit(ui, bx, by, bs, bs);
     if (!hov) first_click = false;
     bool open  = g_app.esc_paused;
-    bool atlas = g_app.view_mode == VIEW_MODE_ATLAS;
+    bool atlas = g_app.view_mode == VIEW_MODE_2D;
 
     float save_a = ui->global_alpha;
     ui->global_alpha = save_a * menu_btn_alpha(ui, hov);

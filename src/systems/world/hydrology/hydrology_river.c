@@ -2,8 +2,8 @@
 #include "hydrology_river_internal.h"
 #include <stdlib.h>
 #include "hydrology_lakes.h"
-#include "../surface_macro.h"
-#include "../world_caves.h"
+#include "systems/world/surface/surface_macro.h"
+#include "systems/world/caves/world_caves.h"
 
 typedef struct {
     int cell;
@@ -158,10 +158,24 @@ int qlcg_river_head_constraint(const MacroWorld *w,int cell,double *run,double *
     return 1;
 }
 
+int qlcg_river_edge_overlaps_segment(const MacroWorld *w,int edge_id,
+                                     double ax,double az,double dx,double dz) {
+    RiverCurve *c=qlcg_river_curve_at(w,edge_id);
+    if (!c) return 0;
+    ReachBounds b=c->detail_bounds;
+    if (!(b.right>=b.left && b.bottom>=b.top)) return 0;
+    double min_z=dz<0?az+dz:az,max_z=dz<0?az:az+dz;
+    if (max_z<b.top || min_z>b.bottom) return 0;
+    double C=c->frame.C,lon=ax+dx*.5-c->origin_x,box_cx=(b.left+b.right)*.5;
+    double dlon=lon-box_cx;
+    if (C>0) dlon-=floor(dlon/C+.5)*C;
+    return fabs(dlon)<=fabs(dx)*.5+(b.right-b.left)*.5;
+}
+
 int qlcg_river_map_path(const MacroWorld *w,int cell,RiverMapPoint *out,int capacity) {
     if (cell<0 || cell>=w->cell_count || !out || capacity<=0) return 0;
     RiverCurve *c=qlcg_river_curve_at(w,cell); if (!c) return 0;
-    if(qlcg_river_archive_terrain(w)>=5&&qlcg_is_river_head(w,cell)&&!qlcg_river_ensure_profile(w,c))return 0;
+    if(qlcg_is_river_head(w,cell)&&!qlcg_river_ensure_profile(w,c))return 0;
     CurvePoint points[RIVER_CURVE_POINTS];
     int count=visible_path(c,points,capacity<RIVER_CURVE_POINTS?capacity:RIVER_CURVE_POINTS);
     for (int k=0;k<count;k++) {
@@ -232,7 +246,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
         if (near<0) goto release_curve;
         CurvePoint *a=&c->points[near],*b=&c->points[near+1];
         double radius=qlcg_mixd(a->width,b->width,t);
-        int fixed=qlcg_river_archive_terrain(w)>=9&&c->edit_mode==RIVER_CURVE_NATURAL&&!lake&&!sea;
+        int fixed=c->edit_mode==RIVER_CURVE_NATURAL&&!lake&&!sea;
         if (distance>radius+(fixed?256:48)) goto release_curve;
         if ((lake||sea) && isfinite(c->inlet.arc) && c->inlet.arc==0 &&
             (!c->outlet.kind || c->outlet.arc>=c->points[c->count-1].arc)) goto release_curve;
@@ -270,7 +284,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
             if(!headreach&&!fixed) level=fmin(level,natural+.15);
             if(fall_grade>.7) out->waterfall_rock=1;
         }
-        if(!lake && !sea && !headreach && !fixed && qlcg_river_archive_terrain(w)>=2)
+        if(!lake && !sea && !headreach && !fixed)
             level=qlcg_river_crossfall_level(w,c,p,(Point){vx/span,vz/span},arc,radius,side*distance,
                                  natural,level,depth,1-weight,&fall_grade);
         double bank_span=fixed?qlcg_clampd((depth+fabs(natural-level))*2.5,6,256):0;
@@ -293,7 +307,7 @@ void qlcg_river_surface_with_widths(const MacroWorld *w,float wx,float wz,float 
             else goto release_curve;
         }
         if(!lake && !sea) {
-            if(qlcg_river_archive_terrain(w)>=2 && fall_grade>.7 && distance<radius)
+            if(fall_grade>.7 && distance<radius)
                 bed=fmin(bed,level-fmin(.5,depth)*qlcg_smooth01d((radius-distance)/6));
             double limit=fmax(20,fmin(32,depth*6));
             if(!headreach&&!fixed)bed=fmax(bed,natural-limit);

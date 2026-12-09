@@ -1,0 +1,38 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "windows",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/../../902temp/C11-cmake/windows",
+      "cacheVariables": {"QLCG_BUILD_TESTS": "ON"}
+    },
+    {
+      "name": "windows-dev",
+      "inherits": "windows",
+      "binaryDir": "${sourceDir}/../../902temp/C11-cmake/windows-dev",
+      "cacheVariables": {"QLCG_DEV_TOOLS": "ON"}
+    },
+    {
+      "name": "android-core",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../../902temp/C11-cmake/android-core",
+      "toolchainFile": "$env{LOCALAPPDATA}/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-29"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "windows", "configurePreset": "windows", "configuration": "Release"},
+    {"name": "windows-dev", "configurePreset": "windows-dev", "configuration": "Release"},
+    {"name": "android-core", "configurePreset": "android-core"}
+  ],
+  "testPresets": [
+    {"name": "windows", "configurePreset": "windows", "configuration": "Release", "output": {"outputOnFailure": true}},
+    {"name": "windows-dev", "configurePreset": "windows-dev", "configuration": "Release", "output": {"outputOnFailure": true}}
+  ]
+}

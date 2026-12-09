@@ -1,12 +1,13 @@
 #ifndef QLCG_DOLL_LIFE_H
 #define QLCG_DOLL_LIFE_H
 
+#include "doll_types.h"
 #include "doll_sim.h"
-#include "../world/world_road.h"
+#include "systems/world/contract/world_route_types.h"
 #include "doll_combat.h"
 #include "doll_personality.h"
 #include "doll_reputation.h"
-#include "../world/cave_sites.h"
+#include "systems/world/caves/cave_visit_types.h"
 
 struct QlcgCampNavCache;
 struct RegionData;
@@ -40,12 +41,13 @@ typedef struct QlcgDollViewScope {
     const void *atlas_context;
 } QlcgDollViewScope;
 
-enum { QLCG_LIFE_RESIDENTS=QLCG_CIV_POP_MAX, QLCG_LIFE_NEED_MAX=1000, QLCG_DOLL_NAME_BYTES=161,
-       QLCG_DOLL_FULL_NAME_BYTES=QLCG_DOLL_NAME_BYTES, QLCG_DOLL_YEAR_DAYS=365, QLCG_DOLL_ADULT_YEARS=18,
+enum { QLCG_LIFE_RESIDENTS=QLCG_CIV_POP_MAX, QLCG_LIFE_NEED_MAX=1000,
        QLCG_DOLL_CONCEPTION_MIN_DAYS=4000, QLCG_DOLL_CONCEPTION_MAX_DAYS=20000,
        QLCG_DOLL_GESTATION_DAYS=280, QLCG_DOLL_GESTATION_MINUTES=QLCG_DOLL_GESTATION_DAYS*1440 };
 enum { DOLL_SELF_BREAKFAST=1,DOLL_SELF_LUNCH=2,DOLL_SELF_DINNER=4,DOLL_SELF_SNACK=8,DOLL_SELF_MEALS=15 };
+#ifndef QLCG_LIFE_TEA_TABLE_M
 #define QLCG_LIFE_TEA_TABLE_M .72f
+#endif
 #define QLCG_LIFE_TEA_COMPANION_M 1.55f
 typedef enum { DOLL_LIFE_NEAR,DOLL_LIFE_MID,DOLL_LIFE_DORMANT } QlcgDollLifeTier;
 enum { DOLL_CAVE_NONE, DOLL_CAVE_SHELTER, DOLL_CAVE_MINE, DOLL_CAVE_EXIT, DOLL_CAVE_TRAVEL, DOLL_CAVE_EXIT_TO_MINE };
@@ -66,17 +68,6 @@ typedef enum {
 } QlcgDollLifeTarget;
 
 typedef struct {
-    uint64_t serial;
-    int32_t plane_x,plane_z;
-    char name[QLCG_DOLL_NAME_BYTES];
-} QlcgDollClan;
-
-typedef struct {
-    uint32_t id;
-    int32_t plane_x,plane_z;
-} QlcgDollFamilyRef;
-
-typedef struct {
     int64_t until_minute;
     int32_t day,blocked_day;
     uint8_t place;
@@ -84,71 +75,50 @@ typedef struct {
 } QlcgDollPrayer;
 
 typedef struct QlcgDollLifeResident {
-    uint32_t id,partner_id;
+    uint32_t id;
     float x,z,yaw;
-    int64_t until_minute, last_sim_minute, battle_next_minute;
+    double decision_at,motion_at,demote_at;
+    int64_t last_sim_minute;
+    struct QlcgDollLifeResident *next_independent;
+    uint8_t sim_tier,movement_tier,space_ring,pending_tier,slot,role,moving,indoor;
+
+    float wx,wz,eye_y,door_blend;
+    float walk_x,walk_z,walk_yaw,nav_x[8],nav_z[8];
+    float wild_goal_x,wild_goal_z,forage_progress,wild_walk_m;
+    int work_lease,seat_slot,home_slot;
+    uint8_t nav_count,nav_index,pipe_tier,wild_mode,work_approach,work_plot,routine_state,routine_motion;
+    uint8_t home,task,resume_task,reason,target,self_meals,self_meal,enclosure_side;
+    bool placed,controlled,sim_ready,tier_ready,physiology_rest,following_player,blocks_player,player_combat;
+    bool pending_visibility,needs_placement,active_motion,company,travelled,home_bound,walk_arrived,cave_feet;
+    uint16_t will,satiety,energy,social,closeness,altar_minutes,will_shock,home_part;
+
+    double durability,max_days,age_days,miscarriage_loss;
+    int64_t until_minute,battle_next_minute,cave_until,social_check_minute;
+    uint64_t contact_order;
+    QlcgDollPrayer prayer;
     QlcgDollRef battle_opponent;
     QlcgDollRef enclosure_target;
-    uint8_t enclosure_side;
-    QlcgDollPrayer prayer;
-    int32_t last_contact_day;
-    uint64_t contact_order;
-    bool sim_ready, physiology_rest, following_player, blocks_player, player_combat, pending_visibility, needs_placement;
-    uint8_t sim_tier, movement_tier, space_ring, pending_tier;
-    bool tier_ready;
-    double demote_at, decision_at, motion_at;
-    int32_t meal_day,tea_day;
-    int32_t self_meal_day;
-    uint8_t self_meals,self_meal;
-    uint16_t will,satiety,energy,social,closeness;
-    uint16_t altar_minutes;
-    bool altar_full_will;
-    uint32_t aid_target;
-    double durability,max_days;
-    float temperature,height;
-    bool placed,active_motion,company;
-    int32_t plane_x,plane_z;
-    float wx,wz,eye_y;
-    uint8_t slot,role,home,task,resume_task,reason,target;
-    uint8_t routine_state,routine_motion,moving,indoor,work_plot;
-    char name[QLCG_DOLL_NAME_BYTES];
-    Inventory inventory;
-    bool controlled,travelled;
-    QlcgDollClan clan;
-    bool can_gestate,can_impregnate,miscarried;
-    int32_t gestation_minutes;
-    uint32_t family_id;
     QlcgDollFamilyRef gestation_parent;
-    double age_days,miscarriage_loss;
-    uint16_t will_shock;
-    QlcgDollCombat combat;
-    int32_t last_mine_day;
-    bool mined, cave_feet;
-    float cave_y;
-    QlcgCaveVisit cave_visit;
-    float cave_distance;
-    int64_t cave_until;
-    uint8_t cave_mode;
-    bool cave_entered;
-    uint32_t cave_surface,cave_delta;
+    uint32_t partner_id,aid_target,family_id,cave_surface,cave_delta;
+    int32_t last_contact_day,meal_day,tea_day,self_meal_day,gestation_minutes,last_mine_day;
+    int32_t plane_x,plane_z;
+    int32_t home_cx,home_cz,wild_unseen_minutes;
+    float temperature,height,cave_y,cave_distance,road_speed,road_x,road_z;
+    uint32_t road_rev;
     CavePoint cave_step;
-    bool home_bound, walk_arrived;
-    int32_t home_cx, home_cz, wild_unseen_minutes;
-    uint16_t home_part;
-    uint8_t pipe_tier, wild_mode, nav_count, nav_index;
-    int seat_slot, home_slot;
-    int work_lease;
-    uint8_t work_approach;
+    uint8_t cave_mode;
+    bool road_speed_ready,cave_entered,mined,altar_full_will,can_gestate,can_impregnate,miscarried;
+
+    QlcgDollCombat combat;
     QlcgDollWorkPose work;
-    float door_blend, nav_x[8], nav_z[8];
-    float walk_x,walk_z,walk_yaw;
-    float wild_goal_x,wild_goal_z,forage_progress,wild_walk_m;
     QlcgDollPersonality personality;
     QlcgDollPersonalityCache personality_cache;
     QlcgDollReputation reputation;
-    int64_t social_check_minute;
+    QlcgCaveVisit cave_visit;
+    QlcgDollClan clan;
+    Inventory inventory;
+    char name[QLCG_DOLL_NAME_BYTES];
     char affiliation[17]; /* 聚落收容的独立人偶链 */
-    struct QlcgDollLifeResident *next_independent;
 } QlcgDollLifeResident;
 
 static inline QlcgDollPersonality qlcg_doll_resident_personality(const QlcgDollLifeResident *r) {
@@ -229,11 +199,15 @@ typedef struct QlcgDollLifeCamp {
     QlcgCaravan caravan;
     uint32_t army_members; /* 由已存档出征队伍重建 */
     struct QlcgCampNavCache *nav;
+    struct QlcgDollTierLayout *tier_layout;
     QlcgDollLifeResident residents[QLCG_LIFE_RESIDENTS];
 } QlcgDollLifeCamp;
 
+static inline uint32_t qlcg_doll_away_mask(const QlcgDollLifeCamp *camp) {
+    return camp?(camp->caravan.members|camp->army_members):0u;
+}
 static inline uint32_t qlcg_doll_away(const QlcgDollLifeCamp *camp) {
-    return camp->caravan.members|camp->army_members;
+    return qlcg_doll_away_mask(camp);
 }
 
 typedef struct {
@@ -243,7 +217,6 @@ typedef struct {
     bool over_budget;
 } QlcgDollLifeStats;
 
-int32_t qlcg_doll_game_day(int64_t minute);
 int64_t qlcg_doll_contact_age(const QlcgDollLifeResident *resident,int32_t today);
 bool qlcg_doll_record_contact(const MacroWorld *root,QlcgDollRef ref,double unix_ms,QlcgDollContact contact);
 bool qlcg_doll_set_following(const MacroWorld *root,QlcgDollRef ref,bool following,double unix_ms);
@@ -282,7 +255,6 @@ bool qlcg_doll_eat_item(MacroWorld *world,QlcgDollLifeResident *r,InventoryPosit
 bool qlcg_doll_auto_eat(MacroWorld *world,QlcgDollLifeResident *r,bool require_flag);
 double qlcg_doll_settled_time(const MacroWorld *world,double unix_ms);
 void qlcg_doll_life_clock(MacroWorld *world,double unix_ms);
-void qlcg_doll_life_prepare_frame(MacroWorld *world);
 void qlcg_doll_life_calendar(MacroWorld *world,double unix_ms);
 QlcgDollLifeCamp *qlcg_doll_roster(MacroWorld *world,int faction,double unix_ms);
 QlcgDollLifeResident *qlcg_doll_member(MacroWorld *world,int faction,uint32_t id);
@@ -290,7 +262,6 @@ const QlcgDollType *qlcg_doll_resident_type(const MacroWorld *world,const Territ
                                            const QlcgDollLifeResident *resident);
 QlcgDollLifeResident *qlcg_doll_new_body(MacroWorld *world,int faction,const char *name,double unix_ms);
 void qlcg_doll_life_sync_population(MacroWorld *world,int faction);
-bool qlcg_doll_bucket_starve(MacroWorld *world,TerritoryFaction *f);
 
 QlcgDollLifeResident *qlcg_doll_resolve(const MacroWorld *root,QlcgDollRef ref,MacroWorld **home,int *faction);
 int qlcg_doll_strike(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart part,int power,bool edged,
@@ -299,7 +270,6 @@ int qlcg_doll_strike_item(MacroWorld *world,QlcgDollRef target,QlcgDollHitPart p
                           int power,uint32_t roll,double unix_ms);
 int qlcg_doll_strike_from(MacroWorld *world,QlcgDollRef actor,QlcgDollRef target,QlcgDollHitPart part,
                          InventoryItem weapon,int power,uint32_t roll,double unix_ms);
-bool qlcg_doll_ref_equal(const QlcgDollRef *a,const QlcgDollRef *b);
 QlcgDollRef qlcg_doll_ref(const MacroWorld *home,int faction,uint32_t id);
 bool qlcg_doll_index(MacroWorld *place,QlcgDollRef ref,bool add);
 void qlcg_doll_unplace(MacroWorld *home,const TerritoryFaction *faction,QlcgDollLifeResident *r);
@@ -311,6 +281,7 @@ void qlcg_doll_life_update_view(MacroWorld *world,double unix_ms,double real_dt,
 void qlcg_doll_retire_slot(MacroWorld *world,const TerritoryFaction *faction,QlcgDollLifeCamp *camp,int slot);
 void qlcg_doll_life_drop_camp(MacroWorld *world,int faction);
 void qlcg_doll_life_jump(MacroWorld *world,double unix_ms);
+void qlcg_doll_register_world_hooks(void);
 void qlcg_doll_life_free(MacroWorld *world);
 const QlcgDollLifeCamp *qlcg_doll_life_camp(const MacroWorld *world,const TerritoryFaction *faction);
 const QlcgDollLifeCamp *qlcg_doll_life_camp_at(const MacroWorld *world,int faction_id);
@@ -338,6 +309,8 @@ bool qlcg_doll_life_attach(MacroWorld *world,const QlcgDollLifeCamp *camp);
 QlcgDollLifeStats qlcg_doll_life_stats(const MacroWorld *world);
 bool qlcg_doll_life_sample(const QlcgDollCamp *layout,const QlcgDollLifeResident *resident,double unix_ms,
                            int utc_offset,QlcgDollSample *out);
+bool qlcg_doll_life_sample_for_day(const TerritoryFaction *f,const QlcgDollLifeResident *resident,
+                                   QlcgDollDayKind day_kind,QlcgDollSample *out);
 bool qlcg_doll_life_offer_harvest(MacroWorld *world,const TerritoryFaction *faction,int plot,int day,
                                   int food,int wood,int fiber);
 

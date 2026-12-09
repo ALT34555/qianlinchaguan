@@ -1,8 +1,9 @@
 #include "doll_ai.h"
-#include "systems/world/model/doll_standing_motion.h"
+#include "doll_life.h"
+#include "systems/model/dolls/doll_standing_motion.h"
 #include "doll_dialogue.h"
 #include "doll_personality.h"
-#include "../world/model/model_json.h"
+#include "core/json_dom.h"
 #include "platform/platform.h"
 #include "core/binary.h"
 #include "core/math_util.h"
@@ -34,6 +35,7 @@ typedef struct {
     int types,behaviors,actions,schedules;
     int role_count[DOLL_ROLE_COUNT],role_types[DOLL_ROLE_COUNT][QLCG_DOLL_TYPES_MAX];
     int profession_head[DOLL_PROFESSION_GROUPS][5],profession_next[QLCG_DOLL_TYPES_MAX];
+    uint32_t type_hash[QLCG_DOLL_TYPES_MAX];
     QlcgDollType type[QLCG_DOLL_TYPES_MAX];
     AiBehavior behavior[QLCG_DOLL_LOGIC_MAX];
     AiAction action[QLCG_DOLL_LOGIC_MAX];
@@ -42,6 +44,7 @@ typedef struct {
     QlcgDollDialogues *dialogues[QLCG_DOLL_TYPES_MAX];
 } AiRegistry;
 static AiRegistry *registry;
+static uint64_t registry_revision;
 static bool ready;
 static struct {char id[64];QlcgDollLogicFn fn;} native[AI_NATIVE];
 static int native_count;
@@ -125,6 +128,7 @@ static bool bind_registry(AiRegistry *r) {
     for(int i=0;i<DOLL_ROLE_COUNT;i++) priority[i]=-1001;
     for(int i=0;i<r->types;i++) {
         QlcgDollType *t=r->type+i;
+        r->type_hash[i]=qlcg_hash_str(t->id);
         t->schedule_index=schedule_index(r,t->schedule);
         if(t->schedule[0]&&t->schedule_index<0)return false;
         if(t->behavior[0]&&!bind_logic(r,t->behavior,&t->logic_index))return false;
@@ -347,9 +351,11 @@ static void reset_registry(void) {
     }
     reset_caravan_types(registry);
     bind_registry(registry);
+    registry_revision++;
 }
 void qlcg_doll_types_reset(void) {native_count=0;reset_registry();qlcg_doll_personalities_reset();}
 static void ensure(void) {if(!ready)qlcg_doll_types_reset();}
+uint64_t qlcg_doll_types_revision(void) {ensure();return registry_revision;}
 static bool number(const JsVal *obj,const char *key,double low,double high,double fallback,double *out) {
     const JsVal *v=qlcg_js_get(obj,key);double n=v?qlcg_js_num(v,NAN):fallback;
     if((v&&v->type!=JS_NUM)||!isfinite(n)||n<low||n>high)return false;
@@ -443,8 +449,8 @@ static bool read_program(const JsVal *phases,AiProgram *program) {
     }
     return fabs(total-1)<=.00001;
 }
-static bool read_day(const JsVal *windows,AiDay *day,bool legacy) {
-    if(!windows||windows->type!=JS_ARR||windows->count<(legacy?1:0)||windows->count>AI_WINDOWS)return false;
+static bool read_day(const JsVal *windows,AiDay *day) {
+    if(!windows||windows->type!=JS_ARR||windows->count>AI_WINDOWS)return false;
     day->count=windows->count;
     for(int i=0;i<day->count;i++) {
         const JsVal *a=windows->items[i];AiWindow *w=day->windows+i;
@@ -454,21 +460,14 @@ static bool read_day(const JsVal *windows,AiDay *day,bool legacy) {
         const char *when=qlcg_js_str(condition,"always");
         w->condition=!strcmp(when,"always")?0:!strcmp(when,"work_available")?1:!strcmp(when,"no_work")?2:-1;
         if(w->condition<0)return false;
-        if(legacy) {
-            if(!read_program(qlcg_js_get(a,"phases"),&w->program))return false;
-        } else {
+
+
+        {
             const char *action=qlcg_js_str(qlcg_js_get(a,"action"),"");
             if(!identifier(action)||qlcg_js_get(a,"phases"))return false;
             strcpy(w->action,action);
         }
     }
-    return true;
-}
-static bool read_behavior(const JsVal *v,AiBehavior *b) {
-    if(!v||v->type!=JS_OBJ)return false;
-    const char *id=qlcg_js_str(qlcg_js_get(v,"id"),"");
-    if(!identifier(id)||!read_day(qlcg_js_get(v,"windows"),&b->day,true))return false;
-    strcpy(b->id,id);
     return true;
 }
 static bool read_action(const JsVal *v,AiAction *a) {
@@ -485,7 +484,7 @@ static bool read_schedule(const JsVal *v,AiSchedule *s) {
     strcpy(s->id,id);
     const char *keys[DOLL_DAY_COUNT]={"normal","rest","festival"};
     for(int i=0;i<DOLL_DAY_COUNT;i++) {
-        if(!read_day(qlcg_js_get(v,keys[i]),s->days+i,false))return false;
+        if(!read_day(qlcg_js_get(v,keys[i]),s->days+i))return false;
     }
     return true;
 }
@@ -507,7 +506,7 @@ static void bind_profession(QlcgDollType *type) {
     type->grade=(uint8_t)(grade[1]-'0');
 }
 
-static bool read_type(const JsVal *v,QlcgDollType *t,int schema) {
+static bool read_type(const JsVal *v,QlcgDollType *t) {
     if(!v||v->type!=JS_OBJ)return false;
     const char *id=qlcg_js_str(qlcg_js_get(v,"id"),"");size_t n=strlen(id);
     const char *name=qlcg_js_str(qlcg_js_get(v,"name"),id);
@@ -518,7 +517,7 @@ static bool read_type(const JsVal *v,QlcgDollType *t,int schema) {
     if(language&&!dialogue_text(language,t->dialogue_language,sizeof(t->dialogue_language)))return false;
     if(!identifier(id)||n<6||strcmp(id+n-5,"_type")||!*name||strlen(name)>=sizeof(t->name)||
        !qlcg_utf8_valid(name,strlen(name))||(behavior&&!identifier(logic))||
-       (day_schedule&&(schema!=2||!identifier(schedule)))||(!behavior&&!day_schedule))return false;
+       (day_schedule&&!identifier(schedule))||(!behavior&&!day_schedule))return false;
     double role,priority,scale;
     if(!number(v,"role",0,DOLL_ROLE_COUNT-1,0,&role)||floor(role)!=role||!number(v,"priority",-1000,1000,0,&priority)||floor(priority)!=priority||
        !number(v,"scale",.5,1.5,1,&scale))return false;
@@ -546,14 +545,6 @@ static bool duplicate_id(const JsVal *items,int index,const char *id) {
     for(int i=0;i<index;i++)if(!strcmp(id,qlcg_js_str(qlcg_js_get(items->items[i],"id"),"")))return true;
     return false;
 }
-static void bind_legacy_defaults(AiRegistry *r) {
-    for(int i=0;i<3;i++) {
-        QlcgDollType *type=r->type+i;
-        if(strcmp(type->schedule,"village_calendar")&&strcmp(type->schedule,"village_watch_calendar"))continue;
-        type->schedule[0]=0;
-        strcpy(type->behavior,"village_day");
-    }
-}
 static bool load_definitions(const char *path,char *error,size_t cap,bool commit) {
     ensure();if(error&&cap)*error=0;
     JsVal *json=load_json(path);
@@ -561,23 +552,12 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
     bool ok=json&&next&&json->type==JS_OBJ&&qlcg_js_unique_keys(json);
     double schema=0;
     const char *section="schema";int index=-1;
-    if(ok)ok=number(json,"schema",1,2,NAN,&schema)&&floor(schema)==schema;
-    const JsVal *behaviors=qlcg_js_get(json,"behaviors"),*types=qlcg_js_get(json,"doll_types");
+    if(ok)ok=number(json,"schema",2,2,NAN,&schema)&&floor(schema)==schema;
+    const JsVal *types=qlcg_js_get(json,"doll_types");
     const JsVal *actions=qlcg_js_get(json,"actions"),*schedules=qlcg_js_get(json,"schedules");
     const JsVal *defaults=qlcg_js_get(json,"default_dialogues");
     if(ok&&defaults) ok=read_dialogues(defaults,&next->default_dialogues,error,cap);
-    if(ok&&schema==1&&(actions||schedules))ok=false;
-    if(ok&&behaviors) {
-        section="behaviors";
-        ok=behaviors->type==JS_ARR&&behaviors->count<=QLCG_DOLL_LOGIC_MAX;
-        for(int i=0;ok&&i<behaviors->count;i++) {
-            index=i;AiBehavior b={0};
-            if(!read_behavior(behaviors->items[i],&b)||native_index(b.id)>=0||duplicate_id(behaviors,i,b.id)){ok=false;break;}
-            int slot=behavior_index(next,b.id);if(slot<0)slot=next->behaviors++;
-            if(slot>=QLCG_DOLL_LOGIC_MAX)ok=false;else next->behavior[slot]=b;
-            if(ok&&schema==1&&!strcmp(b.id,"village_day"))bind_legacy_defaults(next);
-        }
-    }
+
     if(ok&&actions) {
         section="actions";index=-1;
         ok=actions->type==JS_ARR&&actions->count<=QLCG_DOLL_LOGIC_MAX;
@@ -603,7 +583,7 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
         ok=types->type==JS_ARR&&types->count<=QLCG_DOLL_TYPES_MAX;
         for(int i=0;ok&&i<types->count;i++) {
             index=i;QlcgDollType t={0};
-            if(!read_type(types->items[i],&t,(int)schema)||duplicate_id(types,i,t.id)){ok=false;break;}
+            if(!read_type(types->items[i],&t)||duplicate_id(types,i,t.id)){ok=false;break;}
             int slot=type_index(next,t.id);
             int dialogue_index=slot>=0?next->type[slot].dialogue_index:-1;
             if (slot<0) slot=next->types++;
@@ -620,7 +600,7 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
     if(ok) {
         section="references";index=-1;
         bool personality=qlcg_js_has(json,"personalities") || qlcg_js_has(json,"temporal_axes");
-        ok=(types||behaviors||actions||schedules||defaults||personality)&&bind_registry(next);
+        ok=(types||actions||schedules||defaults||personality)&&bind_registry(next);
         if (ok && personality) {
             section="personality";
             ok=qlcg_doll_personalities_load(json,commit,error,cap);
@@ -630,6 +610,7 @@ static bool load_definitions(const char *path,char *error,size_t cap,bool commit
         for(int i=0;i<QLCG_DOLL_TYPES_MAX;i++) free(registry->dialogues[i]);
         *registry=*next;
         memset(next->dialogues,0,sizeof(next->dialogues));
+        registry_revision++;
     }
     if(!ok&&error&&cap&&!*error) {
         if(index>=0)snprintf(error,cap,"invalid %s[%d] in %s",section,index,path?path:"");
@@ -664,6 +645,7 @@ int qlcg_doll_types_load_dir(const char *path) {
     free(files);return loaded;
 }
 void qlcg_doll_types_init(void) {
+    qlcg_doll_register_world_hooks();
     reset_registry();qlcg_doll_personalities_reset();
     qlcg_doll_types_load_dir("content/data/dolls");qlcg_doll_types_load_dir("userdata/mods/dolls");
 }
@@ -692,7 +674,7 @@ const QlcgDollType *qlcg_doll_profession(QlcgDollProfessionGroup group,unsigned 
         for (int i=registry->profession_head[group][degree];i>=0;i=registry->profession_next[i]) {
             const QlcgDollType *candidate=registry->type+i;
             if (role>=0 && candidate->role!=role) continue;
-            uint32_t stable=qlcg_hash_u32(id^qlcg_hash_str(candidate->id));
+            uint32_t stable=qlcg_hash_u32(id^registry->type_hash[i]);
             bool within=candidate->grade<=grade, best_within=best && best->grade<=grade;
             if (!best || (within && !best_within) ||
                 (within==best_within && (within?candidate->grade>best->grade:candidate->grade<best->grade)) ||

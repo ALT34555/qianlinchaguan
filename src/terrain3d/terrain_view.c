@@ -12,9 +12,9 @@
 #include "terrain_types.h"
 #include "terrain_visibility.h"
 #include "ground_detail.h"
-#include "../core/math_util.h"
-#include "../core/measurements.h"
-#include "../core/dev_tools.h"
+#include "core/math_util.h"
+#include "core/measurements.h"
+#include "core/dev_tools.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -23,10 +23,10 @@
 #include "terrain_shaders.h"
 #include "terrain_waterfall_shaders.h"
 #include "terrain_water_mist_shaders.h"
-#include "../systems/world/model/plant_material.h"
-#include "../systems/world/model/rocks/rock_material.h"
-#include "../systems/world/model/rocks/cliffs/cliff_rock.h"
-#include "../systems/world/model/buildings/flag_model.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/rocks/rock_material.h"
+#include "systems/model/rocks/cliffs/cliff_rock.h"
+#include "systems/model/buildings/flag_model.h"
 
 static void setup_instanced_vao(GLuint *vao, GLuint *vbo, GLuint *ebo, GLuint *inst_vbo,
                                 const PropMeshVert *verts, int vcnt,
@@ -479,7 +479,7 @@ void qlcg_ground_tex_init(TerrainRenderer *tr) {
     qlcg_cave_soil_build(buf,QLCG_CAVE_SOIL_PX,0x73696c74u);
     upload_ground_tile(&tr->cave_soil_tex, QLCG_CAVE_SOIL_PX, false, true, buf);
     if (qlcg_ground_grain_build(buf, 0x67726169u))
-        upload_ground_tile(&tr->ground_grain_tex, QLCG_GROUND_GRAIN_PX, true, false, buf);
+        upload_ground_tile(&tr->ground_grain_tex, QLCG_GROUND_GRAIN_PX, true, true, buf);
     if (qlcg_water_detail_build(buf, 0x77617472u))
         upload_ground_tile(&tr->water_detail_tex, QLCG_WATER_DETAIL_PX, true, true, buf);
     free(buf);

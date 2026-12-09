@@ -69,8 +69,8 @@ static int craft_push(CraftPiece *piece,RiverVectorPoint point) {
     piece->points[piece->count++]=point; return 1;
 }
 static RiverVectorPoint craft_between(const SurfaceFrame *frame,RiverVectorPoint a,RiverVectorPoint b,double t) {
-    RiverVectorPoint p=a; p.x=mix(a.x,b.x,t); p.z=mix(a.z,b.z,t); p.level=mix(a.level,b.level,t);
-    p.width=mix(a.width,b.width,t); p.depth=mix(a.depth,b.depth,t);
+    RiverVectorPoint p=a; p.x=qlcg_mixd(a.x,b.x,t); p.z=qlcg_mixd(a.z,b.z,t); p.level=qlcg_mixd(a.level,b.level,t);
+    p.width=qlcg_mixd(a.width,b.width,t); p.depth=qlcg_mixd(a.depth,b.depth,t);
     SurfacePoint q=qlcg_frame_coordinates(frame,p.x,p.z); p.wx=q.x; p.wz=q.z; return p;
 }
 static int craft_pieces(const MacroWorld *w,const RiverEdit *edit,CraftPiece *pieces,int *count) {
@@ -186,7 +186,7 @@ int qlcg_river_craft_source(MacroWorld *w,const RiverEdit *edit,int remove) {
         edge.profile.influence=512; edge.profile.count=2; edge.profile.path=edge.points; edge.profile.path_count=edge.count;
         for(int k=0;k<edge.count;k++) {
             RiverVectorPoint *p=edge.points+k; p->fall=0; p->slope=0;
-            p->width=clamp(p->width,2.8,16); p->depth=clamp(p->depth,.5,2.5);
+            p->width=qlcg_clampd(p->width,2.8,16); p->depth=qlcg_clampd(p->depth,.5,2.5);
             if(k) p->level=fmin(p->level,edge.points[k-1].level);
         }
         for(int k=0;k<edge.count;k++) {
@@ -231,8 +231,8 @@ int qlcg_river_craft_source(MacroWorld *w,const RiverEdit *edit,int remove) {
             for(int b=0;b<n->edge_count;b++) {
                 SourceRiverEdge *parent=n->edges+b; if(parent->craft_id!=id) continue;
                 double distance,t; int at=qlcg_river_index_nearest(&parent->spatial,parent->points,end->x,end->z,&distance,&t);
-                if(at<0||distance>mix(parent->points[at].width,parent->points[at+1].width,t)) continue;
-                double level=qlcg_source_profile_value(&parent->profile,mix(parent->points[at].arc,parent->points[at+1].arc,t),NULL,NULL);
+                if(at<0||distance>qlcg_mixd(parent->points[at].width,parent->points[at+1].width,t)) continue;
+                double level=qlcg_source_profile_value(&parent->profile,qlcg_mixd(parent->points[at].arc,parent->points[at+1].arc,t),NULL,NULL);
                 if(level>end->level+.02) continue;
                 child->target_kind=1; child->target=parent->source; break;
             }

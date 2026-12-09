@@ -3,7 +3,7 @@
 
 #include "ui_core.h"
 
-#include "../core/game_settings.h"
+#include "core/game_settings.h"
 
 /* 鼠标与触点使用独立编号 */
 #define UI_TOUCH_MOUSE_POINTER (-2)

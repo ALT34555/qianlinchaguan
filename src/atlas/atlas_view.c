@@ -1,13 +1,13 @@
-#include "systems/world/world_polity.h"
-#include "systems/world/world_town.h"
-#include "systems/world/world_claims.h"
-#include "systems/world/world_civ_economy.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/world/settlement/world_town.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/civilization/world_civ_economy.h"
 /* 舆图资源：上下文、纹理上传与视图复位 */
 #include "atlas_view.h"
-#include "systems/world/world_water_claims.h"
+#include "systems/world/water/world_water_claims.h"
 #include "systems/world/chunk_types.h"
-#include "../core/math_util.h"
-#include "../core/dev_tools.h"
+#include "core/math_util.h"
+#include "core/dev_tools.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -16,8 +16,8 @@
 #include "atlas_shaders.h"
 #include "atlas_tiles.h"
 #include "atlas_vegetation.h"
-#include "../systems/world/world_infinite.h"
-#include "../systems/world/climate_zone.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/climate/climate_zone.h"
 #include <limits.h>
 
 #ifndef GL_RGBA32F
@@ -59,7 +59,7 @@ bool qlcg_atlas_gpu_restore(AtlasRenderer *ar) {
 bool qlcg_atlas_init(AtlasRenderer *ar) {
     memset(ar,0,sizeof(*ar));
     if(!qlcg_atlas_gpu_restore(ar)) return false;
-    ar->planet_view  = PLANET_VIEW_EQUIRECT;
+    ar->planet_view  = PLANET_VIEW_PROJECTION;
     ar->sat_mode     = false;
     ar->zoom         = 4.0f;
     ar->target_zoom  = 4.0f;
@@ -510,9 +510,9 @@ void qlcg_atlas_sync_world(AtlasRenderer *ar,const MacroWorld *w) {
 void qlcg_atlas_reset_view(AtlasRenderer *ar, const MacroWorld *w, bool focus_spawn) {
     if (!w) return;
     bool local = w->opt.play_mode == PLAY_MODE_SURVIVAL;
-    if(qlcg_world_flat(w)) ar->planet_view=PLANET_VIEW_EQUIRECT;
+    if(qlcg_world_flat(w)) ar->planet_view=PLANET_VIEW_PROJECTION;
     if (local) {
-        ar->planet_view = PLANET_VIEW_EQUIRECT;
+        ar->planet_view = PLANET_VIEW_PROJECTION;
         ar->zoom = ar->target_zoom = 0.0f;
     } else if (!focus_spawn) {
         ar->zoom = ar->target_zoom = qlcg_atlas_overview_zoom(ar);
@@ -531,15 +531,15 @@ void qlcg_atlas_reset_view(AtlasRenderer *ar, const MacroWorld *w, bool focus_sp
 /* 图层本地化名称 */
 const char *qlcg_atlas_layer_name(AtlasLayerId id) {
     switch (id) {
-        case LAYER_TERRITORIES: return tr("layer.civilization");
+        case LAYER_CIVILIZATION: return tr("layer.civilization");
         case LAYER_CHUNKS:      return tr("layer.chunks");
-        case LAYER_MERIDIAN:    return tr("layer.baseline");
+        case LAYER_BASELINE:    return tr("layer.baseline");
         case LAYER_DAYLIGHT:    return tr("layer.daylight");
-        case LAYER_CLOUDS:      return tr("layer.rain");
-        case LAYER_CONTOURS:    return tr("layer.contour");
+        case LAYER_RAIN:      return tr("layer.rain");
+        case LAYER_CONTOUR:    return tr("layer.contour");
         case LAYER_CLIMATE:     return tr("layer.climate");
         case LAYER_TEMPERATURE: return tr("layer.temperature");
-        case LAYER_ELEVATION:   return tr("layer.height");
+        case LAYER_HEIGHT:   return tr("layer.height");
         case LAYER_ICE:         return tr("layer.ice");
         case LAYER_VEGETATION: return tr("layer.vegetation");
         case LAYER_DEPTH:       return tr("layer.depth");

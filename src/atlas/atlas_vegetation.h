@@ -1,7 +1,7 @@
 #ifndef QLCG_ATLAS_VEGETATION_H
 #define QLCG_ATLAS_VEGETATION_H
 #include "atlas_view.h"
-#include "../systems/world/model/plant_guild.h"
+#include "systems/model/plants/plant_guild.h"
 
 int qlcg_atlas_guild_species(const QlcgGuildDef *guild);
 void qlcg_atlas_vegetation_release(AtlasRenderer *ar);

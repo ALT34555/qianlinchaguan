@@ -6,6 +6,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <unistd.h>
 #endif
 
 typedef struct {
@@ -23,7 +24,7 @@ typedef struct {
 } Worker;
 
 struct QlcgFrameWorkers {
-    Worker workers[QLCG_FRAME_LANES-1];
+    Worker workers[QLCG_BATCH_LANES_MAX-1];
     int count;
 };
 
@@ -114,15 +115,33 @@ static void worker_stop(Worker *worker) {
 }
 #endif
 
-QlcgFrameWorkers *qlcg_frame_workers_create(void) {
+int qlcg_batch_worker_lanes(void) {
+#ifdef _WIN32
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    int n=(int)info.dwNumberOfProcessors;
+#else
+    long n=sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    if(n<1) return QLCG_FRAME_LANES;
+    return n>QLCG_BATCH_LANES_MAX?QLCG_BATCH_LANES_MAX:(int)n;
+}
+
+QlcgFrameWorkers *qlcg_frame_workers_create_n(int lanes) {
+    if(lanes<1) lanes=1;
+    if(lanes>QLCG_BATCH_LANES_MAX) lanes=QLCG_BATCH_LANES_MAX;
     QlcgFrameWorkers *pool=calloc(1,sizeof(*pool));
     if(!pool) return NULL;
-    for(int i=0;i<QLCG_FRAME_LANES-1;i++) {
+    for(int i=0;i<lanes-1;i++) {
         pool->workers[i].index=i+1;
         if(!worker_start(&pool->workers[i])) break;
         pool->count++;
     }
     return pool;
+}
+
+QlcgFrameWorkers *qlcg_frame_workers_create(void) {
+    return qlcg_frame_workers_create_n(QLCG_FRAME_LANES);
 }
 
 /* 汇合后再修改世界 */

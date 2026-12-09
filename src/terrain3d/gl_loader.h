@@ -7,7 +7,7 @@
 #ifndef APIENTRY
 #define APIENTRY __stdcall
 #endif
-#include "../third_party/khronos/GL/glcorearb.h"
+#include "third_party/khronos/GL/glcorearb.h"
 GLAPI void APIENTRY glCullFace (GLenum mode);
 GLAPI void APIENTRY glFrontFace (GLenum mode);
 GLAPI void APIENTRY glHint (GLenum target, GLenum mode);

@@ -83,9 +83,10 @@ static void segment(const RoadSegment *r,void *context) {
             h=deck;grade=across=0;
         }
         if(e->tier==2) {
-            box(s,x,h+.035f,z,length+.01f,.12f,6.5f,yaw,grade,across,e->style==1?0x989995:0x42474a);
+            float layer=(float)(r->edge&3)*.003f;
+            box(s,x,h+.035f+layer,z,length+.01f,.12f,6.5f,yaw,grade,across,e->style==1?0x989995:0x42474a);
             if(((int)floor((r->offset+mid)/4)&1)==0)
-                box(s,x,h+.102f,z,length,.015f,.11f,yaw,grade,across,0xd0c6a0);
+                box(s,x,h+.102f+layer,z,length,.015f,.11f,yaw,grade,across,0xd0c6a0);
         } else {
             for(int k=-1;k<=1;k+=2)
                 box(s,x-k*.73f*(float)dz,h+.19f+k*.73f*across,z+k*.73f*(float)dx,
@@ -143,9 +144,13 @@ void qlcg_terrain_road_upload(TerrainRenderer *tr,TerrainChunkGPU *gpu,const Reg
 void qlcg_terrain_roads_draw(TerrainRenderer *tr,const RegionData *reg,const TerrainFrustum *frustum) {
     RegionStream *st=reg->stream;
     if(!st || !tr->road_box_vbo) return;
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1.0f,-2.0f);
     for(int i=0;i<st->count;i++) {
         const TerrainChunkGPU *g=tr->chunks+st->active[i];
         if(!g->road_count || !qlcg_frustum_bounds(frustum,&g->bounds)) continue;
         glBindVertexArray(g->road_vao);glDrawArraysInstanced(GL_TRIANGLES,0,36,g->road_count);
     }
+    glPolygonOffset(0.0f,0.0f);
+    glDisable(GL_POLYGON_OFFSET_FILL);
 }

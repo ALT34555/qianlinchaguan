@@ -1,7 +1,7 @@
 #include "doll_reputation.h"
-#include "../world/world_governance.h"
+#include "systems/civilization/world_governance.h"
 #include "doll_family.h"
-#include "../world/world_polity.h"
+#include "systems/civilization/world_polity.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>

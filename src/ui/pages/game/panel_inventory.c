@@ -23,8 +23,8 @@ static bool point_in(float x, float y, UiRect r) {
 }
 
 UiRect game_inventory_quick_bounds(UiContext *ui) {
-    UiRect r = game_left_hud_bounds(ui);
-    r.y = ui->safe_y_px + game_top_bar_height(ui);
+    const InventoryUi *state = &g_app.inventory_ui;
+    UiRect r = game_left_hud_bounds(ui, state->quick && state->catalog ? 2 : 1);
     r.h = fmaxf(0, ui->win_h - ui->safe_edges[3] - r.y);
     return r;
 }
@@ -38,6 +38,7 @@ bool game_inventory_over_ui(UiContext *ui) {
     if (!state->open) return false;
     if (!state->quick) return true;
     if (g_app.esc_paused || g_app.settings_in_drawer) return false;
+    if (g_app.view_mode==VIEW_MODE_2D && ui->select_id==9101) return false;
     UiRect r = game_inventory_quick_bounds(ui);
     r.w *= ui_ease_out(state->slide);
     return pointer_in(ui, r);
@@ -71,7 +72,12 @@ void game_inventory_quick_toggle(void) {
 
 void game_inventory_rotate(void) {
     InventoryUi *state=&g_app.inventory_ui;
-    if (!state->open || !state->selected || state->catalog || state->discard_confirm || !g_app.world) return;
+    if (!state->open || !g_app.world) return;
+    if (state->catalog_item) {
+        state->turn=!state->turn;
+        return;
+    }
+    if (!state->selected || state->discard_confirm) return;
     Inventory *inv=&g_app.world->inventory;
     InventoryPosition source=state->source;
     if (!inventory_at(inv,&source)) return;
@@ -87,7 +93,7 @@ bool game_inventory_pointer_down(UiContext *ui) {
     if (state->quick) ui->select_id = 0;
     state->pointer_owned = true;
     UiRect menu = {state->menu_x, state->menu_y, state->menu_w, state->menu_h};
-    if (!state->catalog && !state->press_pending &&
+    if (!state->press_pending &&
         !(state->menu_open && point_in((float)ui->mouse_x, (float)ui->mouse_y, menu))) {
         state->press_pending = true;
         state->start_x = ui->mouse_x;
@@ -100,6 +106,7 @@ void game_inventory_pointer_cancel(void) {
     g_app.inventory_ui.pointer_owned = false;
     g_app.inventory_ui.press_pending = false;
     g_app.inventory_ui.dragging = false;
+    g_app.inventory_ui.catalog_item = INV_ITEM_NONE;
     g_app.inventory_ui.regrab = false;
     g_app.inventory_ui.turn = false;
 }
@@ -232,7 +239,7 @@ void game_inventory_art(UiContext *ui,InventoryItem item,UiRect r,bool ghost) {
 
 typedef struct {
     InventoryPosition hit,origin;
-    bool valid, pack_drop, has_selected_rect;
+    bool valid, pack_drop, has_selected_rect, grid_preview;
     UiRect selected_rect;
 } InventoryTargets;
 
@@ -451,6 +458,29 @@ static void pack_summary(UiContext *ui, InventoryUi *state, const Inventory *inv
     }
 }
 
+static void grid_stack_contents(UiContext *ui, const Inventory *inv, InventoryPosition anchor,
+                                InventoryItem item, const InventoryItemInfo *info, UiRect r,
+                                float cell, float u, bool rotated) {
+    const char *name=tr(info->name_key);
+    bool named=cell>=48*u && r.w>=ui_text_width_px(ui,UI_FACE_BODY,10*u,false,name)+4*u;
+    float tag=named ? 14*u : 0;
+    unsigned wear=inv ? inventory_anchor_wear(inv,anchor) : 0;
+    float bar=game_inventory_durability_bar_raw(ui,info,wear,r.x,r.y,r.w,r.h,u);
+    inventory_art(ui,item,(UiRect){r.x+1,r.y+1,r.w-2,r.h-2-tag-bar},false,rotated);
+    if (inv && info->food && inventory_anchor_auto_eat(inv,anchor))
+        ui_draw_rect(ui,r.x+2*u,r.y+2*u,fmaxf(3,5*u),fmaxf(3,5*u),KIT_ACCENT);
+    unsigned quantity=inv ? inventory_quantity(inv,anchor) : 1;
+    if (quantity>1 && cell>=12*u) {
+        char count[8];
+        snprintf(count,sizeof(count),"%u",quantity);
+        float px=fminf(11*u,cell*.51f);
+        float label=ui_text_width_px(ui,UI_FACE_MONO,px,true,count)+3*u;
+        ui_draw_rect(ui,r.x+r.w-label,r.y,label,px*1.35f,tk_of(ui,QL_SURFACE_LO));
+        ui_draw_text_px_right(ui,UI_FACE_MONO,px,true,r.x+r.w-u,r.y,count,KIT_TEXT);
+    }
+    if (named) ui_draw_text_px_right(ui,UI_FACE_BODY,10*u,false,r.x+r.w-4*u,r.y+r.h-tag-bar,name,KIT_TEXT);
+}
+
 static void grid_draw(UiContext *ui, InventoryUi *state, const Inventory *inv, UiRect a,
                       float u, InventoryTargets *targets) {
     bool packed = inventory_equipped(inv,INV_SLOT_PACK)!=INV_ITEM_NONE;
@@ -528,28 +558,13 @@ static void grid_draw(UiContext *ui, InventoryUi *state, const Inventory *inv, U
             }
             ui_draw_rect_grad(ui,r.x,r.y,r.w,r.h,tk_of(ui,QL_SURFACE_HI),tk_of(ui,QL_SURFACE_LO));
             ui_draw_border(ui,r.x,r.y,r.w,r.h,selected ? 2*u : 1,selected ? KIT_ACCENT : tk_of(ui,QL_ACCENT_UI));
-            bool named=cell>=48*u && r.w>=ui_text_width_px(ui,UI_FACE_BODY,10*u,false,tr(info->name_key))+4*u;
-            float tag=named ? 14*u : 0;
-            float bar=durability_bar(ui,inv,anchor,info,r,u);
-            inventory_art(ui,item,(UiRect){r.x+1,r.y+1,r.w-2,r.h-2-tag-bar},false,rotated);
-            if (info->food && inventory_anchor_auto_eat(inv,anchor))
-                ui_draw_rect(ui,r.x+2*u,r.y+2*u,fmaxf(3,5*u),fmaxf(3,5*u),KIT_ACCENT);
-            unsigned quantity=inventory_quantity(inv,anchor);
-            if (quantity>1 && cell>=12*u) {
-                char count[8];
-                snprintf(count,sizeof(count),"%u",quantity);
-                float px=fminf(11*u,cell*.51f);
-                float label=ui_text_width_px(ui,UI_FACE_MONO,px,true,count)+3*u;
-                ui_draw_rect(ui,r.x+r.w-label,r.y,label,px*1.35f,tk_of(ui,QL_SURFACE_LO));
-                ui_draw_text_px_right(ui,UI_FACE_MONO,px,true,r.x+r.w-u,r.y,count,KIT_TEXT);
-            }
-            if (named) ui_draw_text_px_right(ui,UI_FACE_BODY,10*u,false,r.x+r.w-4*u,r.y+r.h-tag-bar,tr(info->name_key),KIT_TEXT);
+            grid_stack_contents(ui,inv,anchor,item,info,r,cell,u,rotated);
         }
     }
     if (point_in((float)state->start_x,(float)state->start_y,cells))
         targets->origin=(InventoryPosition){first_x+(int)((state->start_x-cells.x)/cell),
                                             first_y+(int)((state->start_y-cells.y)/cell),grid};
-    if (pointer_in(ui,cells)) {
+    if (ui_hit(ui,cells.x,cells.y,cells.w,cells.h)) {
         int x=first_x+(int)((ui->mouse_x-cells.x)/cell), y=first_y+(int)((ui->mouse_y-cells.y)/cell);
         if (x<cols && y<rows) {
             targets->hit=(InventoryPosition){x,y,grid};
@@ -557,20 +572,33 @@ static void grid_draw(UiContext *ui, InventoryUi *state, const Inventory *inv, U
             InventoryPosition anchor=targets->hit;
             const InventoryItemInfo *at=inventory_item_info(inventory_at(inv,&anchor));
             InventorySize size=at ? inventory_footprint(at,inventory_anchor_rotated(inv,anchor)) : (InventorySize){1,1};
-            bool placing=state->selected && !state->discard_confirm && (state->turn || press_moved(ui,state));
-            if (placing) {
-                InventoryPosition source=state->source;
-                const InventoryItemInfo *held=inventory_item_info(inventory_at(inv,&source));
-                bool own=source_is(state,anchor);
+            bool catalog=state->catalog_item!=INV_ITEM_NONE;
+            bool placing=catalog || (state->selected && !state->discard_confirm && (state->turn || press_moved(ui,state)));
+            InventoryPosition source=state->source;
+            InventoryItem moving=catalog ? state->catalog_item : placing ? inventory_at(inv,&source) : INV_ITEM_NONE;
+            const InventoryItemInfo *held=inventory_item_info(moving);
+            bool own=!catalog && source_is(state,anchor);
+            bool merges=held && !own && held==at && held->stack_limit>1 &&
+                        (catalog || !inventory_anchor_wear(inv,source)) && !inventory_anchor_wear(inv,anchor);
+            bool rotated=(catalog ? false : inventory_anchor_rotated(inv,source))!=state->turn;
+            bool preview=held && (!catalog || !at || merges);
+            if (preview && !merges) {
                 if (own) anchor=targets->hit;
-                bool merges=held && held==at && held->stack_limit>1 &&
-                            !inventory_anchor_wear(inv,source) && !inventory_anchor_wear(inv,anchor);
-                if (held && (own || !merges))
-                    size=inventory_footprint(held,inventory_anchor_rotated(inv,source)!=state->turn);
+                size=inventory_footprint(held,rotated);
+            }
+            UiRect placement={cells.x+(anchor.x-first_x)*cell,cells.y+(anchor.y-first_y)*cell,
+                              size.width*cell-seam,size.height*cell-seam};
+            if (preview && carry && anchor.x+size.width<=cols && anchor.y+size.height<=rows &&
+                (!merges || inventory_quantity(inv,anchor)<held->stack_limit)) {
+                if (!merges) {
+                    ui_draw_rect_grad(ui,placement.x,placement.y,placement.w,placement.h,
+                                      tk_of(ui,QL_SURFACE_HI),tk_of(ui,QL_SURFACE_LO));
+                    grid_stack_contents(ui,catalog ? NULL : inv,source,moving,held,placement,cell,u,rotated);
+                }
+                targets->grid_preview=true;
             }
             if (!state->selected || placing)
-                ui_draw_border(ui,cells.x+(anchor.x-first_x)*cell,cells.y+(anchor.y-first_y)*cell,
-                               size.width*cell-seam,size.height*cell-seam,1.5f*u,KIT_ACCENT);
+                ui_draw_border(ui,placement.x,placement.y,placement.w,placement.h,1.5f*u,KIT_ACCENT);
         }
     }
     ui_clip_pop(ui);
@@ -605,7 +633,7 @@ static void grid_draw(UiContext *ui, InventoryUi *state, const Inventory *inv, U
 /* 选中食物弹出菜单 */
 static bool food_menu_draw(UiContext *ui,InventoryUi *state,Inventory *inv,UiRect bounds,
                            const InventoryTargets *targets,float u) {
-    if (state->catalog || !state->selected || state->dragging || state->discard_confirm ||
+    if (!state->selected || state->dragging || state->discard_confirm ||
         !targets->has_selected_rect) {
         state->menu_open=false;
         return false;
@@ -677,6 +705,16 @@ static void inventory_click(UiContext *ui, InventoryUi *state, Inventory *inv,
                             InventoryPosition hit, bool valid, InventoryPosition origin) {
     bool pressed = state->press_pending;
     state->press_pending = false;
+    if (state->catalog_item) {
+        if (!ui->mouse_down || ui->right_clicked) {
+            if (!ui->right_clicked && !ui_pointer_blocked(ui) && press_moved(ui,state) && valid && hit.slot<0)
+                state->error=inventory_add_at(inv,state->catalog_item,hit,state->turn) ? 3 : 1;
+            state->catalog_item=INV_ITEM_NONE;
+            state->dragging=state->turn=false;
+            ui_pointer_consume(ui);
+        }
+        return;
+    }
     if (ui_pointer_blocked(ui) || state->discard_confirm) return;
     if (state->quick && !state->pointer_owned && !game_inventory_over_ui(ui)) return;
     if (ui->right_clicked) {
@@ -713,8 +751,8 @@ static const char *item_help(InventoryItem item) {
 
 enum { CATALOG_SCROLL=0x1ca7 };
 
-static void catalog_draw(UiContext *ui, InventoryUi *state, Inventory *inv, UiRect area, float u) {
-    const bool side = area.w >= 590*u && area.h >= 234*u;
+static void catalog_draw(UiContext *ui, InventoryUi *state, UiRect area, float u) {
+    const bool side = !state->quick && area.w >= 440*u && area.h >= 234*u;
     const float gap = 9*u, nav = 125*u, button_h = 34*u;
     UiRect cards = area;
     if (side) {
@@ -749,19 +787,15 @@ static void catalog_draw(UiContext *ui, InventoryUi *state, Inventory *inv, UiRe
         if(info && info->category==state->category) items[count++]=(InventoryItem)id;
     }
     if (!count || cards.h<15*u || cards.w<24*u) return;
-    bool packs = state->category==INV_CATEGORY_PACKS;
-    float summary=(side||packs) ? 28*u : 0;
-    if (packs)
+    if (state->category==INV_CATEGORY_PACKS) {
+        float summary=28*u;
         caption(ui,(UiRect){cards.x,cards.y,cards.w,summary},12*u,false,
                 tr("inv.catalog.capacity"),KIT_MUTED);
-    else if (side)
-        caption(ui,(UiRect){cards.x,cards.y,cards.w,summary},12*u,false,
-                tr("inv.catalog.pick"),KIT_MUTED);
-    cards.y+=summary;
-    cards.h-=summary;
+        cards.y+=summary;
+        cards.h-=summary;
+    }
 
-    int columns=cards.w>=560*u ? 4 : cards.w>=440*u ? 3 : 2;
-    if (columns>count) columns=count;
+    int columns=count<2 ? count : 2;
     int rows=(count+columns-1)/columns;
     float w=(cards.w-(columns-1)*gap)/columns;
     float h=fminf(218*u,(cards.h-(rows-1)*gap)/rows);
@@ -781,6 +815,14 @@ static void catalog_draw(UiContext *ui, InventoryUi *state, Inventory *inv, UiRe
     }
     float details=max_lines ? max_lines*line_h+3*u : 0;
     float art_h=fmaxf(0,h-name*1.55f-details-2*inset);
+    bool touch_scroll=scroll && ui->pointer_touch && ui->wheel_delta && pointer_in(ui,cards);
+    if (touch_scroll && state->catalog_item) {
+        state->catalog_item=INV_ITEM_NONE;
+        state->dragging=state->turn=false;
+    }
+    float start_x=(float)state->start_x, start_y=(float)state->start_y;
+    bool grip=state->press_pending && !touch_scroll && !ui_pointer_blocked(ui) &&
+              point_in(start_x,start_y,cards);
     float offset=scroll ? ui_scroll_begin(ui,CATALOG_SCROLL,cards.x,cards.y,cards.w,cards.h) : 0;
     for (int i=0;i<count;i++) {
         InventoryItem item=items[i];
@@ -813,8 +855,11 @@ static void catalog_draw(UiContext *ui, InventoryUi *state, Inventory *inv, UiRe
             ui_draw_text_wrapped(ui,UI_FACE_BODY,11*u,false,r.x+inset,bottom,r.w-2*inset,line_h,
                                  item_help(item),KIT_MUTED);
         }
-        if (hover && ui->mouse_clicked) {
-            state->error=inventory_add(inv,item)?3:2;
+        if (grip && point_in(start_x,start_y,r)) {
+            state->catalog_item=item;
+            state->dragging=true;
+            state->selected=state->turn=state->discard_confirm=state->press_pending=false;
+            state->error=0;
             ui_pointer_consume(ui);
         }
     }
@@ -828,6 +873,49 @@ static void weight_kg(char text[32],uint64_t grams) {
     if (n && text[n-1]=='.') text[n-1]=0;
 }
 
+typedef struct {
+    UiRect body;
+    float footer_y;
+    bool close, toggle;
+} InventoryPane;
+
+static InventoryPane inventory_pane(UiContext *ui, UiRect r, float u, bool narrow, bool quick,
+                                    const char *title, const char *load, uint32_t weight_ink,
+                                    const char *switch_label, bool active) {
+    float pad=(narrow ? 12 : 20)*u, head=58*u, foot=44*u;
+    ui_draw_rect_grad(ui,r.x,r.y,r.w,r.h,with_alpha(tk_of(ui,QL_BG),quick ? 1 : .93f),
+                      with_alpha(tk_of(ui,QL_BG_DEEP),quick ? 1 : .95f));
+    fabric(ui,r,u);
+    ui_draw_border(ui,r.x,r.y,r.w,r.h,1,KIT_LINE);
+    float button_h=30*u, close_w=(narrow ? 46 : 60)*u, switch_w=(narrow ? 75 : 98)*u;
+    UiRect close={r.x+r.w-pad-close_w,r.y+12*u,close_w,button_h};
+    UiRect toggle={close.x-switch_w-6*u,close.y,switch_w,button_h};
+    float tx=r.x+pad, title_w=(switch_label ? toggle.x : close.x)-tx-8*u;
+    float font=fit_label_px(ui,title,(narrow ? 21 : 23)*u,true,title_w);
+    caption(ui,(UiRect){tx,r.y+6*u,title_w,button_h},font,true,title,KIT_TEXT);
+    ui_draw_text_ellipsis(ui,UI_FACE_MONO,10*u,true,tx,r.y+39*u,title_w,0,load,weight_ink);
+    float footer_y=r.y+r.h-foot;
+    ui_draw_rect(ui,tx,r.y+head-5*u,r.w-2*pad,1,KIT_LINE);
+    ui_draw_rect(ui,tx,footer_y,r.w-2*pad,1,KIT_LINE);
+    return (InventoryPane){
+        .body={tx,r.y+head+6*u,r.w-2*pad,r.h-head-foot-12*u},
+        .footer_y=footer_y,
+        .close=action(ui,close,tr("inv.close"),13*u,false,false),
+        .toggle=switch_label && action(ui,toggle,switch_label,13*u,active,false)
+    };
+}
+
+static void set_catalog(UiContext *ui, InventoryUi *state, bool open) {
+    state->catalog=open;
+    state->press_pending=false;
+    state->error=0;
+    if (!state->quick || state->catalog_item) {
+        state->catalog_item=INV_ITEM_NONE;
+        state->selected=state->dragging=state->turn=state->discard_confirm=state->menu_open=false;
+    }
+    ui_pointer_consume(ui);
+}
+
 void game_inventory_panel(UiContext *ui) {
     InventoryUi *state = &g_app.inventory_ui;
     if (!inventory_available()) {
@@ -839,14 +927,15 @@ void game_inventory_panel(UiContext *ui) {
     if ((state->press_pending || state->dragging) && press_moved(ui,state))
         ui->mouse_clicked=false;
     bool leisure=g_app.world->opt.play_mode==PLAY_MODE_LEISURE;
-    if (!leisure) state->catalog=false;
+    if (!leisure && state->catalog) set_catalog(ui,state,false);
     float sw=ui->win_w-ui->safe_edges[0]-ui->safe_edges[2];
     float sh=ui->win_h-ui->safe_edges[1]-ui->safe_edges[3];
     if (sw<100 || sh<100) return;
     bool quick=state->quick;
+    bool side_catalog=quick && state->catalog;
     bool narrow=quick || sw<sh*.93f || sw<500;
     UiRect dock=quick ? game_inventory_quick_bounds(ui) : (UiRect){0,0,sw,sh};
-    float span=dock.w;
+    float span=side_catalog ? dock.w*.5f : dock.w;
     if (span<1 || dock.h<1) return;
     sh=dock.h;
     float u=narrow ? fminf(span/400,sh/605) : fminf(span/1010,sh/650);
@@ -855,26 +944,13 @@ void game_inventory_panel(UiContext *ui) {
     float h=fminf(sh-(narrow ? 14 : 24)*u,(narrow ? 890 : 780)*u);
     float x=ui->safe_edges[0]+(sw-w)*.5f, y=ui->safe_edges[1]+(sh-h)*.5f;
     if (quick) {
-        w=dock.w;
+        w=span;
         h=dock.h;
-        x=dock.x-w*(1-ui_ease_out(state->slide));
+        x=dock.x-dock.w*(1-ui_ease_out(state->slide));
         y=dock.y;
     } else {
         ui_draw_rect(ui,0,0,(float)ui->win_w,(float)ui->win_h,tk_of(ui,QL_SHADOW_LG));
     }
-    float pad=(narrow ? 12 : 20)*u, head=58*u, foot=44*u;
-    ui_draw_rect_grad(ui,x,y,w,h,with_alpha(tk_of(ui,QL_BG),quick ? 1 : .93f),
-                      with_alpha(tk_of(ui,QL_BG_DEEP),quick ? 1 : .95f));
-    fabric(ui,(UiRect){x,y,w,h},u);
-    ui_draw_border(ui,x,y,w,h,1,tk_of(ui,QL_LINE));
-    ui_draw_rect(ui,x+pad,y+15*u,5*u,24*u,tk_of(ui,QL_PRIMARY_UI));
-    float button_h=30*u, close_w=(narrow ? 46 : 60)*u, switch_w=(narrow ? 75 : 98)*u;
-    UiRect close={x+w-pad-close_w,y+12*u,close_w,button_h};
-    UiRect catalog={close.x-switch_w-6*u,close.y,switch_w,button_h};
-    const char *title=state->catalog ? tr("inv.catalog.title") : tr("inv.title");
-    float tx=x+pad+14*u, title_w=(leisure ? catalog.x : close.x)-tx-8*u;
-    float font=fit_label_px(ui,title,(narrow ? 21 : 23)*u,true,title_w);
-    caption(ui,(UiRect){tx,y+6*u,title_w,button_h},font,true,title,KIT_TEXT);
     uint64_t carried=inventory_weight_g(inv);
     uint32_t capacity=inventory_capacity_g(inv);
     char current[32],limit[32],load[80];
@@ -884,62 +960,69 @@ void game_inventory_panel(UiContext *ui) {
     else weight_kg(limit,capacity);
     snprintf(load,sizeof(load),"%s / %s kg",current,limit);
     uint32_t weight_ink=!unlimited && carried>=capacity ? KIT_ACCENT : KIT_MUTED;
-    ui_draw_text_ellipsis(ui,UI_FACE_MONO,10*u,true,tx,y+39*u,title_w,0,load,weight_ink);
-    if (action(ui,close,tr("inv.close"),13*u,false,false)) {
+    bool catalog_page=!quick && state->catalog;
+    const char *catalog_label=tr("inv.catalog.title");
+    const char *switch_label=leisure ? (catalog_page ? tr("inv.catalog.back") : catalog_label) : NULL;
+    InventoryPane pane=inventory_pane(ui,(UiRect){x,y,w,h},u,narrow,quick,
+                                     catalog_page ? catalog_label : tr("inv.title"),load,weight_ink,
+                                     switch_label,state->catalog);
+    if (pane.close) {
         game_inventory_toggle();
         return;
     }
-    if (leisure && action(ui,catalog,
-                          state->catalog ? tr("inv.catalog.back") : tr("inv.catalog.title"),13*u,state->catalog,false)) {
-        state->catalog=!state->catalog;
-        state->error=0;
-        state->selected=state->dragging=state->press_pending=state->discard_confirm=false;
-        ui_pointer_consume(ui);
+    if (pane.toggle) set_catalog(ui,state,!state->catalog);
+    if (side_catalog && state->catalog) {
+        InventoryPane companion=inventory_pane(ui,(UiRect){x+w,y,w,h},u,true,true,
+                                              catalog_label,load,weight_ink,NULL,false);
+        if (companion.close) set_catalog(ui,state,false);
+        else catalog_draw(ui,state,companion.body,u);
     }
-    ui_draw_rect(ui,x+pad,y+head-5*u,w-2*pad,1,KIT_LINE);
-    UiRect body={x+pad,y+head+6*u,w-2*pad,h-head-foot-12*u};
+
+    UiRect body=pane.body;
+    catalog_page=!quick && state->catalog;
+    bool split=!quick && (!narrow || catalog_page);
     InventoryTargets targets={.hit={-1,-1,INV_GRID_POCKET},.origin={-1,-1,INV_GRID_POCKET}};
-    if (state->catalog) {
-        state->menu_open=false;
-        catalog_draw(ui,state,inv,body,u);
-    } else {
-        if (narrow) {
-            float tw=(body.w-5*u)*.5f;
-            UiRect tabs[2]={{body.x,body.y,tw,28*u},{body.x+tw+5*u,body.y,tw,28*u}};
-            for (int i=0; i<2; ++i) {
-                bool active=state->pack_page==(i==1);
-                bool drag=state->dragging && press_moved(ui,state) && pointer_in(ui,tabs[i]);
-                if (action(ui,tabs[i],i ? tr("inv.tab.storage") : tr("inv.tab.equipment"),12*u,active,false) || drag)
-                    state->pack_page=i==1;
-            }
-            body.y+=36*u;
-            body.h-=36*u;
+    if (!split) {
+        float tw=(body.w-5*u)*.5f;
+        UiRect tabs[2]={{body.x,body.y,tw,28*u},{body.x+tw+5*u,body.y,tw,28*u}};
+        for (int i=0; i<2; ++i) {
+            bool active=state->pack_page==(i==1);
+            UiRect tab=tabs[i];
+            bool drag=state->dragging && press_moved(ui,state) && ui_hit(ui,tab.x,tab.y,tab.w,tab.h);
+            if (action(ui,tab,i ? tr("inv.tab.storage") : tr("inv.tab.equipment"),12*u,active,false) || drag)
+                state->pack_page=i==1;
         }
-        float gutter=22*u;
-        float left_w=narrow ? body.w : (body.w-gutter)*.595f;
-        if (!narrow || !state->pack_page) {
-            float lower_h=fminf(body.h*.245f,157*u);
-            UiRect wear={body.x,body.y,left_w,body.h-lower_h-15*u};
-            equipment_draw(ui,state,inv,wear,u,&targets);
-            float low_y=body.y+body.h-lower_h;
-            ui_draw_rect(ui,body.x,low_y-7*u,left_w,1,KIT_LINE);
-            pack_summary(ui,state,inv,(UiRect){body.x,low_y,left_w,lower_h},u,narrow,&targets);
-            if (!narrow) ui_draw_rect(ui,body.x+left_w+gutter*.5f,body.y,1,body.h,KIT_LINE);
-        }
-        if (!narrow || state->pack_page) {
-            UiRect storage=narrow ? body : (UiRect){body.x+left_w+gutter,body.y,body.w-left_w-gutter,body.h};
-            grid_draw(ui,state,inv,storage,u,&targets);
-        }
-        bool menu_handled=food_menu_draw(ui,state,inv,(UiRect){x+4*u,y+head,w-8*u,h-head-foot-4*u},&targets,u);
-        if (targets.pack_drop && !state->selected)
-            targets.valid=inventory_grid_destination(inv,INV_GRID_PACK,targets.origin,&targets.hit);
-        if (!menu_handled) inventory_click(ui,state,inv,targets.hit,targets.valid,targets.origin);
+        body.y+=36*u;
+        body.h-=36*u;
     }
-    float fy=y+h-foot;
-    ui_draw_rect(ui,x+pad,fy,w-2*pad,1,KIT_LINE);
+    float gutter=(narrow ? 10 : 22)*u;
+    float left_w=split ? (body.w-gutter)*.595f : body.w;
+    UiRect left={body.x,body.y,left_w,body.h};
+    UiRect storage=split ? (UiRect){body.x+left_w+gutter,body.y,body.w-left_w-gutter,body.h} : body;
+    float grid_u=split && narrow ? fminf(u,storage.w/215) : u;
+    if (catalog_page) {
+        catalog_draw(ui,state,left,narrow ? fminf(u,left.w/220) : u);
+    } else if (split || !state->pack_page) {
+        float lower_h=fminf(body.h*.245f,157*u);
+        UiRect wear={left.x,left.y,left.w,left.h-lower_h-15*u};
+        equipment_draw(ui,state,inv,wear,u,&targets);
+        float low_y=left.y+left.h-lower_h;
+        ui_draw_rect(ui,left.x,low_y-7*u,left.w,1,KIT_LINE);
+        pack_summary(ui,state,inv,(UiRect){left.x,low_y,left.w,lower_h},u,narrow,&targets);
+    }
+    if (split) ui_draw_rect(ui,body.x+left_w+gutter*.5f,body.y,1,body.h,KIT_LINE);
+    if (split || state->pack_page) grid_draw(ui,state,inv,storage,grid_u,&targets);
+    float fy=pane.footer_y;
+    float menu_y=pane.body.y-6*u;
+    bool menu_handled=food_menu_draw(ui,state,inv,(UiRect){x+4*u,menu_y,w-8*u,fy-menu_y-4*u},&targets,u);
+    if (targets.pack_drop && !state->selected)
+        targets.valid=inventory_grid_destination(inv,INV_GRID_PACK,targets.origin,&targets.hit);
+    if (!menu_handled) inventory_click(ui,state,inv,targets.hit,targets.valid,targets.origin);
+
+    float pad=pane.body.x-x;
     UiRect discard={x+w-pad-77*u,fy+7*u,77*u,27*u};
     float label_end=x+w-pad;
-    if (!state->catalog && state->selected && !state->dragging) {
+    if (state->selected && !state->dragging) {
         bool confirm=state->discard_confirm;
         if (action(ui,discard,confirm ? tr("inv.discard.confirm") : tr("inv.discard"),12*u,false,confirm)) {
             if (confirm) {
@@ -963,7 +1046,7 @@ void game_inventory_panel(UiContext *ui) {
             }
         }
     }
-    if (!state->catalog && !state->selected && !state->dragging && (!narrow || state->pack_page)) {
+    if (!state->selected && !state->dragging && (split || state->pack_page)) {
         ui_draw_rect(ui,discard.x,discard.y,discard.w,discard.h,tk_of(ui,QL_SURFACE_LO));
         ui_draw_border(ui,discard.x,discard.y,discard.w,discard.h,1,tk_of(ui,QL_LINE_SOFT));
         ui_draw_text_px_center(ui,UI_FACE_BODY,12*u,false,discard.x+discard.w*.5f,discard.y+4*u,
@@ -975,12 +1058,11 @@ void game_inventory_panel(UiContext *ui) {
         }
         label_end=sort.x-8*u;
     }
-    const char *msg=state->catalog ? tr("inv.catalog.hint") : tr("inv.move.hint");
+    const char *msg=state->catalog ? "" : tr("inv.move.hint");
     InventoryPosition focus=state->selected ? state->source : targets.hit;
-    InventoryItem item=(state->selected || targets.valid) ? inventory_at(inv,&focus) : INV_ITEM_NONE;
+    InventoryItem item=(state->selected || targets.valid) && !state->catalog_item ? inventory_at(inv,&focus) : INV_ITEM_NONE;
     const InventoryItemInfo *info=inventory_item_info(item);
     bool rotated=info && (inventory_anchor_rotated(inv,focus)!=(state->selected && state->turn));
-    InventorySize size=info ? inventory_footprint(info,rotated) : (InventorySize){1,1};
     char detail[240];
     if (state->error==1) {
         msg=tr("inv.move.invalid");
@@ -992,13 +1074,13 @@ void game_inventory_panel(UiContext *ui) {
             msg=tr("inv.move.hooks");
         if (state->selected && state->source.slot==INV_SLOT_BODY_HOOK_2 && !inventory_slot_enabled(inv,INV_SLOT_BODY_HOOK_2))
             msg=tr("inv.hook.takeOnly");
-    } else if (state->error==2) msg=tr("inv.storage.full");
-    else if (state->error==3) msg=tr("inv.storage.added");
+    } else if (state->error==3) msg=tr("inv.storage.added");
     else if (state->error==4) msg=state->show_pack ? tr("inv.sort.pack") : tr("inv.sort.pockets");
     else if (state->error==5) msg=tr("inv.sort.failed");
     else if (info && focus.slot==INV_SLOT_BODY_HOOK_2 && !inventory_slot_enabled(inv,INV_SLOT_BODY_HOOK_2))
         msg=tr("inv.hook.takeOnly");
     else if (info) {
+        InventorySize size=inventory_footprint(info,rotated);
         char stack[24]="";
         if (info->stack_limit>1)
             snprintf(stack,sizeof(stack),"   ×%u/%u",inventory_quantity(inv,focus),(unsigned)info->stack_limit);
@@ -1008,13 +1090,18 @@ void game_inventory_panel(UiContext *ui) {
     }
     caption(ui,(UiRect){x+pad,fy+11*u,label_end-x-pad,28*u},12*u,false,msg,
             state->error==1 || state->error==2 ? tk_of(ui,QL_PRIMARY_TEXT) : KIT_MUTED);
-    if (state->dragging && press_moved(ui,state) && info) {
+    if (state->catalog_item) {
+        item=state->catalog_item;
+        info=inventory_item_info(item);
+        rotated=state->turn;
+    }
+    if (state->dragging && press_moved(ui,state) && info && !targets.grid_preview) {
+        InventorySize size=inventory_footprint(info,rotated);
         float cell=fminf(38*u,98*u/(float)(size.width>size.height ? size.width : size.height));
         UiRect ghost={ui->mouse_x+9*u,ui->mouse_y+9*u,cell*size.width,cell*size.height};
         ui_draw_rect(ui,ghost.x,ghost.y,ghost.w,ghost.h,tk_of(ui,QL_SURFACE));
         ui_draw_border(ui,ghost.x,ghost.y,ghost.w,ghost.h,1,KIT_ACCENT);
-        float bar=durability_bar(ui,inv,focus,info,ghost,u);
-        ghost.h-=bar;
+        if (!state->catalog_item) ghost.h-=durability_bar(ui,inv,focus,info,ghost,u);
         inventory_art(ui,item,ghost,false,rotated);
     }
     if (!ui->mouse_down) state->pointer_owned=false;

@@ -224,7 +224,7 @@ static void draw_tea_rail(UiContext *ui) {
     {
         const char *LABEL[3] = { tr("nav.home"), tr("nav.saves"), tr("nav.settings") };
         static const char *ICON[3]  = { "nav-home", "nav-story", "nav-settings" };
-        ScreenState target[3] = { SCREEN_START_HOME, SCREEN_MEMORIES_LOAD, SCREEN_SETTINGS };
+        ScreenState target[3] = { SCREEN_START_HOME, SCREEN_SAVES, SCREEN_SETTINGS };
         float text_px = 13.0f * sc;
         float row_h   = ui_ctl_height(30.0f * z, text_px);
         float ry0     = sep_y + 10.0f * z;
@@ -267,7 +267,7 @@ static void draw_tea_rail(UiContext *ui) {
             if (hot && ui->mouse_clicked) {
                 g_app.rail_tab = (RailTabKey)i;
                 g_app.screen   = target[i];
-                if (target[i] == SCREEN_MEMORIES_LOAD) {
+                if (target[i] == SCREEN_SAVES) {
                     app_refresh_saves();
                 }
             }
@@ -303,7 +303,7 @@ static float draw_tea_rail_top(UiContext *ui) {
 
     const char *LABEL[3] = { tr("nav.home"), tr("nav.saves"), tr("nav.settings") };
     static const char *ICON[3]  = { "nav-home", "nav-story", "nav-settings" };
-    ScreenState target[3] = { SCREEN_START_HOME, SCREEN_MEMORIES_LOAD, SCREEN_SETTINGS };
+    ScreenState target[3] = { SCREEN_START_HOME, SCREEN_SAVES, SCREEN_SETTINGS };
     float icon_sz = qlcg_minf(16.0f * z, tab_h * 0.5f);
     float gap     = 6.0f * z;
     float text_max = 0.0f;
@@ -355,7 +355,7 @@ static float draw_tea_rail_top(UiContext *ui) {
         if (hot && ui->mouse_clicked) {
             g_app.rail_tab = (RailTabKey)i;
             g_app.screen   = target[i];
-            if (target[i] == SCREEN_MEMORIES_LOAD) {
+            if (target[i] == SCREEN_SAVES) {
                 app_refresh_saves();
             }
         }
@@ -469,12 +469,12 @@ void render_screen_home(UiContext *ui, float dt) {
     float by = lead_y + lead_lh * (float)(lead_lines > 0 ? lead_lines : 1) + 14.0f * z;
     if (ui_btn(ui, cx0, by, btn_w, btn_h, tr("menu.create"), BTN_PRIMARY, true, bfont, false)) {
         g_app.rail_tab = RAIL_IDX_HOME;
-        g_app.screen   = SCREEN_PLAY_MODE_SELECT;
+        g_app.screen   = SCREEN_CREATE_MODE;
     }
     by += btn_h + btn_gap;
     if (ui_btn(ui, cx0, by, btn_w, btn_h, tr("menu.read"), BTN_GHOST, true, bfont, false)) {
         g_app.rail_tab   = RAIL_IDX_SAVES;
-        g_app.screen     = SCREEN_MEMORIES_LOAD;
+        g_app.screen     = SCREEN_SAVES;
         app_refresh_saves();
     }
     by += btn_h + btn_gap;
@@ -568,7 +568,7 @@ void render_screen_home(UiContext *ui, float dt) {
     if (ui_btn(ui, cx0 + cw - all_w, head_y + (h2_lh - all_h) * 0.5f, all_w, all_h, s_all,
                BTN_QUIET, false, 11.5f * sc, false)) {
         g_app.rail_tab   = RAIL_IDX_SAVES;
-        g_app.screen     = SCREEN_MEMORIES_LOAD;
+        g_app.screen     = SCREEN_SAVES;
         app_refresh_saves();
     }
     ui_draw_rect(ui, cx0, head_y + qlcg_maxf(h2_lh, all_h) + 4.0f * z, cw, 1.0f, tk_of(ui, QL_LINE_SOFT));

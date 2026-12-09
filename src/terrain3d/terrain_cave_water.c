@@ -1,6 +1,6 @@
 #include "terrain_water_mesh.h"
 #include "terrain_waterfall_mesh.h"
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_water.h"
 #include "core/math_util.h"
 #include <stdlib.h>
 #include <math.h>

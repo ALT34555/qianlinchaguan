@@ -1,7 +1,7 @@
 /* 天空气候调色板，对齐 daylightAt */
 #include "sky_climate.h"
 #include "core/dev_tools.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -28,11 +28,6 @@ static const float SEASON_TINTS[4][3] = {
     { 1.000f, 0.949f, 0.839f },
     { 0.902f, 0.933f, 1.000f }
 };
-
-static float smoothstep01(float a, float b, float x) {
-    float t = qlcg_clampf((x - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
 
 static void mix3(const float *a, const float *b, float t, float *out) {
     out[0] = a[0] + (b[0] - a[0]) * t;
@@ -121,12 +116,12 @@ void qlcg_sky_climate_astra(const CalendarClock *clk, int utc_offset_min, int se
     else if (wid == 902) day_ratio = 0.0f;            /* 极夜 */
 
     float sun_h = astra && wid < 900 ? astra->sun[1] : -cosf(day_ratio * 6.2831853f);
-    float daylight = smoothstep01(-0.12f, 0.30f, sun_h);
+    float daylight = qlcg_smoothf(-0.12f, 0.30f, sun_h);
     float dusk = qlcg_maxf(0.0f, 1.0f - fabsf(sun_h) / 0.35f);
-    float night = 1.0f - smoothstep01(-0.18f, 0.08f, sun_h);
+    float night = 1.0f - qlcg_smoothf(-0.18f, 0.08f, sun_h);
     float eclipse = astra && wid < 900 ? astra->solar_cover : 0;
     daylight *= 1.0f-eclipse*.97f;
-    night = qlcg_maxf(night, smoothstep01(.95f,1.0f,eclipse)*.9f);
+    night = qlcg_maxf(night, qlcg_smoothf(.95f,1.0f,eclipse)*.9f);
     dusk *= 1.0f-eclipse;
     if (wid == 901) { daylight = 1.0f; dusk = 0.0f; night = 0.0f; }
     else if (wid == 902) { daylight = 0.0f; dusk = 0.0f; night = 1.0f; }
@@ -151,7 +146,7 @@ void qlcg_sky_climate_astra(const CalendarClock *clk, int utc_offset_min, int se
     if (astra && wid < 900) {
         memcpy(out->sun_dir, astra->sun, sizeof(out->sun_dir));
         memcpy(out->moon_dir, astra->moon, sizeof(out->moon_dir));
-        out->moon = smoothstep01(-.04f, .06f, astra->moon[1]) * (1.0f - .65f * daylight);
+        out->moon = qlcg_smoothf(-.04f, .06f, astra->moon[1]) * (1.0f - .65f * daylight);
     }
 
     /* 地平线 = 雾色：夜蓝 → 日雾 → 黄昏暖 */

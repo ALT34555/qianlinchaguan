@@ -2,23 +2,23 @@
 #define QLCG_TERRAIN_VIEW_H
 
 #include "ground_detail.h"
-#include "../systems/world/model/road/road_textures.h"
+#include "terrain3d/road_textures.h"
 #include "astronomy_render.h"
 #include "prop_sprites.h"
 
-#include "../core/config.h"
-#include "../systems/world/planet_macro.h"
-#include "../systems/world/cave_works.h"
-#include "../systems/world/world_caves.h"
-#include "../systems/dolls/doll_combat.h"
-#include "../systems/world/world_settlement.h"
-#include "../ui/ui_core.h"
-#include "../systems/world/surface_stream.h"
-#include "../systems/world/model/plant_def.h"
-#include "../systems/world/model/plant_forms.h"
-#include "../systems/world/model/rocks/rock_def.h"
-#include "../systems/world/model/rocks/rock_material.h"
-#include "../systems/world/model/shore_models.h"
+#include "core/config.h"
+#include "systems/world/planet_macro.h"
+#include "systems/world/caves/cave_works.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/dolls/doll_combat.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "ui/ui_core.h"
+#include "systems/world/surface/surface_stream.h"
+#include "systems/model/plants/plant_def.h"
+#include "systems/model/plants/plant_forms.h"
+#include "systems/model/rocks/rock_def.h"
+#include "systems/model/rocks/rock_material.h"
+#include "systems/model/shore/shore_models.h"
 
 /* 准星射线检视结果 */
 typedef enum {
@@ -222,6 +222,8 @@ typedef struct {
     uint64_t serial;
     uint32_t revision;
     uint32_t ice_rev;        /* 已上传的冰版本 */
+    uint32_t lot_sig;
+    uint32_t territory_rev;
     int    terrain_slot;
     TerrainBounds bounds;
     bool   cliff_detail;
@@ -339,6 +341,7 @@ struct TerrainRenderer {
     struct TerrainFarms *farms;
     double prepare_deadline, stream_ms, props_cpu_ms;
     double mesh_cpu_ms, upload_cpu_ms, budget_overrun_ms;
+    int viewport_w, viewport_h;
     bool preparing;
     struct TerrainMeshJob *mesh_job;
     struct PaintSurfaceCache *paint_surface_cache;

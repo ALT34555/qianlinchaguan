@@ -3,7 +3,7 @@
 #include "terrain_water_mist.h"
 #include "ground_detail.h"
 #include <stdlib.h>
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_water.h"
 #include "terrain_render_passes.h"
 #include "terrain_ice_cells.h"
 #include "water_reflection.h"
@@ -19,7 +19,7 @@ typedef struct {
 static int collect_springs(const RegionData *c,float ox,float oz,const float cam[3],
                            SpringDraw *out,int capacity) {
     int count=0;
-    if(c->water_form==WATER_FORM_CUTOFF||!c->source_effects) return 0;
+    if(c->water_form==WATER_FORM_DRY||!c->source_effects) return 0;
     for(int i=0;i<c->spring_count&&count<capacity;i++) {
         SpringEmitter s=c->springs[i];
         float x=ox+s.x,z=oz+s.z;
@@ -255,7 +255,7 @@ void qlcg_terrain_draw_water(TerrainRenderer *tr, const RegionData *reg, const T
         TerrainChunkGPU *gpu=tr->chunks+slot;
         uint32_t revision=qlcg_cave_water_chunk_revision(c);
         if(c->river_stations && gpu->river_revision!=revision)qlcg_water_mesh_refresh_ice(gpu,c);
-        bool cave=gpu->cave_visible && c->caves && c->water_world && c->water_world->opt.cave_generation>=QLCG_CAVES_WATER;
+        bool cave=gpu->cave_visible && c->caves && c->water_world && c->water_world->opt.cave_generation;
         if(gpu->water_idx_count<=0 && !cave && !c->has_source_drop)continue;
         if(!qlcg_frustum_bounds(frustum,&tr->chunks[slot].bounds))continue;
         int dx = c->center_cx-st->center_cx, dz = c->center_cz-st->center_cz;
@@ -315,7 +315,7 @@ void qlcg_terrain_draw_water(TerrainRenderer *tr, const RegionData *reg, const T
             glDepthMask(GL_TRUE);
         }
         if(mouth)glUniform1i(opening_count,0);
-        if(c->water_form!=WATER_FORM_CUTOFF && (enhanced_mist || fall_spray)) {
+        if(c->water_form!=WATER_FORM_DRY && (enhanced_mist || fall_spray)) {
             for(int j=0;j<4 && (enhanced_mist || fall_count+spring_count<16);j++) {
                 TerrainWaterImpact impact=gpu->fall_emitters[j];
                 if(impact.drop<=1)continue;

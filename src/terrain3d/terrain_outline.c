@@ -1,6 +1,7 @@
 #include "terrain_outline.h"
 #include "terrain_prop_shaders.h"
 #include "core/math_util.h"
+#include "systems/world/world_coords.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,11 +125,12 @@ static void draw_mask(GLuint program,const TerrainVisualFrame *frame,
     bool plant=aim->kind==AIM_HIT_PLANT;
     const float *origin=aim->model_origin;
     glUseProgram(program);
-    glUniformMatrix4fv(qlcg_gl_uniform(program,"uMVP"),1,GL_FALSE,batch?relative_mvp:frame->vp);
+    glUniformMatrix4fv(qlcg_gl_uniform(program,"uMVP"),1,GL_FALSE,relative_mvp);
+    glUniform1i(qlcg_gl_uniform(program,"uRelative"),1);
     glUniform4f(qlcg_gl_uniform(program,"uAimTarget"),origin[0],origin[1],origin[2],mesh->indices?1.0f:2.0f);
     glUniform1f(qlcg_gl_uniform(program,"uTime"),frame->time);
+    glUniform3fv(qlcg_gl_uniform(program,"uCamPos"),1,frame->camera);
     if (batch) {
-        glUniform3fv(qlcg_gl_uniform(program,"uCamPos"),1,frame->camera);
         glUniform1f(qlcg_gl_uniform(program,"uHeight"),mesh->height);
         glUniform1f(qlcg_gl_uniform(program,"uShrub"),plant && mesh->category==PLANT_CAT_GUAN);
         glUniform1f(qlcg_gl_uniform(program,"uGrass"),plant && mesh->category==PLANT_CAT_CAO);
@@ -181,7 +183,7 @@ static void upload_route(struct TerrainOutline *outline,const TerrainRenderer *t
         float dx=b.x-a.x,dz=b.z-a.z,length=hypotf(dx,dz);
         if (!isfinite(length) || length<.1f) continue;
         double x=(double)a.x-tr->anchor_x;
-        if (!qlcg_world_flat(world) && world->circumference>0.0f) x=remainder(x,world->circumference);
+        x=qlcg_world_dx_d(world,x);
         float pa[]={(float)x,a.y,(float)((double)a.z-tr->anchor_z)};
         float pb[]={(float)(x+dx),b.y,(float)((double)b.z-tr->anchor_z)};
         float ring[ROUTE_RINGS][ROUTE_SIDES][3];

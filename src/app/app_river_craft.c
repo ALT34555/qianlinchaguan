@@ -33,7 +33,7 @@ void app_river_craft_command(const char *arg) {
     g_app.river_craft.active=true; g_app.river_craft.tool=2; craft_clear();
     g_app.atlas.eng_tool=ENG_TOOL_NONE; g_app.terrain.eng_tool=ENG_TOOL_NONE;
     g_app.atlas.dragging=false; g_app.atlas.river_Release_pending=false;
-    g_app.terrain.river_pt_count=0; g_app.view_mode=VIEW_MODE_ATLAS;
+    g_app.terrain.river_pt_count=0; g_app.view_mode=VIEW_MODE_2D;
     g_app.atlas.planet_view=PLANET_VIEW_PROJECTION;
     for(int i=0;i<LAYER_ID_COUNT;i++) if(g_app.atlas.display.layers[i].id==LAYER_SOURCE_RIVERS) g_app.atlas.display.layers[i].on=true;
     app_push_chat(tr("river.on"));
@@ -73,7 +73,7 @@ void app_river_craft_stroke(double wx,double wz,double radius,bool begin,bool do
 }
 void app_river_craft_pointer(bool begin,bool down) {
     RiverCraft *c=&g_app.river_craft; AtlasRenderer *a=&g_app.atlas; UiContext *ui=&g_app.ui;
-    if(!c->active||c->tool!=11||g_app.screen!=SCREEN_IN_GAME||g_app.view_mode!=VIEW_MODE_ATLAS) return;
+    if(!c->active||c->tool!=11||g_app.screen!=SCREEN_IN_GAME||g_app.view_mode!=VIEW_MODE_2D) return;
     if(g_app.esc_paused||g_app.chat_open||g_app.settings_in_drawer) { c->drawing=false; return; }
     if(begin&&game_atlas_over_ui(ui)) return;
     if(!begin&&!c->drawing) return;

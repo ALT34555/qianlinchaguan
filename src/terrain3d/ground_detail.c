@@ -1,6 +1,6 @@
 /* 地表与洞内的周期材质，启动时烘焙 */
 #include "ground_detail.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -53,8 +53,8 @@ static void ground_tex_sample(float wx, float wz, uint32_t seed,
     float z = wz - 0.73f * n8 + 1.03f * n32;
     float n2 = pnoise((4.0f * x + 3.0f * z) * (26.0f / span),
                       (4.0f * z - 3.0f * x) * (26.0f / span), 26, seed ^ 0x33u);
-    float n05 = pnoise((4.0f * x - 3.0f * z) * (102.0f / span),
-                       (4.0f * z + 3.0f * x) * (102.0f / span), 102, seed ^ 0x44u);
+    float n05 = pnoise((4.0f * x - 3.0f * z) * (48.0f / span),
+                       (4.0f * z + 3.0f * x) * (48.0f / span), 48, seed ^ 0x44u);
 
     float soil_base = qlcg_clampf(0.35f + n32 * 0.25f + n8 * 0.15f, 0.0f, 1.0f);
     float patch = ss(-0.13f, 0.46f, n8 * 0.66f + n32 * 0.34f);
@@ -146,9 +146,9 @@ bool qlcg_ground_grain_build(uint8_t *rgba, uint32_t seed) {
         clod *= 0.55f + 0.45f * clod;
         size_t at = (size_t)z * px + x;
         height[at][0] = (0.0021f + 0.0092f * patch) * clod +
-                        (0.0008f + 0.0013f * patch) * pnoise(68*u, 68*v, 68, seed + 6);
-        height[at][1] = (0.0011f + 0.0019f * patch) * pnoise(96*u, 96*v, 96, seed + 7) +
-                         0.00045f * pnoise(112*u, 112*v, 112, seed + 8);
+                        (0.0008f + 0.0013f * patch) * pnoise(48*u, 48*v, 48, seed + 6);
+        height[at][1] = (0.0011f + 0.0019f * patch) * pnoise(56*u, 56*v, 56, seed + 7) +
+                         0.00045f * pnoise(64*u, 64*v, 64, seed + 8);
     }
 
     /* RG 为土团坡度，BA 为细砂坡度 */

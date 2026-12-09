@@ -2,7 +2,7 @@
 #include "ui_toast.h"
 #include "ui_sprite.h"
 #include "ui_widgets.h"
-#include "../core/i18n.h"
+#include "core/i18n.h"
 #include <stdio.h>
 #include <string.h>
 

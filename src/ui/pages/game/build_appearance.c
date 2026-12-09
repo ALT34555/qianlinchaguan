@@ -1,6 +1,6 @@
 #include "build_internal.h"
 #include "core/mesh_ray.h"
-#include "systems/world/model/buildings/items/roofs/roof_mesh.h"
+#include "systems/model/buildings/items/roofs/roof_mesh.h"
 #include <stdlib.h>
 #include <math.h>
 

@@ -2,7 +2,7 @@
 #ifndef QLCG_ATLAS_SHADERS_H
 #define QLCG_ATLAS_SHADERS_H
 
-#include "../core/i18n.h"
+#include "core/i18n.h"
 
 static const char *ATLAS_VS_SRC =
     "#version 330 core\n"

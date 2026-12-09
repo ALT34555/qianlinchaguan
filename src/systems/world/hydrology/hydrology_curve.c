@@ -1,10 +1,9 @@
 /* 主河平面曲线与湖海口几何 */
 #include "hydrology_river_internal.h"
-#include "../surface_internal.h"
-#include "../surface_macro.h"
-#include "../surface_detail.h"
-#include "../surface_coast.h"
-#include "../surface_islands.h"
+#include "systems/world/surface/surface_macro.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/surface/surface_coast.h"
+#include "systems/world/surface/surface_islands.h"
 #include "hydrology_lakes.h"
 #include "hydrology_dimensions.h"
 #include <stdlib.h>
@@ -123,10 +122,10 @@ int qlcg_river_curve_finish(const MacroWorld *w,RiverCurve *c,int restored) {
     double lat=(fmax(fabs(b.top),fabs(b.bottom))+pad)*2*QLCG_RIVER_PI/C;
     double lon_pad=c->frame.flat?pad:lat<QLCG_RIVER_PI*.5?fmin(C*.5,pad/cos(lat)):C*.5;
     c->detail_bounds=(ReachBounds){b.left-lon_pad,b.right+lon_pad,b.top-pad,b.bottom+pad};
-    if(qlcg_river_archive_terrain(w)>=12) {
-        int head=qlcg_is_river_head(w,c->cell);
-        for(int k=0;!head&&k<8;k++)head=qlcg_is_river_head(w,w->neighbors[c->cell*8+k]);
-        if(head)pad=fmax(pad,c->detail_clear+w->circumference/w->columns*.25);
+    {
+    int head=qlcg_is_river_head(w,c->cell);
+    for(int k=0;!head&&k<8;k++)head=qlcg_is_river_head(w,w->neighbors[c->cell*8+k]);
+    if(head)pad=fmax(pad,c->detail_clear+w->circumference/w->columns*.25);
     }
     double extra=fmax(74,pad-2*min_width);
     c->spatial.bin_size=512;

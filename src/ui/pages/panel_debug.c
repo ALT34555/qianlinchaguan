@@ -1,10 +1,10 @@
 /* F12 调试面板：5×5小地图与区块属性 */
 #include "app/app_state.h"
 #include "terrain3d/terrain_metrics.h"
-#include "systems/world/faction_naming.h"
-#include "systems/world/world_civ_economy.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_civ_economy.h"
 #include "systems/dolls/doll_life.h"
-#include "systems/world/climate_zone.h"
+#include "systems/world/climate/climate_zone.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -88,7 +88,7 @@ static UiRect debug_panel_rect(UiContext *ui, float *map_size) {
              + gap * 0.8f + pill_h * 2.0f + gap * 0.6f
              + pad;
 
-    if(g_app.view_mode==VIEW_MODE_TERRAIN)ph+=small_h*4.55f;
+    if(g_app.view_mode==VIEW_MODE_3D)ph+=small_h*4.55f;
     /* 高倍率优先压缩小地图 */
     {
         float avail = (float)ui->win_h - 16.0f * z;
@@ -155,7 +155,7 @@ void render_debug_overlay_f12(UiContext *ui) {
     ui_draw_text(ui, FONT_MONO, px + pad, y, buf, ui->pal.accent_tea);
     y += small_h + gap;
 
-    if(g_app.view_mode==VIEW_MODE_TERRAIN) {
+    if(g_app.view_mode==VIEW_MODE_3D) {
         const float perf_h=small_h*.65f;
         snprintf(buf,sizeof(buf),"History G%.0f · A%.2f · D%.1f ms",g_app.world->gen_ms,g_app.atlas.last_render_ms,g_app.airdrop_ms);
         ui_draw_text(ui,FONT_MONO,px+pad,y,buf,ui->pal.text_sub);y+=perf_h;

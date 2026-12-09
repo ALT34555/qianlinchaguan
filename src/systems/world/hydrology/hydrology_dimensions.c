@@ -1,17 +1,10 @@
 /* 河道宽度与深度按流量分档，档间对数插值 */
 #include "hydrology_dimensions.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
-
-static double clampd(double v, double a, double b) { return fmax(a, fmin(b, v)); }
 
 #define RIVER_SMALL_MAIN_DEPTH 1.6
 #define RIVER_LARGE_MAIN_MAX   14.0
-
-static double smooth01(double t) {
-    t = clampd(t, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
 
 double qlcg_macro_river_threshold(double scale, double precipitation) {
     double s = fmax(0.01, scale);
@@ -27,8 +20,8 @@ double qlcg_macro_band_width(double discharge) {
     double q = fmax(0.0, discharge);
     for (int k = 0; k < 4; k++) {
         if (q <= END[k]) {
-            double t = clampd(log1p(fmax(0.0, q - START[k])) / log1p(END[k] - START[k]), 0.0, 1.0);
-            return LOW[k] + (HIGH[k] - LOW[k]) * smooth01(t);
+            double t = qlcg_clampd(log1p(fmax(0.0, q - START[k])) / log1p(END[k] - START[k]), 0.0, 1.0);
+            return LOW[k] + (HIGH[k] - LOW[k]) * qlcg_smooth01d(t);
         }
     }
     return 420.0;
@@ -42,8 +35,8 @@ double qlcg_macro_depth(double discharge) {
     double q = fmax(0.0, discharge);
     for (int k = 0; k < 3; k++) {
         if (q <= END[k]) {
-            double t = clampd(log1p(fmax(0.0, q - START[k])) / log1p(END[k] - START[k]), 0.0, 1.0);
-            return LOW[k] + (HIGH[k] - LOW[k]) * smooth01(t);
+            double t = qlcg_clampd(log1p(fmax(0.0, q - START[k])) / log1p(END[k] - START[k]), 0.0, 1.0);
+            return LOW[k] + (HIGH[k] - LOW[k]) * qlcg_smooth01d(t);
         }
     }
     return RIVER_LARGE_MAIN_MAX;
@@ -64,7 +57,7 @@ double qlcg_river_discharge_width(double discharge) {
 double qlcg_river_friction_slope(double discharge,double width,double depth,double friction) {
     double area=fmax(.01,width*depth*.62),radius=area/fmax(.1,width+2*depth);
     double speed=qlcg_river_mean_speed(discharge,width,depth);
-    double roughness=.028*sqrt(clampd(friction,.25,4));
+    double roughness=.028*sqrt(qlcg_clampd(friction,.25,4));
     double grade=roughness*speed/pow(fmax(.05,radius),2.0/3);
     return grade*grade;
 }

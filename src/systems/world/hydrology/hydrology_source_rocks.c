@@ -1,8 +1,9 @@
 /* 泉眼湿点与湖盆池缘复用现有岩石 */
 #include "hydrology_sources.h"
-#include "../rock_distribution.h"
-#include "../surface_detail.h"
-#include "../climate_season.h"
+#include "systems/world/ecology/rock_distribution.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/climate/climate_season.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <string.h>
@@ -26,13 +27,13 @@ static void add_spring(RegionData *reg,const MacroWorld *w,const SourceRiverNetw
     if(!s->connected&&!s->pool) return;
     SurfacePoint g=qlcg_frame_coordinates(&n->frame,s->x,s->z);
     double x=g.x-reg->center_x,z=g.z-reg->center_z;
-    x-=floor(x/w->circumference+.5)*w->circumference;
+    x=qlcg_world_dx_d(w,x);
     double half=CHUNK_SIZE*.5;
     if(x< -half||x>=half||z< -half||z>=half) return;
     double radius=s->connected?qlcg_source_pool_radius(s):s->pool_rx;
     double shift=s->connected?radius*.5:0;
     SurfacePoint pool=qlcg_frame_coordinates(&n->frame,s->x-shift*s->direction_x,s->z-shift*s->direction_z);
-    double px=pool.x-reg->center_x;px-=floor(px/w->circumference+.5)*w->circumference;
+    double px=qlcg_world_dx_d(w,pool.x-reg->center_x);
     const HeadwaterPlan *h=s->planned==2||s->planned==3||s->planned==SOURCE_REGION_SPRING?qlcg_headwater_plan(w,n->cell):NULL;
     QlcgClimateSeason climate;qlcg_climate_season_at(w,n->cell,w->plant_calendar,&climate);
     reg->springs[reg->spring_count++]=(SpringEmitter){(float)x,(float)z,s->seed,
@@ -45,7 +46,7 @@ static void add_spring(RegionData *reg,const MacroWorld *w,const SourceRiverNetw
 static void add_rock(RegionData *reg,const MacroWorld *w,const SourceRiverNetwork *n,
                        double x,double z,double scale,double yaw,int archetype) {
     SurfacePoint g=qlcg_frame_coordinates(&n->frame,x,z);
-    double dx=g.x-reg->center_x; dx-=floor(dx/w->circumference+.5)*w->circumference;
+    double dx=qlcg_world_dx_d(w,g.x-reg->center_x);
     double dz=g.z-reg->center_z,half=(reg->width-1)*reg->step*.5;
     if(dx< -half||dx>=half||dz< -half||dz>=half) return;
     int landmark=archetype<0;if(landmark) archetype=-archetype-1;

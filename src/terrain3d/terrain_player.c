@@ -1,19 +1,19 @@
 
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_water.h"
 #include "terrain_view.h"
-#include "systems/world/world_road.h"
-#include "../systems/dolls/doll_life.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/world_caves.h"
-#include "../systems/world/cave_sites.h"
-#include "../systems/world/surface_stream.h"
+#include "systems/world/road/world_road.h"
+#include "systems/dolls/doll_life.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/surface/surface_stream.h"
 #include "core/dev_tools.h"
 #include "terrain_types.h"
-#include "../core/math_util.h"
-#include "../systems/world/ice_runtime.h"
-#include "../systems/world/surface_internal.h"
-#include "../core/measurements.h"
-#include "../core/i18n.h"
+#include "core/math_util.h"
+#include "systems/world/ecology/ice_runtime.h"
+
+#include "core/measurements.h"
+#include "core/i18n.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

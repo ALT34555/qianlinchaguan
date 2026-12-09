@@ -1,35 +1,16 @@
-#include "paint_clouds.h"
+#include "paint_clouds_internal.h"
 #include "core/math_util.h"
-#include "systems/world/precip.h"
+#include "systems/world/climate/precip.h"
+#include "systems/world/world_coords.h"
 #include "systems/world/gen/gen_climate.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#define CLOUD_SIDE 33
-#define CLOUD_WIND 129
-#define CLOUD_NOISE 256
 static const double CLOUD_STEP[2]={128.0,1024.0};
-typedef struct { int x,z;bool ready;float cover,thickness; } CloudCell;
-typedef struct {
-    CloudCell cells[CLOUD_SIDE*CLOUD_SIDE];
-    GLuint texture;
-    int x,z;
-} CloudGrid;
-struct PaintClouds {
-    CloudGrid grid[2];
-    GLuint noise;
-    const MacroWorld *world;
-    const PrecipField *precip;
-    uint32_t seed;
-    int monsoon;
-    bool wind_prograde,wind_ready;
-    double time,tick,wall_tick,wind[CLOUD_WIND][2],velocity[CLOUD_WIND][2],target_vel[CLOUD_WIND][2];
-    bool ready;
-};
-static int wrap(int x,int n) { int a=x%n;return a<0?a+n:a; }
+int qlcg_clouds_wrap(int x,int n) { int a=x%n;return a<0?a+n:a; }
 static double wrapped_x(const MacroWorld *w,double x) {
     if(qlcg_world_flat(w))return fmax(-w->circumference*.5,fmin(w->circumference*.5,x));
-    double c=w->circumference;return x-floor((x+c*.5)/c)*c;
+    return qlcg_world_wrap_x_d(w,x);
 }
 void qlcg_clouds_sample(const MacroWorld *w,const WeatherSystem *ws,double ms,
     double x,double z,float *cover,float *thickness) {
@@ -70,7 +51,7 @@ static GLuint texture(int size,GLint format,GLenum type,const void *data,bool re
     return id;
 }
 static float lattice(int x,int z,int period,uint32_t seed) {
-    return qlcg_hash2(wrap(x,period),wrap(z,period),seed);
+    return qlcg_hash2(qlcg_clouds_wrap(x,period),qlcg_clouds_wrap(z,period),seed);
 }
 static bool noise_init(PaintClouds *c) {
     unsigned char *pixels=malloc(CLOUD_NOISE*CLOUD_NOISE*4);
@@ -156,7 +137,7 @@ void qlcg_clouds_update(PaintClouds *c,const MacroWorld *w,const WeatherSystem *
             float we,ws_wind;wind_at(c,gz*step,&we,&ws_wind);
             for(int i=0;i<CLOUD_SIDE;i++) {
                 int gx=g->x+i,index=(j*CLOUD_SIDE+i)*4;
-                CloudCell *cell=g->cells+wrap(gz,CLOUD_SIDE)*CLOUD_SIDE+wrap(gx,CLOUD_SIDE);
+                CloudCell *cell=g->cells+qlcg_clouds_wrap(gz,CLOUD_SIDE)*CLOUD_SIDE+qlcg_clouds_wrap(gx,CLOUD_SIDE);
                 bool fresh=!cell->ready||cell->x!=gx||cell->z!=gz;
                 if(fresh||refresh) {
                     float cover,thickness;qlcg_clouds_sample(w,ws,ms,gx*step,gz*step,&cover,&thickness);

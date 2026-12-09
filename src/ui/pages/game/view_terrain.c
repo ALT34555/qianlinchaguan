@@ -10,7 +10,7 @@
 #include "ui/ui_inventory_art.h"
 
 static bool terrain_tools_available(void) {
-    return g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN &&
+    return g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D &&
            app_doll_controlled(NULL) && g_app.world && g_app.region && !g_app.esc_paused && !g_app.settings_in_drawer &&
            !game_inventory_modal() && !g_app.chat_open && !g_app.touch_layout_edit &&
            !game_doll_panel_open() && !game_build_open() && !settings_confirm_active() && g_app.terrain.eng_tool == ENG_TOOL_NONE;
@@ -150,6 +150,8 @@ static void terrain_tool_bars(UiContext *ui, float cx, float cy) {
 }
 
 void game_view_terrain(UiContext *ui) {
+    g_app.terrain.viewport_w = ui->win_w;
+    g_app.terrain.viewport_h = ui->win_h;
     qlcg_terrain_prepare_frame(&g_app.terrain,g_app.region,&g_app.settings);
     TerrainHandSprite hand_sprites[2];
     unsigned mask=app_doll_controlled(NULL) && !g_app.terrain.seat.pose && g_app.settings.camera_view==CAMERA_FIRST_PERSON
@@ -202,7 +204,7 @@ void game_view_terrain(UiContext *ui) {
         (!g_app.terrain.external_camera || g_app.terrain.camera_reticle_visible) &&
         g_app.terrain.eng_tool != ENG_TOOL_NONE && g_app.terrain.eng_tool != ENG_TOOL_TUNNEL && g_app.terrain.has_hover) {
         int season = g_app.region->climate_season;
-        if (g_app.terrain.eng_tool == ENG_TOOL_RIVER_DIVERT) {
+        if (g_app.terrain.eng_tool == ENG_TOOL_RIVER) {
             int idx = g_app.terrain.river_pt_count ? 1 : 0;
             g_app.terrain.river_pts_x[idx] = g_app.terrain.hover_lx;
             g_app.terrain.river_pts_z[idx] = g_app.terrain.hover_lz;

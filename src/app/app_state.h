@@ -19,6 +19,7 @@
 #include "systems/calendar/calendar.h"
 #include "systems/world/chunk_types.h"
 #include "systems/world/planet_macro.h"
+#include "systems/world/world_gen_progress.h"
 #include "terrain3d/gl_loader.h"
 #include "ui/ui_core.h"
 #include "ui/ui_widgets.h"
@@ -69,6 +70,7 @@ typedef struct {
     GameSettings       settings;
     UiModFontList      mod_fonts;
     WorldCreatorOptions creator_opt;
+    struct AppCreatorJob *creator_job;
     uint8_t            creator_civ_depth[QLCG_CIV_DEGREE_MAX + 1];
     char               creator_clan_name[161];
     bool               fold_geo;
@@ -110,7 +112,6 @@ typedef struct {
     UiContext          ui;
     UiTouch            touch;
     StatusFeedback     status_feedback;   /* 七种状态特效与 501 模糊 */
-    bool               touch_mouse;   /* 调试：鼠标驱动虚拟按键 */
     AtlasRenderer      atlas;
     TerrainRenderer    terrain;
     RiverCraft         river_craft;
@@ -167,7 +168,16 @@ void app_ice_sync(int forced_season);
 void app_release_world(void);
 void app_infinite_step(void);
 bool app_rebuild_creator_world(void);
+bool app_creator_atlas_dirty(void);
+void app_sync_creator_clock(void);
 bool app_sync_creator_preview(void);
+bool app_creator_job_active(void);
+bool app_creator_job_entering(void);
+bool app_creator_job_visible(QlcgGenStage *stage, float *fraction);
+void app_creator_job_start_preview(bool from_mode_select);
+void app_creator_job_start_enter(void);
+void app_creator_job_poll(void);
+void app_creator_job_cancel_and_join(void);
 int app_creator_month_days(WorldCreatorOptions *opt);
 int app_creator_date_jdn(const WorldCreatorOptions *opt);
 void app_refresh_creator_clock(void);

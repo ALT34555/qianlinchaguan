@@ -2,7 +2,8 @@
 #ifndef QLCG_GEN_PLATES_H
 #define QLCG_GEN_PLATES_H
 
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
+#include "gen_workers.h"
 
 /* 板块主次尺寸计算 */
 void qlcg_planet_size(int columns, int *major, int *minor);
@@ -25,6 +26,7 @@ int  qlcg_create_plates(TectonicPlate *plates, int cap, const WorldCreatorOption
 
 /* 按 warp 后的点位归属板块 */
 void qlcg_assign_plate_ids(const float *points, const TectonicPlate *plates, int total,
-                           int major, uint16_t *ids, int count);
+                           int major, uint16_t *ids, int cols, int rows,
+                           const QlcgGenWorkers *workers);
 
 #endif

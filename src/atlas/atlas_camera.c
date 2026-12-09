@@ -1,7 +1,8 @@
 /* 舆图相机：缩放比例、屏幕与世界坐标互转 */
 #include "atlas_view.h"
-#include "../systems/world/world_infinite.h"
-#include "../core/math_util.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/world_coords.h"
+#include "core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -146,7 +147,7 @@ bool qlcg_atlas_screen_to_world_d(const AtlasRenderer *ar, const MacroWorld *w,
         double lx,lz;
         if(!qlcg_infinite_resolve(w,wx,wz,&lx,&lz))return false;
     }
-    else wx -= floor(wx / w->circumference + .5)*w->circumference;
+    else wx = qlcg_world_wrap_x_d(w, wx);
     *out_wx = wx;
     *out_wz = wz;
     return true;
@@ -167,7 +168,7 @@ void qlcg_atlas_world_to_screen(const AtlasRenderer *ar, const MacroWorld *w,
                                 float *out_sx, float *out_sy) {
     float zscale = calc_zoom_scale(ar, w, vp_w);
     double dx = wx - ar->cam_wx;
-    if(!qlcg_world_flat(w)) dx -= floor(dx/w->circumference+.5)*w->circumference;
+    dx = qlcg_world_dx_d(w, dx);
     if (ar->planet_view==PLANET_VIEW_MERCATOR) {
         double lat=fmax(-1.55,fmin(1.55,wz/(w->circumference*.5)*3.141592653589793));
         wz=log(tan(.7853981633974483+lat*.5))/1.45*(w->circumference*.25);
@@ -209,7 +210,7 @@ float qlcg_atlas_local_zoom(const MacroWorld *w, float vp_w, float vp_h) {
 }
 
 void qlcg_atlas_set_projection(AtlasRenderer *ar, const MacroWorld *w, PlanetView view) {
-    if(qlcg_world_flat(w)) view=PLANET_VIEW_EQUIRECT;
+    if(qlcg_world_flat(w)) view=PLANET_VIEW_PROJECTION;
     if (ar->planet_view == view || w->opt.play_mode == PLAY_MODE_SURVIVAL) return;
     double wx = ar->cam_wx, wz = ar->cam_wz;
     if (ar->last_vp_w > 0.0f && ar->last_vp_h > 0.0f)
@@ -229,7 +230,7 @@ void qlcg_atlas_drag(AtlasRenderer *ar, const MacroWorld *w, float x, float y, f
         ar->cam_wz-=dy/(double)scale;
         if(qlcg_world_flat(w))clamp_flat_camera(ar,w);
         else {
-            ar->cam_wx -= floor(ar->cam_wx / w->circumference + 0.5) * w->circumference;
+            ar->cam_wx = qlcg_world_wrap_x_d(w, ar->cam_wx);
             ar->cam_wz = fmax(-limit, fmin(limit, ar->cam_wz));
         }
         return;
@@ -283,7 +284,7 @@ void qlcg_atlas_zoom_step(AtlasRenderer *ar, const MacroWorld *w, float delta_zo
     if (ar->planet_view == PLANET_VIEW_GLOBE && ar->zoom >= ov + 4.83f) {
         ar->cam_wx = (ar->globe_lon / 6.2831853f) * w->circumference;
         ar->cam_wz = -(ar->globe_lat / 3.1415926f) * (w->circumference * 0.5f);
-        ar->planet_view = PLANET_VIEW_EQUIRECT;
+        ar->planet_view = PLANET_VIEW_PROJECTION;
         return;
     }
     if (!local && !qlcg_world_flat(w) && ar->planet_view != PLANET_VIEW_GLOBE && ar->zoom <= ov + 4.2f) {

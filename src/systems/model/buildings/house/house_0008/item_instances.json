@@ -1,0 +1,17 @@
+{
+  "house_0008_room_1_hall": [["item_decorating_exchange0roof_1",-1.0253,0.29,-0.144812,0],["item_windows_exchange0sash_1",-2.520034,0.54219,0.4825,-1.570796]],
+  "house_0008_room_1_wayfarer": [],
+  "house_0008_room_1_kitchen": [],
+  "house_0008_room_1_store": [],
+  "house_0008_room_1_repair": [],
+  "house_0008_yard_1_shelter": [["item_tent_exchange0canopy_1",-0.47411,0.01351,-0.76547,0.16]],
+  "house_0008_yard_1_catchment": [],
+  "house_0008_yard_1_haul": [],
+  "house_0008_yard_1_stores": [],
+  "house_0008_yard_1_sorting": [],
+  "house_0008_yard_1_signal": [],
+  "house_0008_door_1_reed": [["item_decorating_exchangehidecurtain_1",0,0,0.032,0]],
+  "house_0008_door_1_board": [["item_decorating_exchangehidecurtain_1",0,0,0.032,0]],
+  "house_0008_room_1_const": [],
+  "house_0008_yard_1_const": [["item_walls_exchange0wall_1",-0.553395,0.018974,-0.547612,0.22]]
+}

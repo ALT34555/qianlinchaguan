@@ -22,21 +22,21 @@ static float status_line(UiContext *ui, bool compact) {
     return compact ? fmaxf(13*ui->met.size,11*ui->met.scale) : fmaxf(18*ui->met.size,15*ui->met.scale);
 }
 
-UiRect game_left_hud_bounds(UiContext *ui) {
+UiRect game_left_hud_bounds(UiContext *ui, int columns) {
     float z = ui->met.size;
     float right = ui->win_w - ui->safe_edges[2];
     UiRect r = {ui->safe_x_px, ui->safe_y_px + game_top_bar_height(ui), 0, 0};
     if (g_app.esc_paused || g_app.settings_in_drawer) {
         right -= game_esc_drawer_width(ui);
-    } else if (g_app.view_mode == VIEW_MODE_ATLAS) {
+    } else if (g_app.view_mode == VIEW_MODE_2D) {
         r.y += game_atlas_tools_height(ui);
         if (g_app.atlas.layer_panel_open) right = game_atlas_panel_bounds(ui).x;
     } else {
         UiRect menu = game_menu_bounds(ui);
         if (r.y < menu.y + menu.h) right = menu.x;
     }
-    float width = 330*z;
-    if (g_app.view_mode == VIEW_MODE_TERRAIN && g_app.settings.touch_controls &&
+    float width = 330*z*columns;
+    if (g_app.view_mode == VIEW_MODE_3D && g_app.settings.touch_controls &&
         !g_app.esc_paused && !g_app.settings_in_drawer) {
         float safe_width = ui->win_w - r.x - ui->safe_edges[2];
         width = fminf(width, safe_width * .75f);
@@ -46,7 +46,7 @@ UiRect game_left_hud_bounds(UiContext *ui) {
 }
 
 UiRect game_character_status_bounds(UiContext *ui) {
-    UiRect r = game_left_hud_bounds(ui);
+    UiRect r = game_left_hud_bounds(ui, 1);
     float z = ui->met.size;
     bool compact = g_app.settings.character_status == CHAR_STATUS_COMPACT;
     if (!g_app.world || g_app.settings.character_status == CHAR_STATUS_HIDDEN ||

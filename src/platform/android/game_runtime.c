@@ -230,7 +230,7 @@ static bool hud_pointer(int id) {
 
 static void pinch_motion(const GameActivityMotionEvent *event,int action,int index) {
     bool building=game_build_open();
-    bool atlas=(pan_canvas || pinch_first>=0) && g_app.view_mode==VIEW_MODE_ATLAS && !g_app.esc_paused && g_app.world;
+    bool atlas=(pan_canvas || pinch_first>=0) && g_app.view_mode==VIEW_MODE_2D && !g_app.esc_paused && g_app.world;
     const GameActivityPointerAxes *a=NULL,*b=NULL;
     if(building || atlas)for(uint32_t i=0;i<event->pointerCount;i++) {
         const GameActivityPointerAxes *p=&event->pointers[i];
@@ -302,7 +302,7 @@ static void motion(const GameActivityMotionEvent *event) {
                 ui_gesture_down(&gesture,x,y,qlcg_time_ms());
                 last_pointer_x=x;last_pointer_y=y;
                 horizontal_drag=false;ui->touch_drag_horizontal=false;scroll_remainder=0;
-                pan_canvas=g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_ATLAS &&
+                pan_canvas=g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_2D &&
                     g_app.world && !game_atlas_over_ui(ui) && !g_app.river_craft.active && !g_app.road_craft.active && g_app.atlas.eng_tool==ENG_TOOL_NONE;
                 app_river_craft_pointer(true,true);
             }
@@ -321,7 +321,7 @@ static void motion(const GameActivityMotionEvent *event) {
                         qlcg_atlas_drag(&g_app.atlas,g_app.world,x,y,dx,dy);
                     } else if(id!=g_app.touch.look_pointer && (!game_build_open() || (game_build_stores_open() && !game_build_warehouse_dragging())) &&
                               (g_app.screen!=SCREEN_IN_GAME || game_scene_over_ui(ui) ||
-                              (g_app.view_mode==VIEW_MODE_ATLAS && game_atlas_over_ui(ui)))) {
+                              (g_app.view_mode==VIEW_MODE_2D && game_atlas_over_ui(ui)))) {
                         if(!was_dragged)horizontal_drag=fabsf(x-gesture.start_x)>fabsf(y-gesture.start_y)*1.2f;
                         ui->touch_drag_horizontal=horizontal_drag;
                         if(!horizontal_drag) {

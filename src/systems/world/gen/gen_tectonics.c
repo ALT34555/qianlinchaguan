@@ -3,28 +3,38 @@
 #include "gen_plates.h"
 #include "gen_crust.h"
 #include "gen_noise.h"
-#include "../world_internal.h"
-#include "../../../core/math_util.h"
+#include "systems/world/world_coords.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
 
-static float smooth01(float v) {
-    v = qlcg_clampf(v, 0.0f, 1.0f);
-    return v * v * (3.0f - 2.0f * v);
+enum { DECAY_CACHE_SIZE = 2048 };
+typedef struct { uint32_t bits; float factor; } EdgeDecay;
+
+static inline float edge_decay(EdgeDecay cache[DECAY_CACHE_SIZE], float length, float width) {
+    uint32_t bits;
+    memcpy(&bits, &length, sizeof bits);
+    unsigned slot = (bits ^ (bits >> 11) ^ (bits >> 22)) & (DECAY_CACHE_SIZE - 1);
+    EdgeDecay *entry = &cache[slot];
+    if (!bits || entry->bits != bits) *entry = (EdgeDecay){bits, expf(-length / width)};
+    return entry->factor;
 }
 
 /* 指数衰减扩散（对齐 base 的 spread） */
-void qlcg_spread_tectonic(const MacroWorld *w, const float *src, float width, float *out) {
+bool qlcg_spread_tectonic(const MacroWorld *w, const float *src, float width, float *out) {
     int n = w->cell_count;
     if (out != src) memcpy(out, src, (size_t)n * sizeof(float));
-    if (!(width > 0.0f)) return;
+    if (!(width > 0.0f)) return true;
     bool flat = qlcg_world_flat(w);
     float flat_decay = flat ? expf(-w->lengths[0] / width) : 0.0f;
+    EdgeDecay decay_cache[DECAY_CACHE_SIZE];
+    if (!flat) memset(decay_cache,0,sizeof decay_cache);
     MinHeap heap;
-    qlcg_heap_init(&heap, n);
+    if (!qlcg_heap_init(&heap, n)) return false;
+    bool ok=false;
     for (int i = 0; i < n; i++) {
-        if (out[i] > 0.025f) qlcg_heap_push(&heap, i, -out[i]);
+        if (out[i] > 0.025f && !qlcg_heap_push(&heap, i, -out[i])) goto done;
     }
     int32_t idx;
     float key;
@@ -34,20 +44,96 @@ void qlcg_spread_tectonic(const MacroWorld *w, const float *src, float width, fl
         for (int d = 0; d < 4; d++) {
             int j = w->neighbors[idx * 8 + d];
             if (v <= out[j] + 1e-5f) continue;
-            float decay = flat ? flat_decay : expf(-w->lengths[idx * 8 + d] / width);
+            float decay = flat ? flat_decay : edge_decay(decay_cache, w->lengths[idx * 8 + d], width);
             float next = v * decay;
             if (next > 0.025f && next > out[j] + 1e-5f) {
                 out[j] = next;
-                qlcg_heap_push(&heap, j, -next);
+                if (!qlcg_heap_push(&heap, j, -next)) goto done;
             }
         }
     }
+    ok=true;
+done:
     qlcg_heap_free(&heap);
+    return ok;
 }
 
-void qlcg_gen_tectonics(MacroWorld *w) {
-    if (!w) return;
-    if(qlcg_world_flat(w)) { qlcg_gen_planar(w); return; }
+typedef struct { const MacroWorld *world; float *points; } TectonicWarp;
+
+static void warp_rows(void *context, int first, int end) {
+    const TectonicWarp *batch=context;
+    const MacroWorld *w=batch->world;
+    float *warped=batch->points;
+    for (int i = first*w->columns; i < end*w->columns; i++) {
+        const float *pt = &w->points[i * 3];
+        float sx = pt[0] * 3.6f, sy = pt[1] * 3.6f - 7.0f, sz = pt[2] * 3.6f + 11.0f;
+        float qx = pt[0] + qlcg_base_noise(sx, sy, sz, w->opt.seed) * 0.10f;
+        float qy = pt[1] + qlcg_base_noise(sx + 19.0f, sy, sz, w->opt.seed) * 0.10f;
+        float qz = pt[2] + qlcg_base_noise(sx + 38.0f, sy, sz, w->opt.seed) * 0.10f;
+        float len = sqrtf(qx * qx + qy * qy + qz * qz);
+        if (len < 1e-6f) len = 1.0f;
+        warped[i * 3 + 0] = qx / len;
+        warped[i * 3 + 1] = qy / len;
+        warped[i * 3 + 2] = qz / len;
+    }
+}
+
+typedef struct {
+    MacroWorld *world;
+    const CrustField *crust;
+    const DriftProfile *profile;
+    const float *cosines,*sines;
+} TectonicHeight;
+
+static void height_rows(void *context, int first, int end) {
+    const TectonicHeight *batch=context;
+    MacroWorld *w=batch->world;
+    const CrustField *cf=batch->crust;
+    const DriftProfile *profile=batch->profile;
+    const float *p_cos=batch->cosines,*p_sin=batch->sines;
+    const float *uplift=w->uplift,*rift=w->rift,*shear=w->shear;
+    uint32_t s71 = w->opt.seed ^ 71u;
+    for (int i = first*w->columns; i < end*w->columns; i++) {
+        const float *pt = &w->points[i * 3];
+        int pid = w->plate_id[i];
+        const TectonicPlate *p = &w->plates[pid];
+        float c = p_cos[pid], s = p_sin[pid];
+        float ax = p->axis[0], ay = p->axis[1], az = p->axis[2];
+        float d = ax * pt[0] + ay * pt[1] + az * pt[2];
+        float k = 1.0f - c;
+        float rx = pt[0] * c + (ay * pt[2] - az * pt[1]) * s + ax * d * k;
+        float ry = pt[1] * c + (az * pt[0] - ax * pt[2]) * s + ay * d * k;
+        float rz = pt[2] * c + (ax * pt[1] - ay * pt[0]) * s + az * d * k;
+
+        float basin = 0.0f;
+        float score = qlcg_crust_score(cf, rx, ry, rz, &basin, NULL);
+        if (w->basin) w->basin[i] = basin;
+        float margin = score - cf->reference;
+        float continental = qlcg_smooth01f(margin / 0.045f + 0.5f);
+        float sh = shear[i];
+        float h = margin * 6000.0f
+                + qlcg_base_noise(rx * 5.0f, ry * 5.0f, rz * 5.0f, s71) * 120.0f
+                + uplift[i] * profile->uplift_scale * (0.15f + 0.85f * continental) * (1.0f - 0.85f * basin)
+                - rift[i] * profile->rift_depth
+                + (sh > 0.0f ? sh * qlcg_base_noise(pt[0] * 18.0f, pt[1] * 18.0f, pt[2] * 18.0f, w->opt.seed) * 120.0f : 0.0f);
+        float activity = w->opt.tectonic_activity / 9.0f;
+        float edge = 1.0f - qlcg_smooth01f(fabsf(margin) / .16f);
+        if (edge > 0.0f) {
+            float broad = qlcg_base_noise(rx*9+rz*2,ry*9,rz*9,w->opt.seed^0x62617931u);
+            float detail = qlcg_base_noise(rx*23,ry*23+sh*rx*5,rz*23,w->opt.seed^0x62617932u);
+            h += edge*((260+170*activity+90*basin)*broad+
+                       (75+80*sh+100*rift[i]+55*uplift[i])*detail);
+        } else if (h == 0.0f) {
+            /* 统一零的符号 */
+            h = 0.0f;
+        }
+        w->height[i] = h;
+    }
+}
+
+bool qlcg_gen_tectonics(MacroWorld *w, const QlcgGenWorkers *workers) {
+    if (!w) return false;
+    if(qlcg_world_flat(w)) return qlcg_gen_planar(w,workers);
     int n = w->cell_count;
     int major = 0, minor = 0;
     qlcg_planet_size(w->opt.columns, &major, &minor);
@@ -61,9 +147,11 @@ void qlcg_gen_tectonics(MacroWorld *w) {
     CrustField cf;
     qlcg_crust_build(&cf, w, w->plates, w->plate_count, &w->opt, P.span);
     for (int p = 0; p < w->plate_count; p++) {
-        float cont = qlcg_crust_continental_xyz(&cf, w->plates[p].start[0], w->plates[p].start[1],
-                                                w->plates[p].start[2], &w->plates[p], 0.0f);
-        w->plates[p].oceanic = cont < 0.5f;
+        TectonicPlate *plate = &w->plates[p];
+        float t = -cf.angle * plate->speed * 0.0f;
+        float cont = qlcg_crust_continental_xyz(&cf, plate->start[0], plate->start[1],
+                                               plate->start[2], plate->axis, cosf(t), sinf(t));
+        plate->oceanic = cont < 0.5f;
     }
 
     /* 球面 warp，避免板块边界过于笔直 */
@@ -77,21 +165,11 @@ void qlcg_gen_tectonics(MacroWorld *w) {
     float *shear = w->shear;
     if (!warped || !ids || !uplift_src || !rift_src || !shear_src || !uplift || !rift || !shear) {
         free(warped); free(uplift_src); free(rift_src); free(shear_src);
-        return;
+        return false;
     }
 
-    for (int i = 0; i < n; i++) {
-        const float *pt = &w->points[i * 3];
-        float sx = pt[0] * 3.6f, sy = pt[1] * 3.6f - 7.0f, sz = pt[2] * 3.6f + 11.0f;
-        float qx = pt[0] + qlcg_base_noise(sx, sy, sz, w->opt.seed) * 0.10f;
-        float qy = pt[1] + qlcg_base_noise(sx + 19.0f, sy, sz, w->opt.seed) * 0.10f;
-        float qz = pt[2] + qlcg_base_noise(sx + 38.0f, sy, sz, w->opt.seed) * 0.10f;
-        float len = sqrtf(qx * qx + qy * qy + qz * qz);
-        if (len < 1e-6f) len = 1.0f;
-        warped[i * 3 + 0] = qx / len;
-        warped[i * 3 + 1] = qy / len;
-        warped[i * 3 + 2] = qz / len;
-    }
+    TectonicWarp warp={w,warped};
+    qlcg_gen_rows(workers,w->rows,warp_rows,&warp);
 
     float angle = P.span;
     int steps = (int)roundf(P.steps);
@@ -101,12 +179,18 @@ void qlcg_gen_tectonics(MacroWorld *w) {
         bool is_last = (step == steps);
         for (int p = 0; p < w->plate_count; p++) {
             float out[3];
-            rotate_vec3(w->plates[p].start, w->plates[p].axis, angle * w->plates[p].speed * fraction, out);
+            qlcg_rotate_vec3(w->plates[p].start, w->plates[p].axis, angle * w->plates[p].speed * fraction, out);
             memcpy(w->plates[p].center, out, sizeof(out));
         }
-        qlcg_assign_plate_ids(warped, w->plates, w->plate_count, major, ids, n);
+        qlcg_assign_plate_ids(warped, w->plates, w->plate_count, major, ids, w->columns, w->rows, workers);
         if (step == 0 || angle == 0.0f) continue;
 
+        float p_cos[MAX_PLATES], p_sin[MAX_PLATES];
+        for (int p = 0; p < w->plate_count; p++) {
+            float t = -cf.angle * w->plates[p].speed * fraction;
+            p_cos[p] = cosf(t);
+            p_sin[p] = sinf(t);
+        }
         for (int i = 0; i < n; i++) {
             /* 邻域 0 = 东、2 = 北向行（两侧都要算） */
             for (int k = 0; k < 2; k++) {
@@ -114,8 +198,9 @@ void qlcg_gen_tectonics(MacroWorld *w) {
                 int j = w->neighbors[i * 8 + dir];
                 if (ids[i] == ids[j]) continue;
 
-                const TectonicPlate *a = &w->plates[ids[i]];
-                const TectonicPlate *b = &w->plates[ids[j]];
+                int id_i = ids[i], id_j = ids[j];
+                const TectonicPlate *a = &w->plates[id_i];
+                const TectonicPlate *b = &w->plates[id_j];
                 float ax = w->points[i * 3], ay = w->points[i * 3 + 1], az = w->points[i * 3 + 2];
                 float bx = w->points[j * 3], by = w->points[j * 3 + 1], bz = w->points[j * 3 + 2];
 
@@ -145,8 +230,8 @@ void qlcg_gen_tectonics(MacroWorld *w) {
                 float divergence = qlcg_clampf((-push - 0.08f) / 1.25f, 0.0f, 1.0f);
                 float sh = qlcg_clampf((slide - 0.12f) / 1.6f, 0.0f, 1.0f);
 
-                float cont_i = qlcg_crust_continental_xyz(&cf, ax, ay, az, a, fraction);
-                float cont_j = qlcg_crust_continental_xyz(&cf, bx, by, bz, b, fraction);
+                float cont_i = qlcg_crust_continental_xyz(&cf, ax, ay, az, a->axis, p_cos[id_i], p_sin[id_i]);
+                float cont_j = qlcg_crust_continental_xyz(&cf, bx, by, bz, b->axis, p_cos[id_j], p_sin[id_j]);
                 float up_i = convergence * (0.60f + 0.85f * cont_i) + divergence * (1.0f - cont_i) * 0.38f;
                 float up_j = convergence * (0.60f + 0.85f * cont_j) + divergence * (1.0f - cont_j) * 0.38f;
                 float rf_i = divergence * (0.25f + 0.75f * cont_i) + convergence * (1.0f - cont_i) * 0.58f;
@@ -186,9 +271,10 @@ void qlcg_gen_tectonics(MacroWorld *w) {
         }
     }
 
-    qlcg_spread_tectonic(w, uplift_src, w->radius * P.belt_width, uplift);
-    qlcg_spread_tectonic(w, rift_src, w->radius * P.belt_width * 0.6f, rift);
-    qlcg_spread_tectonic(w, shear_src, w->radius * P.belt_width / 3.0f, shear);
+    bool ok=qlcg_spread_tectonic(w, uplift_src, w->radius * P.belt_width, uplift) &&
+            qlcg_spread_tectonic(w, rift_src, w->radius * P.belt_width * 0.6f, rift) &&
+            qlcg_spread_tectonic(w, shear_src, w->radius * P.belt_width / 3.0f, shear);
+    if (!ok) goto done;
 
     /* 高度合成 */
     float p_cos[MAX_PLATES], p_sin[MAX_PLATES];
@@ -197,42 +283,8 @@ void qlcg_gen_tectonics(MacroWorld *w) {
         p_cos[p] = cosf(t);
         p_sin[p] = sinf(t);
     }
-    uint32_t s71 = w->opt.seed ^ 71u;
-    for (int i = 0; i < n; i++) {
-        const float *pt = &w->points[i * 3];
-        int pid = ids[i];
-        const TectonicPlate *p = &w->plates[pid];
-        float c = p_cos[pid], s = p_sin[pid];
-        float ax = p->axis[0], ay = p->axis[1], az = p->axis[2];
-        float d = ax * pt[0] + ay * pt[1] + az * pt[2];
-        float k = 1.0f - c;
-        float rx = pt[0] * c + (ay * pt[2] - az * pt[1]) * s + ax * d * k;
-        float ry = pt[1] * c + (az * pt[0] - ax * pt[2]) * s + ay * d * k;
-        float rz = pt[2] * c + (ax * pt[1] - ay * pt[0]) * s + az * d * k;
-
-        float basin = 0.0f;
-        float score = qlcg_crust_score(&cf, rx, ry, rz, &basin, NULL);
-        if (w->basin) w->basin[i] = basin;
-        float margin = score - cf.reference;
-        float continental = smooth01(margin / 0.045f + 0.5f);
-        float sh = shear[i];
-        float h = margin * 6000.0f
-                + qlcg_base_noise(rx * 5.0f, ry * 5.0f, rz * 5.0f, s71) * 120.0f
-                + uplift[i] * P.uplift_scale * (0.15f + 0.85f * continental) * (1.0f - 0.85f * basin)
-                - rift[i] * P.rift_depth
-                + (sh > 0.0f ? sh * qlcg_base_noise(pt[0] * 18.0f, pt[1] * 18.0f, pt[2] * 18.0f, w->opt.seed) * 120.0f : 0.0f);
-        float activity = w->opt.tectonic_activity / 9.0f;
-        float edge = 1.0f - smooth01(fabsf(margin) / .16f);
-        if (edge > 0.0f) {
-            float broad = qlcg_base_noise(rx*9+rz*2,ry*9,rz*9,w->opt.seed^0x62617931u);
-            float detail = qlcg_base_noise(rx*23,ry*23+sh*rx*5,rz*23,w->opt.seed^0x62617932u);
-            h += edge*((260+170*activity+90*basin)*broad+
-                       (75+80*sh+100*rift[i]+55*uplift[i])*detail);
-        } else if (h == 0.0f) {
-            h = 0.0f;
-        }
-        w->height[i] = h;
-    }
+    TectonicHeight height={w,&cf,&P,p_cos,p_sin};
+    qlcg_gen_rows(workers,w->rows,height_rows,&height);
 
     /* 大陆核碰撞走廊：压低陆桥 */
     float half_km = cf.half_width * w->radius / 1000.0f;
@@ -252,20 +304,22 @@ void qlcg_gen_tectonics(MacroWorld *w) {
                     if (cores[i] == cores[j]) continue;
                     float mn = fminf(uplift[i], uplift[j]);
                     float mx = fmaxf(rift[i], rift[j]);
-                    float collision = smooth01((mn - 0.7f) / 0.55f) * (1.0f - qlcg_clampf(mx, 0.0f, 1.0f));
+                    float collision = qlcg_smooth01f((mn - 0.7f) / 0.55f) * (1.0f - qlcg_clampf(mx, 0.0f, 1.0f));
                     float value = 1.0f - collision;
                     if (value > corridor_src[i]) corridor_src[i] = value;
                     if (value > corridor_src[j]) corridor_src[j] = value;
                 }
             }
-            qlcg_spread_tectonic(w, corridor_src, half_km * 700.0f, corridors);
-            for (int i = 0; i < n; i++) {
+            ok=qlcg_spread_tectonic(w, corridor_src, half_km * 700.0f, corridors);
+            if (ok) for (int i = 0; i < n; i++) {
                 w->height[i] -= corridors[i] * (1400.0f + 800.0f * (1.0f - w->opt.land_ratio));
             }
             free(cores);
         }
     }
 
+done:
     free(warped);
     free(uplift_src); free(rift_src); free(shear_src);
+    return ok;
 }

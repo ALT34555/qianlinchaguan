@@ -2,7 +2,7 @@
 #ifndef QLCG_GEN_HEIGHT_H
 #define QLCG_GEN_HEIGHT_H
 
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
 
 /* 地面高度上限（米） */
 float qlcg_terrain_height_cap(const WorldCreatorOptions *opt);

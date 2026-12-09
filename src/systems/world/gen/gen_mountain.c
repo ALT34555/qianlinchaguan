@@ -1,6 +1,6 @@
 /* 山脉：脊线→Kruskal 连链→分支→栅格化 */
 #include "gen_mountain.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -34,13 +34,6 @@ typedef struct {
 } MrSpatial;
 
 /* ---------- 基础 ---------- */
-
-static float mr_clamp(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-
-static float mr_smooth(float v) {
-    float t = mr_clamp(v, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
 
 static int mr_wrap(int x, int w) {
     int r = x % w;
@@ -84,15 +77,16 @@ static float mr_distance(const MacroWorld *g, const float *lat_tab, int a, int b
 
 /* 动态数组 */
 
-static void iv_push(IntVec *v, int x) {
+static bool iv_push(IntVec *v, int x) {
     if (v->count >= v->cap) {
         int nc = v->cap ? v->cap * 2 : 16;
         int *p = (int *)realloc(v->items, (size_t)nc * sizeof(int));
-        if (!p) return;
+        if (!p) return false;
         v->items = p;
         v->cap = nc;
     }
     v->items[v->count++] = x;
+    return true;
 }
 
 static void iv_free(IntVec *v) {
@@ -233,11 +227,6 @@ static int belt_nodes(const MacroWorld *g, const float *lat_tab, const float *he
 /* 链：并查集 + 最多 4 条最近邻边 */
 typedef struct { int a, b; float score; } MrEdge;
 
-static int uf_find(int *p, int k) {
-    while (p[k] != k) { p[k] = p[p[k]]; k = p[k]; }
-    return k;
-}
-
 static int cmp_edge(const void *x, const void *y) {
     const MrEdge *a = (const MrEdge *)x, *b = (const MrEdge *)y;
     if (a->score < b->score) return -1;
@@ -254,6 +243,33 @@ typedef struct {
     float level;
 } MrChain;
 
+static int cmp_node_index(const void *left, const void *right) {
+    int a = *(const int *)left, b = *(const int *)right;
+    return (a > b) - (a < b);
+}
+
+static int nearby_chain_nodes(const MacroWorld *g, const MrSpatial *sp, int x, int y,
+                              int max_dx, int max_dy, int *candidates) {
+    int w=g->columns;
+    int first=2*max_dx+1>=w?0:mr_wrap(x-max_dx,w);
+    int end=first+qlcg_clampi(2*max_dx+1,1,w)-1;
+    int first_col=first/sp->width;
+    int last_col=(end%w)/sp->width+(end>=w?sp->cols:0);
+    int col_count=qlcg_clampi(last_col-first_col+1,1,sp->cols);
+    int first_row=qlcg_clampi(y-max_dy,0,g->rows-1)/sp->size;
+    int last_row=qlcg_clampi(y+max_dy,0,g->rows-1)/sp->size;
+    int count=0;
+    for(int row=first_row;row<=last_row;row++) for(int q=0;q<col_count;q++) {
+        const IntVec *bucket=&sp->buckets[row*sp->cols+(first_col+q)%sp->cols];
+        if(!bucket->count) continue;
+        memcpy(candidates+count,bucket->items,(size_t)bucket->count*sizeof(*candidates));
+        count+=bucket->count;
+    }
+    /* 同分边按原节点序处理 */
+    qsort(candidates,(size_t)count,sizeof(*candidates),cmp_node_index);
+    return count;
+}
+
 static int belt_chains(const MacroWorld *g, const float *lat_tab, const int *nodes, int node_count,
                        const float *heights, const float *uplift, int gap,
                        MrChain *chains, int chain_cap) {
@@ -263,12 +279,25 @@ static int belt_chains(const MacroWorld *g, const float *lat_tab, const int *nod
     if (!edges) return 0;
     float max_len = (float)gap * 3.8f;
     int max_dy = (int)floorf(max_len);
+    int max_dx = (int)ceilf(max_len / 0.22f);
+    MrSpatial spatial;
+    spatial_init(&spatial,g,(int)ceilf(max_len));
+    if(spatial.buckets) for(int b=0;b<node_count;b++) {
+        int j=nodes[b],row=(j/w)/spatial.size,col=(j%w)/spatial.width;
+        if(!iv_push(&spatial.buckets[row*spatial.cols+col],b)) {
+            spatial_free(&spatial);
+            break;
+        }
+    }
+    int candidates[MR_MAX_NODES];
     int ec = 0;
     for (int a = 0; a < node_count; a++) {
         int i = nodes[a], x = i % w, y = i / w;
         MrEdge near[4];
         int nc = 0;
-        for (int b = 0; b < node_count; b++) {
+        int available=spatial.buckets?nearby_chain_nodes(g,&spatial,x,y,max_dx,max_dy,candidates):node_count;
+        for (int at = 0; at < available; at++) {
+            int b=spatial.buckets?candidates[at]:at;
             if (a == b) continue;
             int j = nodes[b];
             int dy = j / w - y;
@@ -299,6 +328,7 @@ static int belt_chains(const MacroWorld *g, const float *lat_tab, const int *nod
         }
         for (int q = 0; q < nc; q++) edges[ec++] = near[q];
     }
+    spatial_free(&spatial);
     qsort(edges, (size_t)ec, sizeof(MrEdge), cmp_edge);
 
     int *parent = (int *)malloc((size_t)node_count * sizeof(int));
@@ -312,7 +342,7 @@ static int belt_chains(const MacroWorld *g, const float *lat_tab, const int *nod
 
     for (int e = 0; e < ec; e++) {
         int a = edges[e].a, b = edges[e].b;
-        if (uf_find(parent, a) == uf_find(parent, b)) continue;
+        if (qlcg_uf_find(parent, a) == qlcg_uf_find(parent, b)) continue;
         if (adj_count[a] >= 3 || adj_count[b] >= 3) continue;
         /* 角度拥挤：与已有边夹角 > 0.72 则拒绝 */
         int clash = 0;
@@ -334,7 +364,7 @@ static int belt_chains(const MacroWorld *g, const float *lat_tab, const int *nod
             }
         }
         if (clash) continue;
-        parent[uf_find(parent, a)] = uf_find(parent, b);
+        parent[qlcg_uf_find(parent, a)] = qlcg_uf_find(parent, b);
         adj[a * 3 + adj_count[a]++] = b;
         adj[b * 3 + adj_count[b]++] = a;
     }
@@ -510,7 +540,8 @@ static void free_kernel(MrKernel *k) {
 
 static void raster_ridges(const MacroWorld *g, const float *lat_tab, MrRidge *ridges, int ridge_count,
                           float *field, const float *heights) {
-    MrKernel cache[16]={0};
+    enum { KERNEL_SLOTS=64 };
+    MrKernel cache[KERNEL_SLOTS]={0};
     uint32_t stamp=0;
     for (int r = 0; r < ridge_count; r++) {
         MrRidge *rd = &ridges[r];
@@ -522,28 +553,28 @@ static void raster_ridges(const MacroWorld *g, const float *lat_tab, MrRidge *ri
             float along = (float)s / (float)total;
             float c = roundf(mr_lat(g, lat_tab, y) * 16.0f) / 16.0f;
             MrKernel *k = NULL;
-            for (int q = 0; q < 16; q++) {
-                if (cache[q].n && fabsf(cache[q].width - width) < 1e-3f && fabsf(cache[q].c - c) < 1e-3f) {
+            for (int q = 0; q < KERNEL_SLOTS; q++) {
+                if (cache[q].n && cache[q].width == width && cache[q].c == c) {
                     k = &cache[q];
                     break;
                 }
             }
             if (!k) {
                 k=cache;
-                for (int q=1;q<16;q++) if (cache[q].used<k->used) k=cache+q;
+                for (int q=1;q<KERNEL_SLOTS;q++) if (cache[q].used<k->used) k=cache+q;
                 free_kernel(k);
                 if (!build_kernel(k,width,c)) {free_kernel(k);k->used=0;continue;}
             }
             k->used=++stamp;
             int start_joined = rd->start_joined, end_joined = rd->end_joined;
-            float taper = fminf(start_joined ? 1.0f : mr_smooth(along / 0.12f),
-                                end_joined ? 1.0f : mr_smooth((1.0f - along) / 0.18f));
-            float envelope = (rd->kind == 1) ? (1.0f - 0.65f * mr_smooth(along))
+            float taper = fminf(start_joined ? 1.0f : qlcg_smooth01f(along / 0.12f),
+                                end_joined ? 1.0f : qlcg_smooth01f((1.0f - along) / 0.18f));
+            float envelope = (rd->kind == 1) ? (1.0f - 0.65f * qlcg_smooth01f(along))
                                              : (0.88f + 0.12f * sinf(3.14159265f * along));
             float pass = 1.0f;
             if (rd->pass >= 0) {
                 float u = fabsf((float)(s - rd->pass)) / fmaxf(2.0f, width * 1.8f / c);
-                if (u < 1.0f) pass = 0.46f + 0.54f * mr_smooth(u);
+                if (u < 1.0f) pass = 0.46f + 0.54f * qlcg_smooth01f(u);
             }
             float amplitude = rd->amplitude * taper * envelope * pass;
             for (int q = 0; q < k->n; q++) {
@@ -559,7 +590,7 @@ static void raster_ridges(const MacroWorld *g, const float *lat_tab, MrRidge *ri
             }
         }
     }
-    for (int q = 0; q < 16; q++) free_kernel(&cache[q]);
+    for (int q = 0; q < KERNEL_SLOTS; q++) free_kernel(&cache[q]);
 }
 
 /* 高原/盆地地貌 */
@@ -572,23 +603,26 @@ static void raster_landform(const MacroWorld *g, const float *lat_tab, const flo
     float c = mr_lat(g, lat_tab, (int)y);
     float radius = hypotf(length, width);
     int rx = (int)ceilf(radius / c), ry = (int)ceilf(radius);
+    int cx = (int)lroundf(x), cy = (int)lroundf(y);
     for (int dy = -ry; dy <= ry; dy++) {
-        int yy = (int)lroundf(y) + dy;
+        int yy = cy + dy;
         if (yy < 0 || yy >= g->rows) continue;
         for (int dx = -rx; dx <= rx; dx++) {
-            int xx = (int)lroundf(x) + dx;
-            float px = mr_delta(xx - (int)lroundf(x), g->columns) * c;
+            int xx = cx + dx;
+            int i = yy * g->columns + mr_wrap(xx, g->columns);
+            if (heights[i] <= 0.0f) continue;
+            float px = mr_delta(dx, g->columns) * c;
             float py = (float)dy;
             float u = (px * tx + py * ty) / length;
             float v = (px * nx + py * ny) / width;
+            /* 椭圆边缘保留舍入余量 */
+            if (u*u+v*v > 1.0f+4.0f*FLT_EPSILON) continue;
             float r = hypotf(u, v);
             if (r >= 1.0f) continue;
-            int i = mr_cell(g, xx, yy);
-            if (heights[i] <= 0.0f) continue;
-            float edge = 1.0f - mr_smooth((r - 0.48f) / 0.52f);
-            float profile = (kind == 0) ? edge : (0.10f + 0.85f * mr_smooth(r / 0.72f)) * edge;
+            float edge = 1.0f - qlcg_smooth01f((r - 0.48f) / 0.52f);
+            float profile = (kind == 0) ? edge : (0.10f + 0.85f * qlcg_smooth01f(r / 0.72f)) * edge;
             float outlet = (kind == 2)
-                ? 1.0f - 0.85f * (1.0f - mr_smooth(fabsf(u) / 0.3f)) * mr_smooth((v + 0.1f) / 0.8f)
+                ? 1.0f - 0.85f * (1.0f - qlcg_smooth01f(fabsf(u) / 0.3f)) * qlcg_smooth01f((v + 0.1f) / 0.8f)
                 : 1.0f;
             float value = amplitude * profile * outlet;
             if (value > field[i]) field[i] = value;
@@ -599,7 +633,7 @@ static void raster_landform(const MacroWorld *g, const float *lat_tab, const flo
 float qlcg_build_mountain_ridges(MacroWorld *w) {
     if (!w) return 0.0f;
     int n = w->cell_count;
-    float scale = mr_clamp((float)w->columns / 1024.0f, 0.3f, 1.0f);
+    float scale = qlcg_clampf((float)w->columns / 1024.0f, 0.3f, 1.0f);
     int gap = (int)fmaxf(2.0f, 6.0f * scale);
 
     int *nodes = (int *)malloc((size_t)MR_MAX_NODES * sizeof(int));
@@ -627,7 +661,7 @@ float qlcg_build_mountain_ridges(MacroWorld *w) {
         int path_len = densify(w, ch->cells, ch->len, path, MR_MAX_NODES * 4);
         if (path_len < 4) { free(path); continue; }
 
-        float amplitude = roundf(600.0f + 1050.0f * mr_clamp(ch->level, 0.0f, 1.0f));
+        float amplitude = roundf(600.0f + 1050.0f * qlcg_clampf(ch->level, 0.0f, 1.0f));
         float width = roundf(fmaxf(1.2f, (2.2f + ch->level * 0.7f) * scale) * 4.0f) / 4.0f;
         int pass = -1;
         if ((float)path_len > 24.0f * scale) {

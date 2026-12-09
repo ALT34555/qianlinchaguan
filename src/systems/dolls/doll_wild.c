@@ -1,25 +1,28 @@
 #include "doll_wild.h"
 #include "doll_social.h"
 #include "doll_tier.h"
-#include "systems/world/surface_stream.h"
+#include "systems/world/surface/surface_stream.h"
 #include "platform/platform.h"
 #include "doll_affordance.h"
-#include "doll_caravan.h"
-#include "doll_army.h"
+#include "doll_cave.h"
+#include "doll_ops_hooks.h"
 #include "doll_family.h"
 #include "doll_combat.h"
-#include "../world/world_claims.h"
-#include "../world/world_lot.h"
-#include "../world/world_civ_economy.h"
-#include "../world/world_civ_warehouse.h"
-#include "../world/world_culture.h"
-#include "../world/world_caves_internal.h"
-#include "../world/world_infinite.h"
-#include "../world/faction_naming.h"
-#include "../world/event_state.h"
-#include "../world/world_internal.h"
-#include "../calendar/calendar.h"
-#include "../../core/math_util.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/civilization/world_civ_warehouse.h"
+#include "systems/civilization/world_culture.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/road/world_road.h"
+#include "systems/world/world_infinite.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/world/events/event_state.h"
+
+#include "systems/calendar/calendar.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,13 +67,14 @@ static bool land_passable(const MacroWorld *w, float wx, float wz, float *out_fo
         return true;
     }
     float h = 0, wl = 0, forest = 0, wet = 0;
-    qlcg_sample_surface_point(w, wx, wz, &h, &wl, NULL, &wet, NULL, &forest, NULL, NULL);
+    qlcg_sample_surface_point(w, wx, wz, &h, &wl, NULL, out_forest?&wet:NULL, NULL,
+        out_forest?&forest:NULL, NULL, NULL);
     if (out_forest) *out_forest = fmaxf(forest, wet * 0.5f);
     if (h <= wl + 0.15f) return false;
     float h1 = 0, h2 = 0;
     qlcg_sample_surface_point(w, wx + 4.f, wz, &h1, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
     qlcg_sample_surface_point(w, wx, wz + 4.f, &h2, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-    return hypotf(h1 - h, h2 - h) < 4.8f;
+    return qlcg_dist_within(h1-h,h2-h,4.8f,false);
 }
 
 static void pick_roam_goal(const MacroWorld *w, QlcgDollLifeResident *r, int64_t minute, bool want_food) {
@@ -102,23 +106,26 @@ static void pick_roam_goal(const MacroWorld *w, QlcgDollLifeResident *r, int64_t
 static void step_wild_move(const MacroWorld *w, QlcgDollLifeResident *r,
                            float gx, float gz, float dt_sec, float speed_scale) {
     float dx = qlcg_camp_wrap_dx(w, gx - r->wx), dz = gz - r->wz;
-    float d = hypotf(dx, dz);
-    if (d < 0.25f) {
+    float d2 = dx * dx + dz * dz;
+    if (d2 < 0.25f * 0.25f) {
         r->moving = false;
         r->active_motion = false;
         return;
     }
+    float d = sqrtf(d2);
     float spd = 1.65f * qlcg_doll_trait_dexterity(r->id) * speed_scale *
                 qlcg_doll_resident_profile(r)->base.move_speed;
     spd *= qlcg_road_speed_at(w,r->wx,r->wz);
     float step = fminf(d, spd * dt_sec);
     float nx = dx / d, nz = dz / d;
     float tx = r->wx + nx * step, tz = r->wz + nz * step;
+    bool wrapped = false, detoured = false;
     if (!qlcg_world_flat(w) && w->circumference > 0) {
-        if (tx < 0) tx += w->circumference;
-        if (tx >= w->circumference) tx -= w->circumference;
+        if (tx < 0) { tx += w->circumference; wrapped = true; }
+        if (tx >= w->circumference) { tx -= w->circumference; wrapped = true; }
     }
     if (!land_passable(w, tx, tz, NULL)) {
+        detoured = true;
         float px = r->wx - nz * step, pz = r->wz + nx * step;
         if (land_passable(w, px, pz, NULL)) {
             tx = px;
@@ -136,7 +143,7 @@ static void step_wild_move(const MacroWorld *w, QlcgDollLifeResident *r,
         }
     }
     dx=qlcg_camp_wrap_dx(w,tx-r->wx);dz=tz-r->wz;
-    r->wild_walk_m+=hypotf(dx,dz);
+    r->wild_walk_m+=(!detoured && !wrapped)?step:hypotf(dx,dz);
     r->wx = tx;
     r->wz = tz;
     r->yaw = atan2f(dx, dz);
@@ -235,7 +242,7 @@ bool qlcg_wild_can_found(const MacroWorld *w, const QlcgDollLifeResident *r,
         const ActiveNaturalEvent *ev = w->events + i;
         if (!ev->active) continue;
         float dx = qlcg_camp_wrap_dx(w, r->wx - ev->wx), dz = r->wz - ev->wz;
-        if (hypotf(dx, dz) <= ev->radius + 96.f) return false;
+        if (qlcg_dist_within(dx, dz, ev->radius + 96.f, true)) return false;
     }
     int cx = (int)floorf(r->wx / CHUNK_SIZE), cz = (int)floorf(r->wz / CHUNK_SIZE);
     qlcg_claims_canonical(w, &cx, cz);
@@ -254,9 +261,9 @@ bool qlcg_wild_can_found(const MacroWorld *w, const QlcgDollLifeResident *r,
     for (int i = 0; i < w->faction_count; i++) {
         const TerritoryFaction *f = w->factions + i;
         if (!f->active) continue;
-        int dcx = abs(cx - f->cx);
-        if (!qlcg_world_flat(w) && w->equator_chunks > 0 && dcx > w->equator_chunks / 2)
-            dcx = w->equator_chunks - dcx;
+        int dcx = (int)llabs(qlcg_world_chunk_dx(w, (int64_t)cx - f->cx));
+        (void)0;
+            (void)0;
         int dcz = abs(cz - f->cz);
         if (dcx < 4 && dcz < 4) return false;
     }
@@ -410,7 +417,7 @@ static void plan_wild(MacroWorld *w,QlcgDollLifeResident *r,int64_t minute) {
         }
     }
     if (r->wild_mode!=DOLL_WILD_ROAM || !r->moving ||
-        hypotf(qlcg_camp_wrap_dx(w,r->wild_goal_x-r->wx),r->wild_goal_z-r->wz)<1.5f)
+        qlcg_dist_within(qlcg_camp_wrap_dx(w,r->wild_goal_x-r->wx),r->wild_goal_z-r->wz,1.5f,false))
         pick_roam_goal(w,r,minute,hungry);
     r->wild_mode=DOLL_WILD_ROAM;
 }
@@ -434,7 +441,7 @@ static void step_wild_action(const MacroWorld *place,QlcgDollLifeResident *r,flo
 static bool join_nearest_camp(MacroWorld *w, QlcgDollLifeResident **prev_next) {
     QlcgDollLifeResident *r = *prev_next;
     int best_f = -1;
-    float best_d = 1e9f;
+    float best_d2 = 1e18f;
     for (int i = 0; i < w->faction_count; i++) {
         const TerritoryFaction *f = w->factions + i;
         QlcgCivEconomySnapshot eco;
@@ -442,9 +449,9 @@ static bool join_nearest_camp(MacroWorld *w, QlcgDollLifeResident **prev_next) {
             continue;
         const QlcgDollLifeCamp *camp = qlcg_doll_life_camp(w, f);
         if (!camp || (camp->active_slots | camp->reclaim_slots) == 0xffffffffu) continue;
-        float d = hypotf(qlcg_camp_wrap_dx(w, r->wx - f->wx), r->wz - f->wz);
-        if (d < best_d) {
-            best_d = d;
+        float dx = qlcg_camp_wrap_dx(w, r->wx - f->wx), dz = r->wz - f->wz, d2 = dx * dx + dz * dz;
+        if (d2 < best_d2) {
+            best_d2 = d2;
             best_f = i;
         }
     }
@@ -452,14 +459,9 @@ static bool join_nearest_camp(MacroWorld *w, QlcgDollLifeResident **prev_next) {
     TerritoryFaction *tf = w->factions + best_f;
     QlcgDollLifeCamp *camp = qlcg_doll_roster(w, best_f, 0);
     if (!camp) return false;
-    int slot = -1;
-    for (int j = 0; j < QLCG_LIFE_RESIDENTS; j++) {
-        if (!((camp->active_slots | camp->reclaim_slots) & (1u << j))) {
-            slot = j;
-            break;
-        }
-    }
-    if (slot < 0) return false;
+    uint32_t free_slots=~(camp->active_slots|camp->reclaim_slots);
+    if (!free_slots) return false;
+    unsigned slot=qlcg_ctz32(free_slots);
     qlcg_doll_unplace(w,NULL,r);
     *prev_next = r->next_independent;
     r->next_independent = NULL;
@@ -601,10 +603,8 @@ void qlcg_wild_update(MacroWorld *home,const QlcgWildView *view,int64_t minute,i
             !strcmp(host.camp_uid,f->uid):f->is_player;
         int grace=(own?90:30)*1440;
         uint32_t residents=camp->active_slots&~qlcg_doll_away(camp);
-        for (int i=0;i<QLCG_LIFE_RESIDENTS && residents;i++) {
-            uint32_t bit=1u<<i;
-            if (!(residents&bit)) continue;
-            residents&=~bit;
+        for (;residents;residents&=residents-1) {
+            unsigned i=qlcg_ctz32(residents);
             QlcgDollLifeResident *r=camp->residents+i;
             if (!r->placed || r->controlled) continue;
             MacroWorld *place=qlcg_infinite_find(home,r->plane_x,r->plane_z);
@@ -640,7 +640,8 @@ void qlcg_wild_update(MacroWorld *home,const QlcgWildView *view,int64_t minute,i
             continue;
         }
         MacroWorld *place=r->placed?qlcg_infinite_find(home,r->plane_x,r->plane_z):home;
-        if (qlcg_army_travelling_independent(home,r->id)) {
+        if (qlcg_doll_ops_hooks()->army_travelling_independent &&
+            qlcg_doll_ops_hooks()->army_travelling_independent(home,r->id)) {
             link=&r->next_independent;
             continue;
         }
@@ -682,7 +683,8 @@ void qlcg_wild_step_visible(const QlcgWildView *view,const QlcgWildActive *activ
         if (!r || !r->placed || r->controlled || r->combat.unconscious) continue;
         const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,faction);
         if ((camp && (qlcg_doll_away(camp)&(1u<<r->slot))) ||
-            (faction<0 && qlcg_army_travelling_independent(home,r->id))) continue;
+            (faction<0 && qlcg_doll_ops_hooks()->army_travelling_independent &&
+             qlcg_doll_ops_hooks()->army_travelling_independent(home,r->id))) continue;
         MacroWorld *place=qlcg_infinite_find(home,r->plane_x,r->plane_z);
         bool tiered=view->scope->tiered && r->tier_ready;
         QlcgDollPipeTier tier=tiered?(QlcgDollPipeTier)r->pipe_tier:wild_tier(view,place,r);
@@ -702,7 +704,7 @@ void qlcg_wild_step_visible(const QlcgWildView *view,const QlcgWildActive *activ
             float y=qlcg_region_height_at(region,x,z);
             if (isfinite(y)) r->eye_y=y+.94f*qlcg_doll_body_height(qlcg_doll_body(r,qlcg_doll_settlement_type(NULL,r->role,r->id)));
             if (r->following_player && qlcg_doll_contact_age(r,qlcg_doll_game_day(home->life_minute))>0 &&
-                hypotf(qlcg_camp_wrap_dx(place,r->wx-view->x),r->wz-view->z)<8)
+                qlcg_dist_within(qlcg_camp_wrap_dx(place,r->wx-view->x),r->wz-view->z,8.f,false))
                 qlcg_doll_record_contact(place,active->refs[i],home->life_minute*60000.,DOLL_CONTACT_FOLLOW);
         }
         if (faction>=0 && place==home && r->wild_mode==DOLL_WILD_RETURN) {

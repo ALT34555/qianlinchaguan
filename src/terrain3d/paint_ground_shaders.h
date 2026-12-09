@@ -9,12 +9,12 @@ static const char *PAINT_TERR_VS =
     "layout(location=2) in vec3 aCol;\n"
     "layout(location=3) in vec4 aPaint;\n"
     "layout(location=4) in vec4 aFarm;\n"
-    "layout(location=5) in vec4 aRoad;out vec4 vRoad;\n"
+    "layout(location=5) in vec4 aRoad;out vec4 vRoad;flat out int vRoadId;\n"
     "uniform mat4 uMVP;\n"
     "uniform vec3 uCamPos;\n"
     "uniform int uPalette;\n"
     "uniform int uCliffMaterial;\n"
-    "out vec3 vPos,vCol;\n"
+    "out vec3 vPos,vRelPos,vCol;\n"
     "out float vSnow;\n"
     "out float vSkyVis;\n"
     "out float vCaveMix;\n"
@@ -33,10 +33,12 @@ static const char *PAINT_TERR_VS =
     "  vCol=mix(vCol,farmColor,aFarm.x);\n"
     "  float low=min(aCol.r,min(aCol.g,aCol.b)),high=max(aCol.r,max(aCol.g,aCol.b));\n"
     "  vSnow=smoothstep(0.62,0.84,low)*(1.0-smoothstep(0.08,0.22,high-low));\n"
-    "  vRoad=uCliffMaterial==0?aRoad:vec4(0);vPos=aPos;\n"
+    "  vRoad=uCliffMaterial==0?aRoad:vec4(0);vRoadId=uCliffMaterial==0?int(floor(aRoad.w+.5)):0;vPos=aPos;\n"
     "  vSkyVis=(uCliffMaterial==2)?aFarm.y:1.0;\n"
     "  vCaveMix=aFarm.z;\n"
-    "  gl_Position=uMVP*vec4(aPos-uCamPos,1);\n"
+    "  vec3 rel=aPos-uCamPos;\n"
+    "  vRelPos=rel;\n"
+    "  gl_Position=uMVP*vec4(rel,1);\n"
     "}\n";
 
 static const char *GB_SURFACE_FS_BODY =
@@ -45,7 +47,7 @@ static const char *GB_SURFACE_FS_BODY =
     QLCG_BUILD_ZONE_SHADER
     QLCG_TERRAIN_EDIT_SHADER
     QLCG_CAVE_SOIL_SHADER
-    "in vec3 vPos,vCol;\n"
+    "in vec3 vPos,vRelPos,vCol;\n"
     QLCG_FACET_NORMAL
     "uniform int uCliffMaterial;\n"
     "uniform sampler2D uBoundary;\n"
@@ -59,7 +61,7 @@ static const char *GB_SURFACE_FS_BODY =
     "uniform vec3 uSunDir;\n"
     "layout(location=0) out vec4 frag;\n"
     "void main(){\n"
-    "    vec3 N=qlcgFacetNormal(vPos);\n"
+    "    vec3 N=qlcgFacetNormal(vRelPos);\n"
     "    float zoneGrid=uBuildZoneMode==0?0.0:qlcgBuildGrid(vPos.xz);\n"
     "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);vec3 clay;\n"
     "    if(qlcgBuildGround(zoneMaterial,N,uSunDir,zoneGrid,clay)){frag=vec4(lotGroundGrid(clay,vPos.xz),1.0);return;}\n"
@@ -69,7 +71,7 @@ static const char *GB_SURFACE_FS_BODY =
     "  vec3 shade=uPalette==0?vec3(181.0,152.0,161.0)/255.0:vec3(106.0,141.0,140.0)/255.0;\n"
     "  float inkLight=clamp(1.0-(1.0-light)*1.35,mix(0.06,0.18,sv),1.0);\n"
     "  float road=roadMask();vec3 pigment=vCol;\n"
-    "  if(road>0.0){vec3 surface=roadPigment(clamp(int(floor(vRoad.w+.5))-1,0,15));\n"
+    "  if(road>0.0){vec3 surface=roadPigment(roadTypeId(),vPos);\n"
     "    if(uPalette==2)surface=vec3(.96,.95,.92)*(.35+.65*dot(surface,vec3(.299,.587,.114)));\n"
     "    pigment=mix(pigment,surface,road);}\n"
     "  vec3 col=uPalette==2?pigment*inkLight:mix(pigment,shade,clamp((1.0-light)*1.6,0.0,1.0));\n"
@@ -92,7 +94,7 @@ static const char *GB_SURFACE_FS_BODY =
     "    col*=mix(vec3(1.0),pigment,detail);\n"
     "  }\n"
     "  if(uBoundarySize>0.0){\n"
-    "    float dPos=max(length(dFdx(vPos.xz)),length(dFdy(vPos.xz)));\n"
+    "    float dPos=max(length(dFdx(vRelPos.xz)),length(dFdy(vRelPos.xz)));\n"
     "    vec2 grid=(vPos.xz-uBoundaryOrigin)/uBoundarySize;\n"
     "    ivec2 cell=clamp(ivec2(floor(grid)),ivec2(0),textureSize(uBoundary,0)-1);\n"
     "    int flags=int(texelFetch(uBoundary,cell,0).r*255.0+0.5);\n"

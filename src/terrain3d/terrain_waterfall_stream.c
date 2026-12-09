@@ -1,7 +1,8 @@
 #include "terrain_waterfall_mesh.h"
 #include "systems/world/hydrology/hydrology_sources.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/cave_water.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/caves/cave_water.h"
 #include "core/math_util.h"
 #include <math.h>
 
@@ -13,7 +14,7 @@ typedef struct {
 } StreamReach;
 
 static double east_delta(const MacroWorld *w,double delta) {
-    return qlcg_world_flat(w)?delta:remainder(delta,w->circumference);
+    return qlcg_world_dx_d(w,delta);
 }
 
 static void normal_at(const StreamReach *r,int i,float *x,float *z) {
@@ -133,7 +134,7 @@ static void reach_segment(WaterfallMesh *mesh,const RegionData *c,const StreamRe
 }
 
 void qlcg_waterfall_stream(WaterfallMesh *mesh,const RegionData *c) {
-    if(!c->has_source_drop || !c->water_world || c->water_form==WATER_FORM_CUTOFF)return;
+    if(!c->has_source_drop || !c->water_world || c->water_form==WATER_FORM_DRY)return;
     const MacroWorld *owners[4];int cells[4],seen=0;
     for(int j=0;j<4;j++){
         double x=c->center_x+(j&1?16:-16),z=c->center_z+(j&2?16:-16),lx,lz;

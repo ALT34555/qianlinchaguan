@@ -1,13 +1,13 @@
 #include "army_ui.h"
 #include "app/app_doll_control.h"
 #include "platform/platform.h"
-#include "systems/dolls/doll_army.h"
-#include "systems/world/model/buildings/editor_buildings.h"
-#include "systems/world/world_civ_economy.h"
-#include "systems/world/world_governance.h"
+#include "systems/operations/ops_army.h"
+#include "systems/model/buildings/editor_buildings.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/civilization/world_governance.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_lot.h"
-#include "systems/world/faction_naming.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/civilization/faction_naming.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -25,7 +25,7 @@ void game_army_ui_reset(void) {
 }
 
 static MacroWorld *resolve_origin(const TerritoryFaction **faction) {
-    if (!dispatch.open || !g_app.world || g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_ATLAS) return NULL;
+    if (!dispatch.open || !g_app.world || g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_2D) return NULL;
     MacroWorld *home=qlcg_infinite_find(g_app.world,dispatch.actor.plane_x,dispatch.actor.plane_z);
     *faction=qlcg_polity_find_faction(home,dispatch.actor.camp_uid);
     return *faction && qlcg_governance_player(home,*faction)?home:NULL;
@@ -40,7 +40,7 @@ void game_army_pick_begin(MacroWorld *home,const TerritoryFaction *f) {
     g_app.atlas.has_selection=false;
     g_app.atlas.layer_panel_open=false;
     g_app.atlas.roster_open=false;
-    if (g_app.view_mode!=VIEW_MODE_ATLAS) app_toggle_world_view();
+    if (g_app.view_mode!=VIEW_MODE_2D) app_toggle_world_view();
 }
 
 bool game_army_picking(void) {
@@ -76,7 +76,7 @@ static void submit(void) {
 }
 
 static MacroWorld *victory(QlcgDollRef *actor,const QlcgArmy **army) {
-    if (!g_app.world || g_app.view_mode!=VIEW_MODE_TERRAIN || !app_doll_controlled(actor)) return NULL;
+    if (!g_app.world || g_app.view_mode!=VIEW_MODE_3D || !app_doll_controlled(actor)) return NULL;
     MacroWorld *home=qlcg_infinite_find(g_app.world,actor->plane_x,actor->plane_z);
     *army=qlcg_army_for_leader(home,*actor);
     if (!*army || (*army)->phase!=ARMY_VICTORIOUS) return NULL;

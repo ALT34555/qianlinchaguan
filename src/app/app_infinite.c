@@ -1,14 +1,14 @@
 #include "app_state.h"
 #include "app_doll_control.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/climate_season.h"
-#include "systems/world/precip.h"
-#include "systems/world/world_delta.h"
+#include "systems/world/climate/climate_season.h"
+#include "systems/world/climate/precip.h"
+#include "systems/world/surface/world_delta.h"
 
 void app_infinite_step(void) {
     MacroWorld *old=g_app.world;
     if(!old || !qlcg_world_flat(old)) return;
-    bool terrain=g_app.view_mode==VIEW_MODE_TERRAIN && g_app.region;
+    bool terrain=g_app.view_mode==VIEW_MODE_3D && g_app.region;
     float wx=terrain?g_app.region->center_x+g_app.terrain.x:(g_app.player_cx+.5f)*CHUNK_SIZE;
     float wz=terrain?g_app.region->center_z+g_app.terrain.z:(g_app.player_cz+.5f)*CHUNK_SIZE;
     MacroWorld *next=qlcg_infinite_explore(old,&wx,&wz);

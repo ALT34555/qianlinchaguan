@@ -1,9 +1,9 @@
 #ifndef QLCG_DOLL_SIM_H
 #define QLCG_DOLL_SIM_H
 #include "doll_ai.h"
-#include "../world/world_civ_economy.h"
-#include "../world/model/buildings/camp_layout.h"
-#include "../world/model/doll_model.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/model/buildings/camp_layout.h"
+#include "systems/model/dolls/doll_model.h"
 
 enum { QLCG_DOLL_RESIDENTS = 3 };
 typedef struct {
@@ -29,7 +29,6 @@ typedef struct {float speed,phase;} QlcgDollGait;
 void qlcg_doll_update_gait(QlcgDollGait *gait,QlcgDollSample *sample,float distance,float dt);
 
 QlcgDollDayKind qlcg_doll_day_kind(double unix_ms,int utc_offset_minutes);
-uint32_t qlcg_doll_resident_id(const TerritoryFaction *f,int slot);
 unsigned qlcg_doll_profession_degree(const TerritoryFaction *faction);
 const QlcgDollType *qlcg_doll_settlement_type(const TerritoryFaction *faction,int role,uint32_t id);
 bool qlcg_doll_sample(const TerritoryFaction *f,int slot,double unix_ms,
@@ -47,6 +46,7 @@ typedef struct {
 } QlcgDollCamp;
 QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,int utc_offset_minutes);
 void qlcg_doll_prepare_camp(const MacroWorld *world,const TerritoryFaction *f,QlcgDollCamp *camp);
+void qlcg_doll_refresh_camp(const MacroWorld *world,const TerritoryFaction *f,QlcgDollCamp *camp);
 bool qlcg_doll_expedition_pose(const MacroWorld *world,const TerritoryFaction *faction,const QlcgDollType *type,
                               uint32_t resident,double unix_ms,float center_x,float radius,unsigned side,
                               QlcgDollAIResult *pose);

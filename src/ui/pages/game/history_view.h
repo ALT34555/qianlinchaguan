@@ -2,7 +2,7 @@
 #define QLCG_HISTORY_VIEW_H
 
 #include "app/app_state.h"
-#include "systems/world/world_chronicle.h"
+#include "systems/civilization/world_chronicle.h"
 
 typedef struct {
     const MacroWorld *world;

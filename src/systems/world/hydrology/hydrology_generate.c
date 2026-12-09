@@ -3,7 +3,7 @@
 #include "hydrology_balance.h"
 #include "hydrology_dimensions.h"
 #include "hydrology_lakes.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,16 +35,6 @@ typedef struct {
     int   significant, visible, plain;
 } Basin;
 
-static float smooth01(float v) {
-    float t = qlcg_clampf(v, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
-static int uf_find(int *p, int k) {
-    while (p[k] != k) { p[k] = p[p[k]]; k = p[k]; }
-    return k;
-}
-
 /* 闭合湖平衡：按供给与蒸发回推水深 */
 static double closed_lake_depth(double supply, double evap_unit, double area, double max_depth, int *exists) {
     double unit = qlcg_evaporation_m3s(evap_unit, 1.0);
@@ -55,30 +45,23 @@ static double closed_lake_depth(double supply, double evap_unit, double area, do
     return depth;
 }
 
-void qlcg_build_hydrology(MacroWorld *w) {
-    if (!w) return;
-    int n = w->cell_count, cols = w->columns, rows = w->rows;
-    int *receiver = (int *)malloc((size_t)n * sizeof(int));
-    uint32_t *rank = (uint32_t *)malloc((size_t)n * sizeof(uint32_t));
-    int *order = (int *)malloc((size_t)n * sizeof(int));
-    float *spill = (float *)calloc((size_t)n, sizeof(float));
-    uint8_t *visited = (uint8_t *)calloc((size_t)n, sizeof(uint8_t));
-    double *flow = (double *)calloc((size_t)n, sizeof(double));
-    double *catchment = (double *)calloc((size_t)n, sizeof(double));
-    double *potential = (double *)calloc((size_t)n, sizeof(double));
-    int *lake_id = w->lake_id;
-    int *root_slot = (int *)malloc((size_t)n * sizeof(int));
-    int *cell_slot = (int *)malloc((size_t)n * sizeof(int));
-    int *outlet_at = (int *)malloc((size_t)n * sizeof(int));
-    Basin *basins = (Basin *)calloc((size_t)n, sizeof(Basin));
-    int *parent = (int *)malloc((size_t)n * sizeof(int));
-    if (!receiver || !rank || !order || !spill || !visited || !flow || !catchment ||
-        !potential || !root_slot || !lake_id || !cell_slot || !outlet_at || !basins || !parent) {
-        free(receiver); free(rank); free(order); free(spill); free(visited);
-        free(flow); free(catchment); free(potential); free(root_slot);
-        free(cell_slot); free(outlet_at); free(basins); free(parent);
-        return;
-    }
+bool qlcg_build_hydrology(MacroWorld *w) {
+    if (!w || w->cell_count <= 0) return false;
+    int n = w->cell_count, cols = w->columns;
+    int32_t *receiver=w->receiver,*lake_id=w->lake_id;
+    uint32_t *rank=w->rank;
+    float *spill=w->spill;
+    double *flow=w->flow,*catchment=w->catchment;
+    int *order=malloc((size_t)n*5*sizeof(*order));
+    double *potential=calloc((size_t)n,sizeof(*potential)+sizeof(uint8_t));
+    Basin *basins=NULL;
+    float *level=NULL;
+    MinHeap heap={0};
+    bool ok=false;
+    if (!receiver || !rank || !spill || !flow || !catchment || !lake_id || !order || !potential) goto done;
+    int *root_slot=order+n,*cell_slot=root_slot+n,*outlet_at=cell_slot+n,*parent=outlet_at+n;
+    uint8_t *visited=(uint8_t *)(potential+n);
+    int lowest = 0, sea = 0;
     for (int i = 0; i < n; i++) {
         receiver[i] = -1;
         lake_id[i] = -1;
@@ -91,20 +74,16 @@ void qlcg_build_hydrology(MacroWorld *w) {
         w->river_width[i] = 0;
         if (w->river_level) w->river_level[i]=NAN;
         w->water[i] = 0;
+        if (w->height[i] < w->height[lowest]) lowest = i;
+        if (w->height[i] <= 0.0) sea++;
     }
 
     memset(&w->hydrology, 0, sizeof(w->hydrology));
     w->oasis_count = 0;
     /* 1. Priority-Flood 填洼 */
-    MinHeap heap;
-    int lowest = 0, sea = 0;
-    for (int i = 0; i < n; i++) {
-        if (w->height[i] < w->height[lowest]) lowest = i;
-        if (w->height[i] <= 0.0) sea++;
-    }
     int count = 0;
     if (sea > 0) {
-        qlcg_heap_init(&heap, (n - sea) * 2 + 16);
+        if (!qlcg_heap_init(&heap, (n - sea) * 2 + 16)) goto done;
         for (int i = 0; i < n; i++) {
             if (w->height[i] <= 0.0) {
                 visited[i] = 1;
@@ -122,14 +101,14 @@ void qlcg_build_hydrology(MacroWorld *w) {
                 visited[j] = 1;
                 spill[j] = fmax(w->height[j], spill[idx]);
                 receiver[j] = idx;
-                qlcg_heap_push(&heap, j, spill[j]);
+                if (!qlcg_heap_push(&heap, j, spill[j])) goto done;
             }
         }
     } else {
-        qlcg_heap_init(&heap, n * 2);
+        if (!qlcg_heap_init(&heap, n * 2)) goto done;
         visited[lowest] = 1;
         spill[lowest] = w->height[lowest];
-        qlcg_heap_push(&heap, lowest, w->height[lowest]);
+        if (!qlcg_heap_push(&heap, lowest, w->height[lowest])) goto done;
     }
     int32_t idx; float key;
     while (qlcg_heap_pop(&heap, &idx, &key)) {
@@ -141,10 +120,11 @@ void qlcg_build_hydrology(MacroWorld *w) {
             visited[j] = 1;
             spill[j] = fmax(w->height[j], spill[idx]);
             receiver[j] = idx;
-            qlcg_heap_push(&heap, j, spill[j]);
+            if (!qlcg_heap_push(&heap, j, spill[j])) goto done;
         }
     }
     qlcg_heap_free(&heap);
+    if (count != n) goto done;
 
     /* 2. 8 邻域坡度重定向 */
     for (int at = 0; at < count; at++) {
@@ -167,6 +147,7 @@ void qlcg_build_hydrology(MacroWorld *w) {
         int i = order[at], r = receiver[i];
         if (r >= 0) catchment[r] += catchment[i];
     }
+    const double step_length[3]={0.0,1.0,hypot(1.0,1.0)};
     for (int at = 0; at < count; at++) {
         int i = order[at];
         if (w->height[i] <= 0.0 || receiver[i] < 0) continue;
@@ -187,6 +168,7 @@ void qlcg_build_hydrology(MacroWorld *w) {
         }
         int best = receiver[i];
         double score = INFINITY;
+        int ix=i%cols,iy=i/cols;
         for (int d = 0; d < 8; d++) {
             double g = gs[d];
             if (g < 0.0 || g < steepest * (gentle ? 0.008 : 0.08)) continue;
@@ -196,15 +178,16 @@ void qlcg_build_hydrology(MacroWorld *w) {
             double turn = 0.0;
             int r = receiver[j];
             if (r >= 0) {
-                double ax = (float)(j % cols - i % cols);
-                double ay = (float)(j / cols - i / cols);
-                double bx = (float)(r % cols - j % cols);
-                double by = (float)(r / cols - j / cols);
-                if (ax > cols / 2.0) ax -= (float)cols;
-                if (ax < -cols / 2.0) ax += (float)cols;
-                if (bx > cols / 2.0) bx -= (float)cols;
-                if (bx < -cols / 2.0) bx += (float)cols;
-                turn = 1.0 - (ax * bx + ay * by) / fmax(1e-9, hypot(ax, ay) * hypot(bx, by));
+                int jx=j%cols,jy=j/cols;
+                int ax=jx-ix,ay=jy-iy,bx=r%cols-jx,by=r/cols-jy;
+                if (ax > cols/2) ax -= cols;
+                if (ax < -cols/2) ax += cols;
+                if (bx > cols/2) bx -= cols;
+                if (bx < -cols/2) bx += cols;
+                /* 极点折返保留实际列差 */
+                double al=abs(ax)<=1 && abs(ay)<=1?step_length[abs(ax)+abs(ay)]:hypot(ax,ay);
+                double bl=abs(bx)<=1 && abs(by)<=1?step_length[abs(bx)+abs(by)]:hypot(bx,by);
+                turn = 1.0 - ((double)ax * bx + (double)ay * by) / fmax(1e-9, al * bl);
             }
             double cand = potential[j] + w->lengths[i * 8 + d] * friction * penalty
                          * (1.0 + turn * 0.25) / (1.0 + attraction * 0.35);
@@ -213,8 +196,6 @@ void qlcg_build_hydrology(MacroWorld *w) {
         receiver[i] = best;
         potential[i] = score;
     }
-    memset(catchment, 0, (size_t)n * sizeof(double));
-
     /* 4. 产流 */
     double input = 0.0;
     for (int i = 0; i < n; i++) {
@@ -237,19 +218,26 @@ void qlcg_build_hydrology(MacroWorld *w) {
             int j = w->neighbors[i * 8 + DIRS[q]];
             if (w->height[j] <= 0.0 || spill[j] - w->height[j] <= DEPTH_EPS) continue;
             if (fabsf(spill[j] - spill[i]) > DEPTH_EPS * 0.5) continue;
-            int a = uf_find(parent, i), b = uf_find(parent, j);
+            int a = qlcg_uf_find(parent, i), b = qlcg_uf_find(parent, j);
             if (a != b) { if (a < b) parent[b] = a; else parent[a] = b; }
         }
     }
     int basin_count = 0;
-    int basin_cap = n;
+    int basin_cap = 0;
     for (int i = 0; i < n; i++) {
         if (w->height[i] <= 0.0 || spill[i] - w->height[i] <= DEPTH_EPS) continue;
-        int root = uf_find(parent, i);
+        int root = qlcg_uf_find(parent, i);
         parent[i] = root;
         int slot = root_slot[root];
         if (slot < 0) {
-            if (basin_count >= basin_cap) continue;
+            if (basin_count == basin_cap) {
+                int cap=basin_cap?basin_cap*2:4096;
+                if (cap>n) cap=n;
+                Basin *grown=realloc(basins,(size_t)cap*sizeof(*grown));
+                if (!grown) goto done;
+                basins=grown;
+                basin_cap=cap;
+            }
             slot = basin_count++;
             root_slot[root] = slot;
             memset(&basins[slot], 0, sizeof(Basin));
@@ -318,16 +306,11 @@ void qlcg_build_hydrology(MacroWorld *w) {
 
     /* 7. 湖盆内部接向出口 */
     memset(visited, 0, (size_t)n);
-    int *queue = (int *)malloc((size_t)n * sizeof(int));
-    uint8_t *status = (uint8_t *)calloc((size_t)basin_count + 1, sizeof(uint8_t));
-    float *level = (float *)calloc((size_t)basin_count + 1, sizeof(float));
-    if (!queue || !status || !level) {
-        free(receiver); free(rank); free(order); free(spill); free(visited);
-        free(flow); free(catchment); free(potential); free(root_slot);
-        free(cell_slot); free(outlet_at); free(basins); free(parent);
-        free(queue); free(status); free(level);
-        return;
-    }
+    int *queue=parent;
+    size_t slots=(size_t)basin_count+1;
+    level=calloc(slots,sizeof(*level)+sizeof(uint8_t));
+    if (!level) goto done;
+    uint8_t *status=(uint8_t *)(level+slots);
     for (int b = 0; b < basin_count; b++) {
         int root = basins[b].outlet;
         if (root < 0) continue;
@@ -354,13 +337,7 @@ void qlcg_build_hydrology(MacroWorld *w) {
         int i = order[head++], r = receiver[i];
         if (r >= 0 && --visited[r] == 0) order[tail++] = r;
     }
-    if (tail != n) {
-        free(receiver); free(rank); free(order); free(spill); free(visited);
-        free(flow); free(catchment); free(potential); free(root_slot);
-        free(cell_slot); free(outlet_at); free(basins); free(parent);
-        free(queue); free(status); free(level);
-        return;
-    }
+    if (tail != n) goto done;
     count = tail;
     for (int at = 0; at < count / 2; at++) {
         int t = order[at]; order[at] = order[count - 1 - at]; order[count - 1 - at] = t;
@@ -440,52 +417,51 @@ void qlcg_build_hydrology(MacroWorld *w) {
     }
 
     /* 9. 湖泊记录与水面 */
+    MacroLake *lakes=calloc((size_t)basin_count+1,sizeof(*lakes));
+    if (!lakes) goto done;
     w->lake_count = 0;
     qlcg_lakes_free(w);
     free(w->lakes);
-    w->lakes = (MacroLake *)calloc((size_t)basin_count + 1, sizeof(MacroLake));
-    int *lake_index = (int *)malloc((size_t)basin_count * sizeof(int));
-    if (lake_index && w->lakes) {
-        for (int b = 0; b < basin_count; b++) lake_index[b] = -1;
-        for (int b = 0; b < basin_count; b++) {
-            if (status[b] != ST_OPEN && status[b] != ST_SALT) continue;
-            MacroLake *lk = &w->lakes[w->lake_count];
-            memset(lk, 0, sizeof(*lk));
-            lk->id = w->lake_count;
-            lk->level = level[b];
-            lk->outlet = (status[b] == ST_OPEN && receiver[basins[b].outlet] >= 0) ? receiver[basins[b].outlet] : -1;
-            lk->exit_cell = basins[b].outlet;
-            lk->outflow = basins[b].overflow;
-            lk->inflow = basins[b].supply;
-            lk->evaporation = basins[b].loss;
-            lk->rainfall = basins[b].rain_volume * basins[b].wet_share;
-            lk->runoff_replaced = basins[b].land_runoff * basins[b].wet_share;
-            lk->estimated_area_km2 = basins[b].area * basins[b].wet_share;
-            lk->closed = (status[b] == ST_SALT) ? 1 : 0;
-            lk->plain = basins[b].plain;
-            if (lk->outlet>=0 && lk->outflow>threshold*LAKE_OUTLET_SHARE) {
-                w->river_width[lk->exit_cell]=(float)(qlcg_macro_band_width(lk->outflow)*.5);
-                if (w->river_level) w->river_level[lk->exit_cell]=lk->level;
-            }
-            lake_index[b] = w->lake_count++;
+    w->lakes=lakes;
+    int *lake_index=root_slot;
+    for (int b = 0; b < basin_count; b++) lake_index[b] = -1;
+    for (int b = 0; b < basin_count; b++) {
+        if (status[b] != ST_OPEN && status[b] != ST_SALT) continue;
+        MacroLake *lk = &w->lakes[w->lake_count];
+        memset(lk, 0, sizeof(*lk));
+        lk->id = w->lake_count;
+        lk->level = level[b];
+        lk->outlet = (status[b] == ST_OPEN && receiver[basins[b].outlet] >= 0) ? receiver[basins[b].outlet] : -1;
+        lk->exit_cell = basins[b].outlet;
+        lk->outflow = basins[b].overflow;
+        lk->inflow = basins[b].supply;
+        lk->evaporation = basins[b].loss;
+        lk->rainfall = basins[b].rain_volume * basins[b].wet_share;
+        lk->runoff_replaced = basins[b].land_runoff * basins[b].wet_share;
+        lk->estimated_area_km2 = basins[b].area * basins[b].wet_share;
+        lk->closed = (status[b] == ST_SALT) ? 1 : 0;
+        lk->plain = basins[b].plain;
+        if (lk->outlet>=0 && lk->outflow>threshold*LAKE_OUTLET_SHARE) {
+            w->river_width[lk->exit_cell]=(float)(qlcg_macro_band_width(lk->outflow)*.5);
+            if (w->river_level) w->river_level[lk->exit_cell]=lk->level;
         }
-        for (int i = 0; i < n; i++) {
-            int slot = cell_slot[i];
-            if (slot < 0) continue;
-            int entry = lake_index[slot];
-            if (entry < 0) continue;
-            float depth = level[slot] - w->height[i];
-            if (depth <= DEPTH_EPS) continue;
-            w->water[i] = 2;
-            lake_id[i] = entry;
-            w->level[i] = level[slot];
-            w->saline[i] = w->lakes[entry].closed ? 1 : 0;
-            w->lakes[entry].area_km2 += w->areas[i];
-            w->lakes[entry].cells++;
-            qlcg_lakes_record(w,entry,i);
-            if (depth > w->lakes[entry].max_depth) w->lakes[entry].max_depth = depth;
-        }
-        free(lake_index);
+        lake_index[b] = w->lake_count++;
+    }
+    for (int i = 0; i < n; i++) {
+        int slot = cell_slot[i];
+        if (slot < 0) continue;
+        int entry = lake_index[slot];
+        if (entry < 0) continue;
+        float depth = level[slot] - w->height[i];
+        if (depth <= DEPTH_EPS) continue;
+        w->water[i] = 2;
+        lake_id[i] = entry;
+        w->level[i] = level[slot];
+        w->saline[i] = w->lakes[entry].closed ? 1 : 0;
+        w->lakes[entry].area_km2 += w->areas[i];
+        w->lakes[entry].cells++;
+        qlcg_lakes_record(w,entry,i);
+        if (depth > w->lakes[entry].max_depth) w->lakes[entry].max_depth = depth;
     }
     qlcg_lakes_prepare(w);
 
@@ -534,14 +510,6 @@ void qlcg_build_hydrology(MacroWorld *w) {
         w->river_width[i] = qlcg_macro_band_width(flow[i]) * 0.5;
     }
 
-    for (int i = 0; i < n; i++) {
-        w->flow[i] = flow[i];
-        w->catchment[i] = catchment[i];
-        w->spill[i] = spill[i];
-        w->receiver[i] = receiver[i];
-        w->rank[i] = rank[i];
-    }
-
     w->hydrology.input = input;
     w->hydrology.lake_loss = lake_loss;
     w->hydrology.lake_rain = lake_rain;
@@ -574,8 +542,9 @@ void qlcg_build_hydrology(MacroWorld *w) {
             }
         }
     }
-    free(receiver); free(rank); free(order); free(spill); free(visited);
-    free(flow); free(catchment); free(potential); free(root_slot);
-    free(cell_slot); free(outlet_at); free(basins); free(parent);
-    free(queue); free(status); free(level);
+    ok=true;
+done:
+    qlcg_heap_free(&heap);
+    free(order); free(potential); free(basins); free(level);
+    return ok;
 }

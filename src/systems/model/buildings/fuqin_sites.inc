@@ -1,0 +1,25 @@
+/* 生成:--fuqin-sites */
+static LpGeometry fuqin_site_meshes[42];
+#include "fuqin_sites_collision_data.inc"
+#include "house/house_0010/construction/model_data.inc"
+#include "house/house_1010/construction/model_data.inc"
+#include "house/house_2010/construction/model_data.inc"
+#include "house/house_3010/construction/model_data.inc"
+#include "house/house_4010/construction/model_data.inc"
+#include "house/house_5010/construction/model_data.inc"
+#include "house/house_6010/construction/model_data.inc"
+#include "house/house_7010/construction/model_data.inc"
+#include "house/house_8010/construction/model_data.inc"
+#include "house/house_9010/construction/model_data.inc"
+static const ExtraModel fuqin_site_models[]={
+#include "house/house_0010/construction/models.inc"
+#include "house/house_1010/construction/models.inc"
+#include "house/house_2010/construction/models.inc"
+#include "house/house_3010/construction/models.inc"
+#include "house/house_4010/construction/models.inc"
+#include "house/house_5010/construction/models.inc"
+#include "house/house_6010/construction/models.inc"
+#include "house/house_7010/construction/models.inc"
+#include "house/house_8010/construction/models.inc"
+#include "house/house_9010/construction/models.inc"
+};

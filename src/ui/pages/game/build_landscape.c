@@ -1,5 +1,5 @@
 #include "build_internal.h"
-#include "systems/world/model/plant_material.h"
+#include "systems/model/plants/plant_material.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

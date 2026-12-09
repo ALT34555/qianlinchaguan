@@ -3,8 +3,8 @@
 #include "ui_widgets.h"
 #include "ui_core.h"
 #include "ui_sprite.h"
-#include "../core/math_util.h"
-#include "../core/i18n.h"
+#include "core/math_util.h"
+#include "core/i18n.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>

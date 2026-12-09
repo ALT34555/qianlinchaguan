@@ -86,7 +86,8 @@ void render_screen_play_mode_select(UiContext *ui) {
             g_app.atlas.layer_dragging = false;
             qlcg_init_atlas_display(&g_app.atlas.display);
             g_app.fold_geo = false;
-            app_rebuild_creator_world();
+            app_release_world();
+            app_creator_job_start_preview(true);
             g_app.screen = SCREEN_WORLD_CREATOR;
         }
     }

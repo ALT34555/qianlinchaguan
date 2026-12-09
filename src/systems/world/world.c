@@ -1,50 +1,104 @@
-#include "world_town.h"
-#include "world_lot.h"
-#include "hydrology/hydrology_oxbow.h"
+#include "systems/world/settlement/world_town.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/contract/world_doll_hooks.h"
+#include "world_gen_progress.h"
+#include "systems/world/hydrology/hydrology_oxbow.h"
 /* planet */
 #include "planet_macro.h"
-#include "world_delta.h"
-#include "local_terrain_edits.h"
-#include "../dolls/doll_life.h"
-#include "world_civ_growth.h"
-#include "world_claims.h"
-#include "world_water_claims.h"
-#include "world_civ_habitat.h"
-#include "world_polity.h"
-#include "world_governance.h"
-#include "faction_naming.h"
-#include "world_civ_economy.h"
-#include "hydrology/hydrology_lakes.h"
-#include "surface_islands.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/world/surface/local_terrain_edits.h"
+
+#include "systems/civilization/world_civ_growth.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/civilization/world_civ_habitat.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/civilization/world_governance.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/hydrology/hydrology_lakes.h"
+#include "systems/world/surface/surface_islands.h"
 #include "world_internal.h"
-#include "world_road.h"
+#include "systems/world/road/world_road.h"
 #include "world_infinite.h"
-#include "world_chronicle.h"
-#include "hydrology/hydrology_river.h"
-#include "hydrology/hydrology_sources.h"
-#include "hydrology/hydrology_archive.h"
-#include "surface_detail.h"
-#include "world_caves.h"
-#include "cave_water.h"
-#include "cave_works.h"
-#include "surface_internal.h"
-#include "surface_foundation.h"
-#include "ice_runtime.h"
-#include "astronomy_events.h"
-#include "precip.h"
-#include "gen/gen_height.h"
-#include "gen/gen_mountain.h"
-#include "gen/gen_recipes.h"
-#include "gen/gen_islands.h"
-#include "gen/gen_valleys.h"
-#include "climate_zone.h"
-#include "hydrology/hydrology_dimensions.h"
-#include "../../core/math_util.h"
+#include "systems/civilization/world_chronicle.h"
+#include "systems/world/hydrology/hydrology_river.h"
+#include "systems/world/hydrology/hydrology_sources.h"
+#include "systems/world/hydrology/hydrology_archive.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/caves/cave_water.h"
+#include "systems/world/caves/cave_works.h"
+#include "systems/world/surface/surface_sample.h"
+#include "systems/world/surface/surface_foundation.h"
+#include "systems/world/ecology/ice_runtime.h"
+#include "systems/world/astronomy/astronomy_events.h"
+#include "systems/world/climate/precip.h"
+#include "systems/world/gen/gen_height.h"
+#include "systems/world/gen/gen_tectonics.h"
+#include "systems/world/gen/gen_mountain.h"
+#include "systems/world/gen/gen_recipes.h"
+#include "systems/world/gen/gen_islands.h"
+#include "systems/world/gen/gen_valleys.h"
+#include "systems/world/climate/climate_zone.h"
+#include "systems/world/hydrology/hydrology_dimensions.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+
+static QlcgWorldDollHooks g_world_doll_hooks;
+
+void qlcg_world_set_doll_hooks(const QlcgWorldDollHooks *hooks) {
+    if (!hooks) return;
+    #define QLCG_SET_HOOK(field) if (hooks->field) g_world_doll_hooks.field = hooks->field
+    QLCG_SET_HOOK(family_node_exists);
+    QLCG_SET_HOOK(governance_patrol_slot);
+    QLCG_SET_HOOK(crop_harvest_pending);
+    QLCG_SET_HOOK(camp_chair);
+    QLCG_SET_HOOK(camp_seat_occupied);
+    QLCG_SET_HOOK(annex_merge_detached);
+    QLCG_SET_HOOK(faction_needs_attention);
+    QLCG_SET_HOOK(construction_crew_masks);
+    QLCG_SET_HOOK(daily_labor);
+    QLCG_SET_HOOK(offer_harvest);
+    QLCG_SET_HOOK(mine_forecast);
+    QLCG_SET_HOOK(is_festival_day);
+    QLCG_SET_HOOK(appoint_priest);
+    QLCG_SET_HOOK(spend_away_food);
+    QLCG_SET_HOOK(starve_resident);
+    QLCG_SET_HOOK(reclaim_count);
+    QLCG_SET_HOOK(sync_population);
+    QLCG_SET_HOOK(caravan_site);
+    QLCG_SET_HOOK(temporary_site_at);
+    QLCG_SET_HOOK(caravan_flag_at);
+    QLCG_SET_HOOK(caravan_centers_advance);
+    QLCG_SET_HOOK(expedition_site_key);
+    QLCG_SET_HOOK(life_free);
+    QLCG_SET_HOOK(armies_revalidate);
+    QLCG_SET_HOOK(resolve_host_faction);
+    QLCG_SET_HOOK(life_clock);
+    QLCG_SET_HOOK(caravans_day);
+    QLCG_SET_HOOK(armies_day);
+    QLCG_SET_HOOK(armies_move_clock);
+    QLCG_SET_HOOK(life_step);
+    QLCG_SET_HOOK(life_calendar);
+    QLCG_SET_HOOK(caravan_follow);
+    QLCG_SET_HOOK(life_jump);
+    QLCG_SET_HOOK(life_write);
+    QLCG_SET_HOOK(armies_write);
+    QLCG_SET_HOOK(life_read);
+    QLCG_SET_HOOK(armies_read);
+    QLCG_SET_HOOK(armies_restore);
+    QLCG_SET_HOOK(family_reindex);
+    #undef QLCG_SET_HOOK
+}
+
+const QlcgWorldDollHooks *qlcg_world_doll_hooks(void) {
+    return &g_world_doll_hooks;
+}
 
 static bool reveal_spawn(MacroWorld *w) {
     if (w->opt.play_mode == PLAY_MODE_SURVIVAL && (!qlcg_world_flat(w) || (!w->opt.plane_x && !w->opt.plane_z))) {
@@ -100,10 +154,10 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     w->climate_zone   = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->basin          = (float *)calloc((size_t)N, sizeof(float));
     w->boundary       = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
-    w->points         = (float *)calloc((size_t)N * 3, sizeof(float));
-    w->areas          = (float *)calloc((size_t)N, sizeof(float));
-    w->neighbors      = (int32_t *)calloc((size_t)N * 8, sizeof(int32_t));
-    w->lengths        = (float *)calloc((size_t)N * 8, sizeof(float));
+    w->points         = malloc((size_t)N * 3 * sizeof(*w->points));
+    w->areas          = malloc((size_t)N * sizeof(*w->areas));
+    w->neighbors      = malloc((size_t)N * 8 * sizeof(*w->neighbors));
+    w->lengths        = malloc((size_t)N * 8 * sizeof(*w->lengths));
 
     w->uplift         = (float *)calloc((size_t)N, sizeof(float));
     w->rift           = (float *)calloc((size_t)N, sizeof(float));
@@ -132,9 +186,9 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     w->wetland_flag   = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->landform       = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
     w->chunk_type     = (int16_t *)calloc((size_t)N, sizeof(int16_t));
-    w->base_rgb       = (uint8_t *)calloc((size_t)N * 3, sizeof(uint8_t));
-    w->sat_rgb        = (uint8_t *)calloc((size_t)N * 3, sizeof(uint8_t));
-    w->shade          = (float *)calloc((size_t)N, sizeof(float));
+    w->base_rgb       = malloc((size_t)N * 3 * sizeof(*w->base_rgb));
+    w->sat_rgb        = malloc((size_t)N * 3 * sizeof(*w->sat_rgb));
+    w->shade          = malloc((size_t)N * sizeof(*w->shade));
 
     w->claim_faction  = (int16_t *)calloc((size_t)N, sizeof(int16_t));
     w->claim_type     = (uint8_t *)calloc((size_t)N, sizeof(uint8_t));
@@ -142,18 +196,30 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     w->river_cap      = MAX_RIVERS + MAX_MACRO_DELTAS;
     w->rivers         = (RiverSegment *)calloc((size_t)w->river_cap, sizeof(RiverSegment));
 
+    if (!w->points || !w->areas || !w->neighbors || !w->lengths ||
+        !w->base_rgb || !w->sat_rgb || !w->shade) {
+        qlcg_world_free(w);
+        return NULL;
+    }
+    qlcg_gen_progress_subspan(0, 300);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_TERRAIN, 50);
+    QlcgGenWorkers workers = { .lanes=qlcg_clampi(N/4096,1,qlcg_batch_worker_lanes()) };
+    if (workers.lanes>1) workers.pool=qlcg_frame_workers_create_n(workers.lanes);
     build_sphere_grid(w);
-    build_tectonics(w);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_TERRAIN, 200);
+    if (!qlcg_gen_tectonics(w,&workers)) goto failed;
     /* 山脊在抬升海平面之前叠加（对齐 base 顺序） */
     if(!qlcg_world_flat(w)) {
         qlcg_build_mountain_ridges(w);
         qlcg_apply_recipes(w);
     }
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_TERRAIN, 450);
     calibrate_sea_level(w);
     /* 取岛与河谷在海平面后、气候前（对齐 base） */
     if(!qlcg_world_flat(w)) qlcg_raise_macro_islands(w);
-    qlcg_macro_valleys(w);
-    solve_climate_and_hydrology(w);
+    qlcg_macro_valleys(w,&workers);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_TERRAIN, 650);
+    if (!solve_climate_and_hydrology(w)) goto failed;
     int mild=-1,warm=-1,dry[2]={-1,-1};
     /* 水文之后同步放大高度与湖面 */
     for (int i = 0; i < N; i++) {
@@ -189,16 +255,21 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
             if(warm>=0) w->temperature[warm]=21.0f;
         }
     }
-    qlcg_climate_zone_build(w);
+    qlcg_climate_zone_build_generated(w,&workers);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_TERRAIN, 950);
 
     /* 水文定稿后才允许建岛岸目录：之前不介入采样 */
     w->islands_ready = true;
+    qlcg_gen_progress_subspan(300, 550);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_CIV, 0);
     bool civ_ready=load_saved_state?build_initial_civilizations_for_load(w):build_initial_civilizations(w);
-    if (!civ_ready || !qlcg_caves_capture_geology(w) || (!load_saved_state && !qlcg_road_seed(w))) {
-        qlcg_world_free(w);
-        return NULL;
+    bool post_ok=civ_ready && qlcg_caves_capture_geology(w);
+    if (post_ok && !load_saved_state) {
+        qlcg_gen_progress_subspan(550, 980);
+        qlcg_gen_progress_report(QLCG_GEN_STAGE_ROADS, 0);
+        post_ok=qlcg_road_seed(w);
     }
-    if (!load_saved_state && !reveal_spawn(w)) {qlcg_world_free(w);return NULL;}
+    if (!post_ok || (!load_saved_state && !reveal_spawn(w))) goto failed;
 
     w->auto_events = true;
     if(w->spawn_cell<0)
@@ -210,16 +281,24 @@ static MacroWorld *generate_world(const WorldCreatorOptions *opt,struct RiverArc
     w->ice_state = qlcg_ice_world_create();
     if(w->opt.astronomy_enabled) w->astra_events=qlcg_astra_events_create(w->opt.seed);
     if(w->astra_events) w->astra_events->flat=qlcg_world_flat(w);
-    w->ice_forced_season = -1;
     w->precip = qlcg_precip_create(w);
     /* 选址采样缓存随舆图重建失效 */
     qlcg_source_rivers_free(w);
     qlcg_river_surface_free(w);
     qlcg_terrain_detail_free(w);
     w->gen_ms = qlcg_now_ms() - t0;
-    qlcg_world_rebuild_atlas_fields(w);
+    qlcg_gen_progress_subspan(980, 1000);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_ROADS, 500);
+    qlcg_world_rebuild_atlas_generated(w,&workers);
+    qlcg_frame_workers_free(workers.pool);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_ROADS, 1000);
     w->decor_ready=true;
     return w;
+
+failed:
+    qlcg_frame_workers_free(workers.pool);
+    qlcg_world_free(w);
+    return NULL;
 }
 
 MacroWorld *qlcg_world_generate_with_rivers(const WorldCreatorOptions *opt,struct RiverArchive *archive) {
@@ -273,7 +352,7 @@ bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
     qlcg_creator_set_progress(&w->opt,degree,depth);
     if (old_degree==qlcg_civ_progress(&w->opt) && old_depth==w->opt.polity_depth_max) return true;
     free(w->creator_links);w->creator_links=NULL;
-    qlcg_doll_life_free(w);
+    if (g_world_doll_hooks.life_free) g_world_doll_hooks.life_free(w);
     free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
     free(w->annex_owners);w->annex_owners=NULL;
     qlcg_chronicle_free(w);
@@ -290,7 +369,14 @@ bool qlcg_world_preview_progress(MacroWorld *w,double degree,int depth) {
     memset(w->civ_sites,0,sizeof(w->civ_sites));
     w->civ_generation=(QlcgCivGeneration){0};
     w->decor_ready=false;
-    bool ok=build_initial_civilizations(w) && qlcg_road_seed(w);
+    qlcg_gen_progress_subspan(0, 400);
+    qlcg_gen_progress_report(QLCG_GEN_STAGE_CIV, 0);
+    bool ok=build_initial_civilizations(w);
+    if (ok) {
+        qlcg_gen_progress_subspan(400, 1000);
+        qlcg_gen_progress_report(QLCG_GEN_STAGE_ROADS, 0);
+        ok=qlcg_road_seed(w);
+    }
     w->decor_ready=true;
     w->explored_count=0;
     if (!ok || !reveal_spawn(w)) return false;
@@ -304,7 +390,7 @@ void qlcg_world_free(MacroWorld *w) {
     qlcg_world_finish_preview(w);
     qlcg_road_free(w);
     qlcg_water_claims_free(w);
-    qlcg_doll_life_free(w);
+    if (g_world_doll_hooks.life_free) g_world_doll_hooks.life_free(w);
     free(w->polity_ties);w->polity_ties=NULL;w->polity_tie_count=0;
     free(w->annex_owners);w->annex_owners=NULL;
     qlcg_governance_free(w);

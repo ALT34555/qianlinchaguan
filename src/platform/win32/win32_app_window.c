@@ -7,7 +7,6 @@
 #include "app/app_state.h"
 #include "app/app_icon.h"
 #include "core/dev_tools.h"
-#include "systems/world/climate_season.h"
 #include "ui/pages/game/view_atlas_layers.h"
 #include <imm.h>
 
@@ -180,7 +179,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             }
 
             /* 指针锁定：偏移即增量，光标钉回中心 */
-            if (g_app.terrain.mouse_captured && g_app.view_mode == VIEW_MODE_TERRAIN) {
+            if (g_app.terrain.mouse_captured && g_app.view_mode == VIEW_MODE_3D) {
                 int cx = g_app.win_w / 2;
                 int cy = g_app.win_h / 2;
                 int ldx = mx - cx, ldy = my - cy;
@@ -197,7 +196,7 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             if (g_app.atlas.dragging && g_app.world) {
                 AtlasRenderer *ar = &g_app.atlas;
                 qlcg_atlas_drag(ar, g_app.world, mx - ar->last_vp_x, my - ar->last_vp_y, dx, dy);
-            } else if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN &&
+            } else if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D &&
                        g_app.ui.right_down && !game_scene_over_ui(&g_app.ui)) {
                 app_look_apply((float)dx * 0.0045f, -(float)dy * 0.0045f, 1.48f);
             }
@@ -250,13 +249,13 @@ LRESULT CALLBACK app_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
             }
             app_river_craft_pointer(true,true);
             if(g_app.river_craft.drawing) qlcg_platform_capture();
-            if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_ATLAS &&
+            if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_2D &&
                 !g_app.road_craft.active && (!g_app.river_craft.active||g_app.river_craft.tool==0) &&
                 g_app.atlas.eng_tool == ENG_TOOL_NONE && !game_atlas_over_ui(&g_app.ui)) {
                 g_app.atlas.dragging = true;
             }
             if (g_app.atlas.dragging || (g_app.screen == SCREEN_IN_GAME &&
-                g_app.view_mode == VIEW_MODE_ATLAS && g_app.atlas.layer_panel_open)) qlcg_platform_capture();
+                g_app.view_mode == VIEW_MODE_2D && g_app.atlas.layer_panel_open)) qlcg_platform_capture();
             return 0;
         }
         case WM_LBUTTONUP:

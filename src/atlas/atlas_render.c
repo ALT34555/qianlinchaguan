@@ -1,20 +1,21 @@
-#include "systems/world/world_lot.h"
-#include "systems/world/world_polity.h"
-#include "systems/world/world_town.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/world/settlement/world_town.h"
+#include "systems/world/world_coords.h"
 /* 舆图按存档顺序合成图层 */
 #include "atlas_view.h"
-#include "../systems/world/astronomy.h"
+#include "systems/world/astronomy/astronomy.h"
 #include "atlas_tiles.h"
 #include "atlas_rain.h"
 #include "atlas_vegetation.h"
-#include "../systems/world/world_infinite.h"
-#include "../systems/world/world_claims.h"
-#include "../systems/world/world_civ_economy.h"
-#include "../systems/world/climate_zone.h"
-#include "../ui/ui_widgets.h"
-#include "../ui/ui_sprite.h"
-#include "../systems/world/faction_naming.h"
-#include "../core/math_util.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/climate/climate_zone.h"
+#include "ui/ui_widgets.h"
+#include "ui/ui_sprite.h"
+#include "systems/civilization/faction_naming.h"
+#include "core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -152,7 +153,7 @@ static void draw_map_pass(const AtlasRenderer *ar, int id, float opacity, const 
         *textures_dirty=false;
     }
     glEnable(GL_BLEND);
-    if (id == LAYER_DAYLIGHT || id == LAYER_CONTOURS) glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+    if (id == LAYER_DAYLIGHT || id == LAYER_CONTOUR) glBlendFunc(GL_ZERO, GL_SRC_COLOR);
     else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUniform1i(qlcg_gl_uniform(ar->prog, "uLayerId"), id);
     glUniform1f(qlcg_gl_uniform(ar->prog, "uLayerOpacity"), opacity);
@@ -239,13 +240,7 @@ static void draw_chunk_labels(AtlasRenderer *ar,const MacroWorld *w,UiContext *u
     x0=(int)ceil(x0/(double)sx)*sx;
     z0=(int)ceil(z0/(double)sz)*sz;
     for (int z=z0;z<=z1;z+=sz) for (int x=x0;x<=x1;x+=sx) {
-        int cx=x;
-        if (!qlcg_world_flat(w) && w->equator_chunks>0) {
-            int width=w->equator_chunks;
-            cx=(x+width/2)%width;
-            if (cx<0) cx+=width;
-            cx-=width/2;
-        }
+        int cx=qlcg_world_chunk_wrap_x(w,x);
         draw_chunk_label(ar,w,ui,layer,vp,10*scale,cx,z);
     }
 }
@@ -319,9 +314,9 @@ static void render_viewport(AtlasRenderer *ar, const MacroWorld *w,
     double t0 = qlcg_time_ms();
 
     bool survival = w->opt.play_mode == PLAY_MODE_SURVIVAL;
-    if(qlcg_world_flat(w)) ar->planet_view=PLANET_VIEW_EQUIRECT;
+    if(qlcg_world_flat(w)) ar->planet_view=PLANET_VIEW_PROJECTION;
     if (survival) {
-        ar->planet_view = PLANET_VIEW_EQUIRECT;
+        ar->planet_view = PLANET_VIEW_PROJECTION;
         float local_zoom = qlcg_atlas_local_zoom(w, vp_w, vp_h);
         ar->zoom = ar->target_zoom = is_creator_preview ? local_zoom : fmaxf(ar->zoom, local_zoom);
         if (is_creator_preview)

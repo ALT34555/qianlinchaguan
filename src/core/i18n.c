@@ -1,6 +1,6 @@
 /* 内置词条与外置语言包 */
 #include "platform/platform.h"
-#include "i18n.h"
+#include "i18n_internal.h"
 #include "math_util.h"
 #include "locale_pack.h"
 #include "name_catalog.h"
@@ -9,14 +9,8 @@
 #include <stdlib.h>
 #include <ctype.h>
 
-typedef struct {
-    const char *key;
-    const char *zh;
-    const char *en;
-} BuiltinPair;
-
 /* 简体基准词条与英文译文 */
-static const BuiltinPair k_builtin[] = {
+const BuiltinPair qlcg_i18n_builtin[] = {
     { "civ.food", "粮草", "Provisions" },
     { "civ.materials", "建材", "Materials" },
     { "civ.energy", "能源", "Energy" },
@@ -688,7 +682,6 @@ static const BuiltinPair k_builtin[] = {
     { "inv.grid.used", "已用格数", "Slots used" },
     { "inv.heading.categories", "分类", "Categories" },
     { "inv.catalog.capacity", "随身行囊提供基础 5 × 8 格，背包另加容量。", "Pockets have 5 × 8 slots. Backpacks add storage." },
-    { "inv.catalog.pick", "点击物品卡即可领取。", "Select an item to take it." },
     { "controls.openInventory", "打开背包", "Open backpack" },
     { "settings.handControls", "山川操作", "Terrain controls" },
     { "settings.mouse.primary", "鼠标左键", "Left mouse button" },
@@ -713,7 +706,6 @@ static const BuiltinPair k_builtin[] = {
     { "inv.sort", "整理口袋", "Sort" },
     { "inv.eat", "食用", "Eat" },
     { "inv.autoEat", "自动食用", "Auto-eat" },
-    { "inv.catalog.hint", "选择物品即可领取", "Select an item to take it." },
     { "inv.move.hint", "点击或拖动，可在装备、挂点和口袋间移动物品", "Click or drag to move items between equipment, hooks, and pockets." },
     { "inv.move.invalid", "无法放置，请检查物品尺寸或槽位类型", "Does not fit this space or slot." },
     { "inv.move.pack", "无法换包，请先移走超出新容量的物品", "Move excess items before switching backpacks." },
@@ -933,7 +925,12 @@ static const BuiltinPair k_builtin[] = {
     { "creator.preset.habitable",       "宜居",                         "Habitable" },
     { "creator.preset.archipelago",     "群岛",                         "Archipelago" },
     { "creator.preset.redhot",          "红热",                         "Red Hot" },
-    { "creator.preset.hint",            "选定星球后会立刻生成一张新舆图。", "Selecting a planet immediately generates a new atlas." },
+    { "creator.updateAtlas",            "更新舆图",                     "Update Atlas" },
+    { "creator.gen.terrain",            "地形与水文",                   "Terrain & Hydrology" },
+    { "creator.gen.civ",                "文明与聚落",                   "Civilizations & Settlements" },
+    { "creator.gen.roads",              "道路网络",                     "Road Network" },
+    { "creator.gen.sea",                "领海划界",                     "Maritime Borders" },
+    { "creator.gen.prepare",            "准备进入世界",                 "Preparing World" },
     { "creator.generationMode",         "地形生成规则",                 "Terrain generation rule" },
     { "creator.macroClimate",           "气候规则",                     "Climate rule" },
     { "creator.equatorGrid",            "赤道网格",                     "Equator grid" },
@@ -2045,7 +2042,8 @@ static const BuiltinPair k_builtin[] = {
     { "calendar.season.3", "冬", "Winter" },
 };
 
-#define BUILTIN_COUNT ((int)(sizeof(k_builtin) / sizeof(k_builtin[0])))
+#define BUILTIN_COUNT ((int)(sizeof(qlcg_i18n_builtin) / sizeof(qlcg_i18n_builtin[0])))
+const int qlcg_i18n_builtin_count = BUILTIN_COUNT;
 enum { BUILTIN_INDEX_SIZE = 2 * BUILTIN_COUNT + 1 };
 static const BuiltinPair *g_builtin_index[BUILTIN_INDEX_SIZE];
 static bool g_builtin_index_ready;
@@ -2060,8 +2058,8 @@ static size_t builtin_slot(const char *key) {
 static void index_builtins(void) {
     if (g_builtin_index_ready) return;
     for (int i=0;i<BUILTIN_COUNT;i++) {
-        size_t slot=builtin_slot(k_builtin[i].key);
-        if (!g_builtin_index[slot]) g_builtin_index[slot]=k_builtin+i;
+        size_t slot=builtin_slot(qlcg_i18n_builtin[i].key);
+        if (!g_builtin_index[slot]) g_builtin_index[slot]=qlcg_i18n_builtin+i;
     }
     g_builtin_index_ready=true;
 }
@@ -2069,7 +2067,7 @@ static void index_builtins(void) {
 static const BuiltinPair *builtin_pair(const char *key) {
     if (g_builtin_index_ready) return g_builtin_index[builtin_slot(key)];
     for (int i=0;i<BUILTIN_COUNT;i++)
-        if (!strcmp(k_builtin[i].key,key)) return k_builtin+i;
+        if (!strcmp(qlcg_i18n_builtin[i].key,key)) return qlcg_i18n_builtin+i;
     return NULL;
 }
 
@@ -2143,7 +2141,7 @@ static int pack_compare(const void *a, const void *b) {
     return qlcg_stricmp(((const QlLocalePack *)a)->meta.code, ((const QlLocalePack *)b)->meta.code);
 }
 
-static int next_format_arg(const char **text) {
+int qlcg_i18n_next_format_arg(const char **text) {
     const char *p = *text;
     while ((p = strchr(p, '%')) != NULL) {
         ++p;
@@ -2178,12 +2176,12 @@ static int next_format_arg(const char **text) {
     return 0;
 }
 
-static bool same_format_args(const char *source, const char *translation, int arg) {
+bool qlcg_i18n_same_format_args(const char *source, const char *translation, int arg) {
     do {
-        if (next_format_arg(&translation) != arg) return false;
-        arg = next_format_arg(&source);
+        if (qlcg_i18n_next_format_arg(&translation) != arg) return false;
+        arg = qlcg_i18n_next_format_arg(&source);
     } while (arg > 0);
-    return arg == 0 && next_format_arg(&translation) == 0;
+    return arg == 0 && qlcg_i18n_next_format_arg(&translation) == 0;
 }
 
 /* 扫描时剔除参数不匹配的译文 */
@@ -2193,10 +2191,10 @@ static void validate_pack_ui(JsVal *ui) {
         const BuiltinPair *pair = key ? builtin_pair(key) : NULL;
         if (!pair) continue;
         const char *source = pair->zh;
-        int arg = next_format_arg(&source);
+        int arg = qlcg_i18n_next_format_arg(&source);
         if (arg <= 0) continue;
         const char *translation = qlcg_js_str(ui->items[j], NULL);
-        if (translation && !same_format_args(source, translation, arg)) {
+        if (translation && !qlcg_i18n_same_format_args(source, translation, arg)) {
             qlcg_js_free(ui->items[j]);
             ui->items[j] = NULL;
         }
@@ -2296,24 +2294,20 @@ int qlcg_i18n_get_index(void) {
     return g_cur_idx;
 }
 
-typedef struct {
-    const char *simplified;
-    const char *traditional;
-} ZhSpelling;
-
 /* 按简体原文的 UTF-8 字节排序 */
-static const ZhSpelling k_zh_hant[] = {
+const ZhSpelling qlcg_i18n_zh_hant[] = {
 #include "zh_hant.inc"
 };
+const size_t qlcg_i18n_zh_hant_count = sizeof(qlcg_i18n_zh_hant) / sizeof(*qlcg_i18n_zh_hant);
 
-static int compare_spelling(const void *key, const void *entry) {
+int qlcg_i18n_compare_spelling(const void *key, const void *entry) {
     return strcmp(key, ((const ZhSpelling *)entry)->simplified);
 }
 
 static const char *traditional_spelling(const char *text) {
     if (!text || !*text) return text;
-    const ZhSpelling *match = bsearch(text, k_zh_hant, sizeof(k_zh_hant) / sizeof(*k_zh_hant),
-                                      sizeof(*k_zh_hant), compare_spelling);
+    const ZhSpelling *match = bsearch(text, qlcg_i18n_zh_hant, qlcg_i18n_zh_hant_count,
+                                      sizeof(*qlcg_i18n_zh_hant), qlcg_i18n_compare_spelling);
     return match ? match->traditional : text;
 }
 

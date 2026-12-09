@@ -2,7 +2,7 @@
 #define QLCG_TERRAIN_WATERFALL_MESH_H
 
 #include "terrain_view.h"
-#include "systems/world/world_caves.h"
+#include "systems/world/caves/world_caves.h"
 
 typedef struct {
     float x,y,z,across,travel,side,strength,air,impact,pool,darkness;

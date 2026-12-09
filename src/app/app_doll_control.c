@@ -1,13 +1,14 @@
 #include "app_state.h"
-#include "systems/world/world_caves.h"
-#include "systems/dolls/doll_caravan.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/world_coords.h"
+#include "systems/operations/ops_caravan.h"
 #include "systems/dolls/doll_social.h"
 #include "app_doll_control.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_civ_economy.h"
+#include "systems/civilization/world_civ_economy.h"
 #include "terrain3d/terrain_dolls.h"
-#include "systems/world/world_settlement.h"
-#include "systems/world/surface_stream.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/surface/surface_stream.h"
 
 static struct {
     TerrainDollRef host;
@@ -46,7 +47,7 @@ const char *app_doll_controlled_name(void) {
     return qlcg_i18n_content_text(type?qlcg_doll_profession_name(type):qlcg_doll_role_name(r->role));
 }
 static bool nearby(TerrainDollRef ref,float pose[5]) {
-    if (g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_TERRAIN || !g_app.region ||
+    if (g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_3D || !g_app.region ||
         !qlcg_terrain_doll_pose(&g_app.terrain,g_app.region,g_app.world,&ref,pose)) return false;
     TerrainRenderer *tr=&g_app.terrain;
     float dx=pose[0]-tr->x,dz=pose[2]-tr->z;
@@ -130,7 +131,7 @@ void app_doll_sync_pose(void) {
     MacroWorld *home;int f;
     QlcgDollLifeResident *r=app_doll_lookup(control.host,&home,&f);
     if (!r || !g_app.region) return;
-    if (g_app.view_mode!=VIEW_MODE_TERRAIN) {r->active_motion=false;return;}
+    if (g_app.view_mode!=VIEW_MODE_3D) {r->active_motion=false;return;}
     TerrainRenderer *tr=&g_app.terrain;
     float height=body_height(home,f,r);
     if (tr->controlled_doll_height>0) tr->y+=(height-tr->controlled_doll_height)*.94f;
@@ -152,7 +153,7 @@ void app_doll_sync_pose(void) {
     r->indoor=isfinite(qlcg_settlement_ceiling(g_app.region,tr->x,tr->z,tr->y,tr->y+10,.05f));
     if (f>=0 && home==g_app.world) {
         r->x=r->wx-home->factions[f].wx;r->z=r->wz-home->factions[f].wz;
-        if (!qlcg_world_flat(home) && home->circumference>0) r->x=remainderf(r->x,home->circumference);
+        r->x=qlcg_world_dx_f(home,r->x);
     }
 }
 static void reset_control_input(void) {
@@ -236,7 +237,7 @@ static void leave_body(bool write_bag) {
 static void observe_here(bool write_bag) {
     leave_body(write_bag);
     g_app.world->inventory=(Inventory){0};
-    if (g_app.view_mode==VIEW_MODE_ATLAS && g_app.region) {
+    if (g_app.view_mode==VIEW_MODE_2D && g_app.region) {
         g_app.player_cx=g_app.region->center_cx;g_app.player_cz=g_app.region->center_cz;
         qlcg_atlas_center_on(&g_app.atlas,g_app.world,g_app.region->center_x+g_app.terrain.x,
                              g_app.region->center_z+g_app.terrain.z,true);
@@ -286,7 +287,7 @@ static bool bind_body(TerrainDollRef ref,bool move,const float near_pose[5]) {
         if (near_pose) tr->y=near_pose[1]+height*.94f;
         tr->yaw=near_pose?near_pose[3]:r->yaw;tr->pitch=0;tr->flying=false;
         tr->vx=tr->vy=tr->vz=tr->step_offset=tr->crouch_offset=0;tr->on_ground=true;
-        g_app.view_mode=VIEW_MODE_TERRAIN;
+        g_app.view_mode=VIEW_MODE_3D;
     }
     control.host=ref;qlcg_doll_life_set_controlled(home,f,r->id,true);
     qlcg_world_set_active_host(g_app.world,ref);
@@ -322,7 +323,7 @@ bool app_doll_remote(TerrainDollRef ref) {
         }
     }
     bool ok=bind_body(ref,true,NULL);
-    if (ok) g_app.view_mode=VIEW_MODE_TERRAIN;
+    if (ok) g_app.view_mode=VIEW_MODE_3D;
     return ok;
 }
 bool app_doll_release(void) {

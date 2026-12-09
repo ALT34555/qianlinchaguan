@@ -1,13 +1,12 @@
 /* 主河水位与地形纵剖面 */
 #include "hydrology_river_internal.h"
-#include "../surface_internal.h"
-#include "../surface_detail.h"
+#include "systems/world/surface/surface_detail.h"
 #include <stdlib.h>
 
 RiverGround qlcg_river_curve_ground(void *context,double arc) {
     GroundContext *g=context; Point p=qlcg_river_curve_position(g->c,arc),q=qlcg_frame_coordinates(&g->c->frame,p.x,p.z);
-    double h=qlcg_river_archive_terrain(g->w)>=5?qlcg_natural_base_height(g->w,q.x,q.z):
-        qlcg_sample_natural_height(g->w,q.x,q.z);
+    double h=qlcg_natural_base_height(g->w,q.x,q.z);
+
     int i=qlcg_world_cell_at_wxz(g->w,(float)q.x,(float)q.z);
     int sea=g->w->water[i]==1 || (g->c->sea_mouth && h<=0);
     double lake=NAN;
@@ -35,7 +34,7 @@ double qlcg_river_head_receiver_level(const MacroWorld *w,const RiverCurve *c,do
 
 static int head_profile(const MacroWorld *w,RiverCurve *c) {
     if(!ensure_ground(w,c)) return 0;
-    if(qlcg_river_archive_terrain(w)>=9&&!c->edit_mode&&!c->fixed_water) {
+    if(!c->edit_mode&&!c->fixed_water) {
         double previous=INFINITY;
         for(int k=0;k<c->profile.count;k++) {
             c->profile.levels[k]=(float)fmin(previous,c->profile.levels[k]);previous=c->profile.levels[k];

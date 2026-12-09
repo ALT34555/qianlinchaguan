@@ -1,6 +1,7 @@
 /* 色带：同 ramp()，线性插值 256 级 */
-#include "gen_palette.h"
-#include "../../../core/math_util.h"
+#include "systems/world/gen/gen_palette.h"
+#include "core/math_util.h"
+#include "core/sync_util.h"
 #include <math.h>
 #include <string.h>
 
@@ -8,7 +9,6 @@ typedef struct { float t; uint8_t c[3]; } RampStop;
 
 static uint8_t g_land[768];
 static uint8_t g_water[768];
-static int g_ready = 0;
 
 static void build_ramp(const RampStop *stops, int n, uint8_t *out) {
     for (int i = 0; i < 256; i++) {
@@ -24,8 +24,7 @@ static void build_ramp(const RampStop *stops, int n, uint8_t *out) {
     }
 }
 
-static void ensure_ready(void) {
-    if (g_ready) return;
+static void build_palette(void) {
     static const RampStop LAND[] = {
         { 0.00f, { 226, 231, 214 } }, { 0.18f, { 199, 209, 178 } },
         { 0.36f, { 166, 183, 140 } }, { 0.52f, { 146, 163, 124 } },
@@ -40,7 +39,11 @@ static void ensure_ready(void) {
     };
     build_ramp(LAND, (int)(sizeof(LAND) / sizeof(LAND[0])), g_land);
     build_ramp(WATER, (int)(sizeof(WATER) / sizeof(WATER[0])), g_water);
-    g_ready = 1;
+}
+
+static QlcgOnce palette_once = QLCG_ONCE_INIT;
+static void ensure_ready(void) {
+    qlcg_once(&palette_once, build_palette);
 }
 
 int qlcg_elevation_ramp(float height) {

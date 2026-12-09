@@ -23,11 +23,13 @@ static const char *PROP_VS_SRC =
     "uniform float uTime;\n"
     "uniform float uWind;\n"
     "uniform bool uBuildingSurfaces;\n"
+    "uniform int uRelative;\n"
     "uniform vec3 uCamPos;uniform vec2 uFogRange;\n"
     "flat out int vBuildingMaterial,vSurfaceMaterial,vSurfaceKind,vSurfaceTexture;\n"
     "out vec3 vSurfacePos;flat out vec4 vMaterialResponse;flat out float vTextureDepth;out float vSurfaceOpacity;\n"
     "flat out float vPolishedGlass;\n"
     "out vec3 vPos;\n"
+    "out vec3 vRelPos;\n"
     "out vec3 vCol;\n"
     "out vec3 vShadowPos;\n"
     "out vec3 vShadowNearPos;\n"
@@ -64,7 +66,9 @@ static const char *PROP_VS_SRC =
     "    vShadowPos = uBuildingSurfaces ? (uShadowVP * vec4(rp, 1.0)).xyz * .5 + .5 : vec3(0.0);\n"
     "    vShadowNearPos = uBuildingSurfaces ? (uShadowNearVP * vec4(rp, 1.0)).xyz * .5 + .5 : vec3(0.0);\n"
     "    vAim = (uAimTarget.w < 1.5 || workbench) ? qlcgAimMatch(iPos) : 0.0;\n"
-    "    gl_Position = uMVP * vec4(rp, 1.0);\n"
+    "    vec3 rel = uRelative != 0 ? (rp - uCamPos) : rp;\n"
+    "    vRelPos = rp - uCamPos;\n"
+    "    gl_Position = uMVP * vec4(rel, 1.0);\n"
     "}\n";
 
 #define QLCG_BLD_ROW(tex,uv0,dStep,d0,wx,yOff,dyOff) \
@@ -88,6 +92,7 @@ static const char *PROP_FS_SRC =
     QLCG_BUILDING_FRAG_INPUTS
 #include "building_surface_shader.inc"
     "in vec3 vPos;\n"
+    "in vec3 vRelPos;\n"
     QLCG_FACET_NORMAL
     "in vec3 vCol;\n"
     "in vec3 vShadowPos;\n"
@@ -109,20 +114,17 @@ static const char *PROP_FS_SRC =
     "out vec4 FragColor;\n"
     QLCG_ENHANCED_PROP_LIGHTING
 #include "building_lighting_shader.inc"
-    /* 纹素中心纠偏并 4x4 盒滤 */
+    /* 硬件线性 4x4 B 样条平滑滤波 */
     "bool qlcgBuildingShadowSetup(vec3 sc,vec3 dx,vec3 dy,float bias,out vec2 uv0,out vec2 dStep,out float d0,out vec4 wx,out vec4 wy){\n"
     "    vec2 crossTerms=vec2(dx.x*dy.y,dx.y*dy.x);\n"
     "    float det=crossTerms.x-crossTerms.y;\n"
     "    if(abs(det)<=1e-5*(abs(crossTerms.x)+abs(crossTerms.y)))return false;\n"
     "    vec2 slope=vec2(dx.z*dy.y-dx.y*dy.z,dx.x*dy.z-dx.z*dy.x)/det;\n"
-    "    dStep=clamp(slope*uShadowTexel,vec2(-.008),vec2(.008));\n"
-    "    vec2 cSlope=dStep/uShadowTexel;\n"
-    "    vec2 cell=sc.xy/uShadowTexel-.5;\n"
-    "    vec2 base=floor(cell),f=cell-base;\n"
-    "    wx=vec4(1.0-f.x,1.0,1.0,f.x)/3.0;\n"
-    "    wy=vec4(1.0-f.y,1.0,1.0,f.y)/3.0;\n"
-    "    uv0=(base-.5)*uShadowTexel;\n"
-    "    d0=sc.z+dot(cSlope,uv0-sc.xy)-bias;\n"
+    "    dStep=clamp(slope*uShadowTexel,vec2(-.004),vec2(.004));\n"
+    "    wx=vec4(.125,.375,.375,.125);\n"
+    "    wy=vec4(.125,.375,.375,.125);\n"
+    "    uv0=sc.xy-1.5*uShadowTexel;\n"
+    "    d0=sc.z-1.5*(dStep.x+dStep.y)-bias-.5*min(abs(dStep.x)+abs(dStep.y),bias*4.0);\n"
     "    return true;\n"
     "}\n"
     "float qlcgBuildingShadow(float diffuse,vec3 face){\n"
@@ -171,7 +173,7 @@ static const char *PROP_FS_SRC =
     "    return mix(through*tint,surface,clamp(opacity+rim*vMaterialResponse.y*.30,0.0,1.0));\n"
     "}\n"
     "void main() {\n"
-    "    vec3 face=qlcgFacetNormal(vPos);\n"
+    "    vec3 face=qlcgFacetNormal(vRelPos);\n"
     "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
     "    if(zoneMaterial==0)discard;\n"
     "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,face,uSunDir),1.0);return;}\n"
@@ -182,7 +184,7 @@ static const char *PROP_FS_SRC =
     "    vec3 N = face;\n"
     "    if(vSurfaceKind==2 && !gl_FrontFacing)N=-N;\n"
     "    float diff = max(dot(N, uSunDir), 0.0);\n"
-    "    vec3 toCam = uCamPos - vPos;\n"
+    "    vec3 toCam = -vRelPos;\n"
     "    float dist2 = dot(toCam, toCam);\n"
     "    float invDist = inversesqrt(max(dist2, 1e-12));\n"
     "    float dist = dist2 * invDist;\n"
@@ -196,7 +198,7 @@ static const char *PROP_FS_SRC =
     "        vec3 albedo;\n"
     "        if(vTextureDepth>0.0){\n"
     "            float pattern;\n"
-    "            N=qlcgFinishNormal(N,vPos,vSurfacePos,vSurfaceTexture,vTextureDepth,pattern);\n"
+    "            N=qlcgFinishNormal(N,vRelPos,vSurfacePos,vSurfaceTexture,vTextureDepth,pattern);\n"
     "            albedo=vCol*(1.0+pattern*style.x);\n"
     "        }else{\n"
     "            albedo=qlcgFinishAlbedo(vCol,vSurfaceTexture,vSurfacePos,style.x);\n"
@@ -250,12 +252,15 @@ static const char *FLAG_VS_SRC =
     "uniform mat4  uShadowNearVP;\n"
     "uniform float uTime;\n"
     "uniform float uEnable;\n"
+    "uniform vec3  uCamPos;\n"
+    "uniform int   uRelative;\n"
     "uniform vec2  uFlagMats;\n"
     "uniform vec4  uFlagPoleResp,uFlagClothResp,uFlagMeta;\n"
     "flat out int vBuildingMaterial,vSurfaceMaterial,vSurfaceKind,vSurfaceTexture;\n"
     "out vec3 vSurfacePos;flat out vec4 vMaterialResponse;flat out float vTextureDepth;out float vSurfaceOpacity;\n"
     "flat out float vPolishedGlass;\n"
     "out vec3 vPos;\n"
+    "out vec3 vRelPos;\n"
     "out vec3 vCol;\n"
     "out vec3 vShadowPos;\n"
     "out vec3 vShadowNearPos;\n"
@@ -284,7 +289,9 @@ static const char *FLAG_VS_SRC =
     "    vSurfaceOpacity=1.0;\n"
     "    vShadowPos=(uShadowVP * vec4(rp, 1.0)).xyz * .5 + .5;\n"
     "    vShadowNearPos=(uShadowNearVP * vec4(rp, 1.0)).xyz * .5 + .5;\n"
-    "    gl_Position = uMVP * vec4(rp, 1.0);\n"
+    "    vec3 rel = uRelative != 0 ? (rp - uCamPos) : rp;\n"
+    "    vRelPos = rp - uCamPos;\n"
+    "    gl_Position = uMVP * vec4(rel, 1.0);\n"
     "}\n";
 
 static const char *PLANT_VS_SRC =
@@ -304,6 +311,7 @@ static const char *PLANT_VS_SRC =
     "uniform float uEnable;\n"
     "uniform vec3  uCamPos;\n"
     "out vec3 vPos;\n"
+    "out vec3 vRelPos;\n"
     "out vec3 vCol;\n"
     "flat out float vCaveSky;\n"
     QLCG_INSTANCED_PLANT_WIND
@@ -315,7 +323,9 @@ static const char *PLANT_VS_SRC =
     "    vCaveSky = level <= -2.0 ? -level - 2.0 : -1.0;\n"
     "    vCol = level < 0.0 && vCaveSky < 0.0 ? mix(aCol,vec3(.31,.175,.075),.68) : aCol;\n"
     "    vAim = qlcgAimMatch(iPos);\n"
-    "    gl_Position = uMVP * vec4(rotated + (iPos - uCamPos), 1.0);\n"
+    "    vec3 rel = rotated + (iPos - uCamPos);\n"
+    "    vRelPos = rel;\n"
+    "    gl_Position = uMVP * vec4(rel, 1.0);\n"
     "}\n";
 
 static const char *PLANT_FS_SRC =
@@ -323,6 +333,7 @@ static const char *PLANT_FS_SRC =
     QLCG_EQUIPMENT_VISION
     QLCG_BUILD_ZONE_SHADER
     "in vec3 vPos;\n"
+    "in vec3 vRelPos;\n"
     QLCG_FACET_NORMAL
     "in vec3 vCol;\n"
     "flat in float vCaveSky;\n"
@@ -338,7 +349,7 @@ static const char *PLANT_FS_SRC =
     "out vec4 FragColor;\n"
     QLCG_ENHANCED_PROP_LIGHTING
     "void main() {\n"
-    "    vec3 N=qlcgFacetNormal(vPos);\n"
+    "    vec3 N=qlcgFacetNormal(vRelPos);\n"
     "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
     "    if(zoneMaterial==0)discard;\n"
     "    if(zoneMaterial<7){FragColor=vec4(qlcgBuildClay(zoneMaterial,N,uSunDir),1.0);return;}\n"
@@ -381,6 +392,7 @@ static const char *FAR_VS_SRC =
     "uniform float uNow;\n"
     "out vec2  vUV,vBuildPosition;\n"
     "out vec3  vPos;\n"
+    "out vec3  vRelPos;\n"
     "out float vShade;\n"
     "out float vDist;\n"
     "out float vFade;\n"
@@ -397,6 +409,7 @@ static const char *FAR_VS_SRC =
     "    vDist = length(p);\n"
     "    float f = clamp((uNow - iBirth) / 0.25, 0.0, 1.0);\n"
     "    vFade = f * f * (3.0 - 2.0 * f);\n"
+    "    vRelPos = p;\n"
     "    gl_Position = uMVP * vec4(p, 1.0);\n"
     "}\n";
 
@@ -407,6 +420,7 @@ static const char *FAR_FS_SRC =
     QLCG_FACET_NORMAL
     "in vec2  vUV,vBuildPosition;\n"
     "in vec3  vPos;\n"
+    "in vec3  vRelPos;\n"
     "in float vShade;\n"
     "in float vDist;\n"
     "in float vFade;\n"
@@ -425,7 +439,7 @@ static const char *FAR_FS_SRC =
     "    return fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));\n"
     "}\n"
     "void main() {\n"
-    "    vec3 face=qlcgFacetNormal(vPos);\n"
+    "    vec3 face=qlcgFacetNormal(vRelPos);\n"
     "    vec4 t = texture(uAtlas, vUV);\n"
     "    float a = t.a * vFade;\n"
     "    vec3 rgb = t.rgb / max(t.a, 0.25);\n"

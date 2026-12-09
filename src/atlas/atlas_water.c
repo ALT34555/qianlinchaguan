@@ -1,9 +1,9 @@
 #include "atlas_view.h"
 #include "systems/world/hydrology/hydrology_lakes.h"
-#include "systems/world/surface_macro.h"
+#include "systems/world/surface/surface_macro.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_polity.h"
-#include "systems/world/world_water_claims.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/world/water/world_water_claims.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>

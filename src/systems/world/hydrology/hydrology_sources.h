@@ -2,7 +2,7 @@
 #define QLCG_HYDROLOGY_SOURCES_H
 #include "hydrology_types.h"
 #include "hydrology_channel.h"
-#include "../surface_frame.h"
+#include "systems/world/surface/surface_frame.h"
 #include "hydrology_vectors.h"
 #include "hydrology_junction.h"
 #include "hydrology_headwater.h"
@@ -14,7 +14,7 @@
 #define SOURCE_TARGET_POOL 3
 #define SOURCE_TARGET_CONTINUATION 4
 #define SOURCE_FORM_COUNT 24
-#define SOURCE_LEGACY_FORM_COUNT 16
+#define SOURCE_OPEN_FORM_COUNT 16
 #define SOURCE_POOL_FORM_BASE 16
 #define SOURCE_POOL_FORM_COUNT 8
 #define SOURCE_PROFILE_LIMIT 14

@@ -1,0 +1,2 @@
+{{"house_0006_room_1_const","苇束竹骨工地",&site_meshes[8],{8,0,8},{-3.94,0,-3.94},{3.94,2.813923,3.94},site_extension_8_s,2,site_extension_8_d,1,"house_0006","house_0006_room_1_const",QLCG_BUILDING_ROOM,&house_0006_construction_collision,43,0,site_extension_8_materials,26,1},293566,4751,6843},
+{{"house_0006_yard_1_const","竹林放线工地",&site_meshes[9],{8,0,8},{-3.21,0,-2.98},{3.45553,0.968,2.799},site_extension_9_s,3,site_extension_9_d,1,"house_0006","house_0006_yard_1_const",QLCG_BUILDING_YARD,&house_0006_construction_collision,22,0,site_extension_9_materials,16,44},364264,1721,2616},

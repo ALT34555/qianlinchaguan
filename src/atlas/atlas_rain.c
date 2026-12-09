@@ -1,7 +1,7 @@
 /* 舆图雨云：读降水场出纹理 */
 #include "atlas_rain.h"
-#include "../systems/world/precip.h"
-#include "../core/math_util.h"
+#include "systems/world/climate/precip.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 

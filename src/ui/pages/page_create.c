@@ -6,7 +6,7 @@
 #include "game/view_atlas_layers.h"
 #include "systems/calendar/lunar_calendar.h"
 #include <stdlib.h>
-#include "systems/world/faction_naming.h"
+#include "systems/civilization/faction_naming.h"
 #include "systems/world/world_infinite.h"
 
 void creator_label(UiContext *ui, float x, float y, const char *text, uint32_t color) {
@@ -105,7 +105,54 @@ static void creator_date_inputs(UiLayout *L, WorldCreatorOptions *opt, int moder
     L->cursor += h + L->row_gap;
 }
 
+static const char *creator_stage_label(QlcgGenStage stage) {
+    switch (stage) {
+        case QLCG_GEN_STAGE_CIV:     return tr("creator.gen.civ");
+        case QLCG_GEN_STAGE_ROADS:   return tr("creator.gen.roads");
+        case QLCG_GEN_STAGE_SEA:     return tr("creator.gen.sea");
+        case QLCG_GEN_STAGE_PREPARE: return tr("creator.gen.prepare");
+        case QLCG_GEN_STAGE_TERRAIN:
+        default:                     return tr("creator.gen.terrain");
+    }
+}
+
+static void draw_creator_progress_card(UiContext *ui, float cx, float cy, float card_w,
+                                       QlcgGenStage stage, float frac) {
+    float z = ui->met.size, sc = ui->met.scale;
+    float px = 12.0f * sc;
+    float lh = ui_line_height(UI_FACE_BODY, px);
+    float pad_x = 16.0f * z, pad_y = 14.0f * z;
+    float bar_h = qlcg_maxf(6.0f * z, 4.0f);
+    float gap = 8.0f * z;
+    float card_h = pad_y * 2.0f + lh + gap + bar_h;
+    float x = cx - card_w * 0.5f, y = cy - card_h * 0.5f;
+    float f = qlcg_clampf(frac, 0.0f, 1.0f);
+    int pct = qlcg_clampi((int)roundf(f * 100.0f), 0, 100);
+    char pct_text[16];
+    snprintf(pct_text, sizeof(pct_text), "%d%%", pct);
+    ui_draw_rect(ui, x, y, card_w, card_h, tk_of(ui, QL_SURFACE));
+    ui_draw_border(ui, x, y, card_w, card_h, 1.0f, tk_of(ui, QL_LINE_SOFT));
+    float inner_x = x + pad_x, inner_w = qlcg_maxf(20.0f, card_w - pad_x * 2.0f);
+    float pct_w = (float)ui_text_width_px(ui, UI_FACE_MONO, px, false, pct_text);
+    ui_draw_text_ellipsis(ui, UI_FACE_BODY, px, false, inner_x, y + pad_y,
+                          qlcg_maxf(12.0f, inner_w - pct_w - 8.0f * z), 0,
+                          creator_stage_label(stage), tk_of(ui, QL_INK));
+    ui_draw_text_px(ui, UI_FACE_MONO, px, false, inner_x + inner_w - pct_w, y + pad_y,
+                    pct_text, tk_of(ui, QL_INK_2));
+    float bar_y = y + pad_y + lh + gap;
+    ui_draw_rect(ui, inner_x, bar_y, inner_w, bar_h, tk_of(ui, QL_SURFACE_HI));
+    if (pct > 0) ui_draw_rect(ui, inner_x, bar_y, inner_w * f, bar_h, tk_of(ui, QL_PRIMARY_UI));
+    ui_draw_border(ui, inner_x, bar_y, inner_w, bar_h, 1.0f, tk_of(ui, QL_LINE_FAINT));
+}
+
 static void draw_world_creator(UiContext *ui) {
+    bool job_active = app_creator_job_active();
+    bool job_entering = app_creator_job_entering();
+    QlcgGenStage job_stage = QLCG_GEN_STAGE_NONE;
+    float job_frac = 0.0f;
+    bool job_show = app_creator_job_visible(&job_stage, &job_frac);
+    bool saved_input_blocked = ui->input_blocked;
+    if (job_entering) ui->input_blocked = true;
     float z  = ui->met.size;
     float sc = ui->met.scale;
     UiRect page = draw_page_shell(ui);
@@ -117,7 +164,6 @@ static void draw_world_creator(UiContext *ui) {
     int tab_count = leisure ? 3 : 2;
     if (g_app.creator_tab >= tab_count) g_app.creator_tab = 0;
     int next_tab = g_app.creator_tab;
-    bool need_regen=false;
     QlLocalTime now={0};
     qlcg_platform_local_time(&now);
     if (now.year<1 || now.month<1 || now.month>12 || now.day<1 || now.day>31)
@@ -148,10 +194,14 @@ static void draw_world_creator(UiContext *ui) {
     ui_draw_text_ellipsis(ui, UI_FACE_DISPLAY, hpx, false, page.x,
                           page.y + (top_h - hlh) * 0.5f,
                           qlcg_maxf(40.0f, page.w - back_w - 12.0f * z), 0, head, tk_of(ui, QL_INK));
-    if (ui_btn(ui, page.x + page.w - back_w, page.y + (top_h - back_h) * 0.5f,
+    if (!job_entering && ui_btn(ui, page.x + page.w - back_w, page.y + (top_h - back_h) * 0.5f,
                back_w, back_h, s_back, BTN_GHOST, false, bpx, false)) {
-        g_app.screen = SCREEN_PLAY_MODE_SELECT;
+        g_app.screen = SCREEN_CREATE_MODE;
+        ui->input_blocked = saved_input_blocked;
         return;
+    } else if (job_entering) {
+        ui_btn(ui, page.x + page.w - back_w, page.y + (top_h - back_h) * 0.5f,
+               back_w, back_h, s_back, BTN_GHOST, false, bpx, false);
     }
 
     float fbtn_h = ui_ctl_height(34.0f * z, 15.0f * sc);
@@ -225,10 +275,7 @@ static void draw_world_creator(UiContext *ui) {
         int picked = ui_layout_segments(&L, pnames, 5, active_order, 12.0f * sc);
         if (picked >= 0 && picked < 5) {
             qlcg_apply_world_preset(opt, (WorldPresetId)ORDER[picked]);
-            need_regen = true;
         }
-
-        ui_layout_note(&L, tr("creator.preset.hint"), true);
 
         } else ui_layout_note(&L,tr("creator.infinite.home"),true);
 
@@ -289,7 +336,6 @@ static void draw_world_creator(UiContext *ui) {
         int rp = ui_layout_segments(&L, rnames, 4, (int)opt->terrain_recipe, 11.0f * sc);
         if (rp >= 0) {
             opt->terrain_recipe = (MacroTerrainRecipe)rp;
-            need_regen = true;
         }
 
         /* 世界种子 + 随机按钮 */
@@ -305,14 +351,12 @@ static void draw_world_creator(UiContext *ui) {
                        BTN_GHOST, false, 11.0f * sc, false)) {
                 opt->seed = qlcg_hash32(opt->seed + ui->frame_idx * 1664525u + 1013904223u);
                 snprintf(opt->seed_str, sizeof(opt->seed_str), "%u", opt->seed);
-                need_regen = true;
             } else if (ui->input_id != seed_input && seed_text[0] &&
                        strcmp(seed_text, opt->seed_str) != 0) {
                 uint32_t seed = qlcg_hash_str(seed_text);
                 ui_u8_copy(opt->seed_str, sizeof(opt->seed_str), seed_text);
                 if (seed != opt->seed) {
                     opt->seed = seed;
-                    need_regen = true;
                 }
             }
             L.cursor += fh + L.row_gap;
@@ -373,8 +417,8 @@ static void draw_world_creator(UiContext *ui) {
                 }
             }
         }
-        if (opt->artificial_enabled && (!leisure || opt->initial_doll) &&
-            ui_layout_checkbox(&L, tr("player.flagSpawn"), &opt->spawn_as_flag)) need_regen = true;
+        if (opt->artificial_enabled && (!leisure || opt->initial_doll))
+            ui_layout_checkbox(&L, tr("player.flagSpawn"), &opt->spawn_as_flag);
 
         /* 地理折叠组 */
         ui_layout_divider(&L);
@@ -389,7 +433,6 @@ static void draw_world_creator(UiContext *ui) {
             if (sp >= 0) {
                 opt->macro_size_idx = sp;
                 qlcg_sync_creator_dimensions(opt);
-                need_regen = true;
             }
 
             } else ui_layout_note(&L,tr("creator.infinite.size"),true);
@@ -407,7 +450,6 @@ static void draw_world_creator(UiContext *ui) {
                                            0.0f, SCALE_STOPS - 1, SCALE_STOPS, 0.0f, labels, NULL)) {
                     opt->macro_scale_idx = (int)scale_index;
                     qlcg_sync_creator_dimensions(opt);
-                    need_regen = true;
                 }
                 ui_layout_gap(&L, ui_line_height(UI_FACE_BODY, 10.5f * sc));
                 creator_span_text((float)opt->equator_chunks * (float)QLCG_CHUNK_SIZE_M,
@@ -418,22 +460,20 @@ static void draw_world_creator(UiContext *ui) {
             if(!flat) {
             char vbuf[48];
             snprintf(vbuf, sizeof(vbuf), "%.0f%%", opt->land_ratio * 100.0f);
-            if (ui_layout_slider(&L, tr("creator.landRatio"), &opt->land_ratio, 0.12f, 0.72f, vbuf)) need_regen = true;
+            ui_layout_slider(&L, tr("creator.landRatio"), &opt->land_ratio, 0.12f, 0.72f, vbuf);
             snprintf(vbuf, sizeof(vbuf), "%.0f%%", opt->precipitation * 100.0f);
             float rain_step = opt->precipitation * 5.0f;
             if (ui_layout_slider_steps(&L, tr("creator.precipitation"), &rain_step,
                                        0.0f, 10.0f, 11, 0.0f, NULL, vbuf)) {
                 opt->precipitation = rain_step / 5.0f;
-                need_regen = true;
             }
             float tec = (float)opt->tectonic_activity;
             snprintf(vbuf, sizeof(vbuf), "%d", opt->tectonic_activity);
             if (ui_layout_slider(&L, tr("creator.tectonicActivity"), &tec, 0.0f, 9.0f, vbuf)) {
                 opt->tectonic_activity = qlcg_clampi((int)roundf(tec), 0, 9);
-                need_regen = true;
             }
             snprintf(vbuf, sizeof(vbuf), "%.0f℃ / %.0f℃", opt->pole_temp, opt->equator_temp);
-            if (ui_layout_slider(&L, tr("creator.equatorTemp"), &opt->equator_temp, -5.0f, 48.0f, vbuf)) need_regen = true;
+            ui_layout_slider(&L, tr("creator.equatorTemp"), &opt->equator_temp, -5.0f, 48.0f, vbuf);
             } else {
                 ui_layout_note(&L,tr("creator.infinite.home"),true);
                 if(g_app.world && qlcg_world_flat(g_app.world)) {
@@ -458,9 +498,8 @@ static void draw_world_creator(UiContext *ui) {
                 }
                 else qlcg_astra_release(&g_app.terrain.astronomy);
             }
-            if (ui_layout_number_input(&L, 0x435210u, tr("creator.axialTilt"),
-                                       &opt->axial_tilt_deg, 0.0f, 60.0f, 0.5f, 1, "°"))
-                need_regen = true;
+            ui_layout_number_input(&L, 0x435210u, tr("creator.axialTilt"),
+                                   &opt->axial_tilt_deg, 0.0f, 60.0f, 0.5f, 1, "°");
             {
                 const char *rots[2] = {
                     tr("creator.rotation.prograde"), tr("creator.rotation.retrograde")
@@ -468,7 +507,6 @@ static void draw_world_creator(UiContext *ui) {
                 int rp = ui_layout_segments(&L, rots, 2, opt->prograde ? 0 : 1, 11.0f * sc);
                 if (rp >= 0 && ((rp == 0) != opt->prograde)) {
                     opt->prograde = (rp == 0);
-                    need_regen = true;
                 }
             }
             {
@@ -490,7 +528,7 @@ static void draw_world_creator(UiContext *ui) {
 
         /* 人间折叠组 */
         if (ui_layout_fold(&L, 0x435203u, tr("creator.fold.humanFull"), &g_app.fold_human)) {
-            if (leisure && ui_layout_checkbox(&L,tr("creator.initialDoll"),&opt->initial_doll)) need_regen=true;
+            if (leisure) ui_layout_checkbox(&L,tr("creator.initialDoll"),&opt->initial_doll);
             int quality = ui_layout_doll_quality(&L, opt->doll_quality);
             if (quality >= 0) opt->doll_quality = (uint8_t)quality;
             float label_px = UI_CHECKBOX_LABEL_SIZE * sc;
@@ -525,13 +563,11 @@ static void draw_world_creator(UiContext *ui) {
                 if (g_app.world) qlcg_world_set_culture(g_app.world, opt);
             }
             ui_layout_note(&L, tr("creator.culture.hint"), true);
-            if (ui_layout_checkbox(&L, tr("creator.independence"), &opt->flag_independence)) need_regen = true;
+            ui_layout_checkbox(&L, tr("creator.independence"), &opt->flag_independence);
         }
     }
 
-    if (need_regen) app_rebuild_creator_world();
-    else if (ui->drag_slider_id<0 && ui->input_id!=CREATOR_YEAR && g_app.world)
-        app_sync_creator_preview();
+    if (ui->input_id != CREATOR_YEAR && g_app.world) app_sync_creator_clock();
 
     if (!adjusting) ui_scroll_end(ui, 0x5E771Eu, ui_layout_end(&L) + 12.0f * z);
 
@@ -548,11 +584,34 @@ static void draw_world_creator(UiContext *ui) {
         vp_y += (body_h - side) * 0.5f;
         vp_w = vp_h = side;
     }
+    bool atlas_dirty = app_creator_atlas_dirty();
+    bool preview_blocked = atlas_dirty || job_active;
     if (g_app.world) {
         qlcg_atlas_render_viewport(&g_app.atlas, g_app.world, &g_app.clock, ui,
                                    vp_x, vp_y, vp_w, vp_h, true,
                                    g_app.world->spawn_cx, g_app.world->spawn_cz);
-        ui_draw_border(ui, vp_x, vp_y, vp_w, vp_h, 1.0f, tk_of(ui, QL_LINE_FAINT));
+    }
+    if (atlas_dirty || (job_active && !job_entering)) {
+        g_app.atlas.dragging = false;
+        ui_draw_rect(ui, vp_x, vp_y, vp_w, vp_h, with_alpha(tk_of(ui, QL_SURFACE), 0.55f));
+    }
+    ui_draw_border(ui, vp_x, vp_y, vp_w, vp_h, 1.0f, tk_of(ui, QL_LINE_FAINT));
+    if (job_active && !job_entering) {
+        if (job_show) {
+            float card_w = qlcg_clampf(vp_w * 0.62f, qlcg_minf(180.0f * z, vp_w - 16.0f * z), 320.0f * z);
+            draw_creator_progress_card(ui, vp_x + vp_w * 0.5f, vp_y + vp_h * 0.5f, card_w, job_stage, job_frac);
+        }
+    } else if (atlas_dirty && !job_active) {
+        const char *s_update = tr("creator.updateAtlas");
+        float up_px = 14.0f * sc;
+        float up_h = ui_ctl_height(34.0f * z, up_px);
+        float up_w = qlcg_minf(qlcg_maxf(60.0f, vp_w - 16.0f * z),
+                               (float)ui_text_width_px(ui, UI_FACE_BODY, up_px, false, s_update) + 36.0f * z);
+        float up_x = vp_x + (vp_w - up_w) * 0.5f;
+        float up_y = vp_y + (vp_h - up_h) * 0.5f;
+        if (ui_btn(ui, up_x, up_y, up_w, up_h, s_update, BTN_PRIMARY, false, up_px, false)) {
+            app_creator_job_start_preview(false);
+        }
     }
     if (g_app.world && leisure) {
         const char *views[3] = {
@@ -572,7 +631,7 @@ static void draw_world_creator(UiContext *ui) {
             qlcg_atlas_zoom_step(&g_app.atlas, g_app.world, -0.485f, vp_x + vp_w * 0.5f, vp_y + vp_h * 0.5f, vp_x, vp_y, vp_w, vp_h);
 
         memset(&g_app.atlas.hover_info, 0, sizeof(g_app.atlas.hover_info));
-        if (ui_hit(ui, vp_x + ui->global_dx, vp_y + ui->global_dy, vp_w, vp_h)) {
+        if (!preview_blocked && ui_hit(ui, vp_x + ui->global_dx, vp_y + ui->global_dy, vp_w, vp_h)) {
             if (ui->mouse_clicked && ui->mouse_down) {
                 g_app.atlas.dragging = true;
                 qlcg_platform_capture();
@@ -630,20 +689,23 @@ static void draw_world_creator(UiContext *ui) {
     float enter_w = (float)ui_text_width_px(ui, UI_FACE_BODY, 15.0f * sc, false, s_enter) + 40.0f * z;
     float enter_x = page.x + page.w - enter_w;
     const QlcgCivGeneration *gen=g_app.world?&g_app.world->civ_generation:NULL;
-    bool missing_roots=gen && gen->polity_roots<gen->required_roots;
-    if (missing_roots || !qlcg_civ_era_playable(opt->civ_era)) {
-        if (missing_roots) snprintf(buf,sizeof(buf),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
-        float hint_px = 11.0f * sc;
-        ui_draw_text_ellipsis(ui, UI_FACE_BODY, hint_px, false, page.x,
-                              fy - ui_line_height(UI_FACE_BODY, hint_px) - 2.0f * z,
-                              page.w, 2, missing_roots?buf:tr("creator.civ.preview"), tk_of(ui, QL_INK_2));
+    bool missing_roots=!atlas_dirty && !job_active && gen && gen->polity_roots<gen->required_roots;
+    if (job_active || missing_roots || !qlcg_civ_era_playable(opt->civ_era)) {
+        if (!job_active) {
+            if (missing_roots) snprintf(buf,sizeof(buf),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
+            float hint_px = 11.0f * sc;
+            ui_draw_text_ellipsis(ui, UI_FACE_BODY, hint_px, false, page.x,
+                                  fy - ui_line_height(UI_FACE_BODY, hint_px) - 2.0f * z,
+                                  page.w, 2, missing_roots?buf:tr("creator.civ.preview"), tk_of(ui, QL_INK_2));
+        }
         ui_draw_border(ui, enter_x, fy, enter_w, fbtn_h, 1.0f, tk_of(ui, QL_LINE_FAINT));
         ui_draw_text_ellipsis(ui, UI_FACE_BODY, 15.0f * sc, false, enter_x,
                               fy + (fbtn_h - ui_line_height(UI_FACE_BODY, 15.0f * sc)) * .5f,
                               enter_w, 1, s_enter, tk_of(ui, QL_INK_2));
     } else if (ui_btn(ui, enter_x, fy, enter_w, fbtn_h, s_enter,
                       BTN_PRIMARY, false, 15.0f * sc, false)) {
-        app_enter_world_from_creator();
+        app_creator_job_start_enter();
+        ui->input_blocked = saved_input_blocked;
         return;
     }
     float map_w = (float)ui_text_width_px(ui, UI_FACE_BODY, 13.0f * sc, false, s_bmap) + 28.0f * z;
@@ -659,7 +721,7 @@ static void draw_world_creator(UiContext *ui) {
                 opt->map_mode=(WorldMapMode)picked; opt->plane_x=opt->plane_z=0;
                 if(picked==WORLD_MAP_INFINITE) qlcg_infinite_options(opt);
                 else qlcg_apply_world_preset(opt,WORLD_PRESET_HABITABLE);
-                qlcg_sync_creator_dimensions(opt); app_rebuild_creator_world();
+                qlcg_sync_creator_dimensions(opt);
             }
         }
     } else if (ui->select_id == projection_select && leisure && g_app.world && !flat) {
@@ -673,7 +735,6 @@ static void draw_world_creator(UiContext *ui) {
             if (picked >= 0 && picked < MONSOON_MODE_COUNT &&
                 opt->monsoon_direction != MONSOON_REALISTIC + picked) {
                 opt->monsoon_direction = MONSOON_REALISTIC + picked;
-                app_rebuild_creator_world();
             }
         }
     } else if (ui->select_id == calendar_select) {
@@ -702,6 +763,14 @@ static void draw_world_creator(UiContext *ui) {
         }
     }
     g_app.creator_tab = next_tab;
+    ui->input_blocked = saved_input_blocked;
+    if (job_entering && job_show) {
+        ui_draw_rect(ui, 0.0f, 0.0f, (float)ui->win_w, (float)ui->win_h,
+                     with_alpha(tk_of(ui, QL_SURFACE), 0.55f));
+        draw_creator_progress_card(ui, (float)ui->win_w * 0.5f, (float)ui->win_h * 0.5f,
+                                   qlcg_clampf(page.w * 0.42f, 240.0f * z, 380.0f * z),
+                                   job_stage, job_frac);
+    }
 }
 
 void render_screen_world_creator(UiContext *ui) {

@@ -1,0 +1,17 @@
+{
+  "house_0010_room_1_antler": [],
+  "house_0010_room_1_totem": [],
+  "house_0010_room_1_pelts": [],
+  "house_0010_room_1_herbs": [],
+  "house_0010_room_1_firepot": [],
+  "house_0010_yard_1_campfire": [["item_seating_slabbench_1",0,0,1.65,3.141593,1.27619048,1.06666667,0.9047619,8],["item_seating_slabbench_1",-1.65,0,0,1.570796,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_yard_1_woodrack": [["item_seating_slabbench_1",0,0,1.25,0,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_yard_1_dryingrack": [["item_seating_slabbench_1",0,0,1.25,0,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_yard_1_haystack": [["item_seating_slabbench_1",0.3,0,1.3,0,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_yard_1_tether": [["item_seating_slabbench_1",0,0,1.25,0,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_yard_1_stonework": [["item_seating_slabbench_1",0.3,0,1.3,0,1.27619048,1.06666667,0.9047619,8]],
+  "house_0010_door_1_grass": [["item_decorating_fuqin0curtain_1",0,0,0.0075,0]],
+  "house_0010_door_1_woodplank": [["item_decorating_fuqin0curtain_1",0,0,0.0075,0]],
+  "house_0010_room_1_const": [],
+  "house_0010_yard_1_const": []
+}

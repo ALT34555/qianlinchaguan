@@ -1,0 +1,2 @@
+{{"house_1010_room_1_const","房屋工地",&fuqin_site_meshes[2],{8,0,8},{-2.7,0,-2.7},{2.7,3.15,2.7},fuqin_site_extension_0_s,2,fuqin_site_extension_0_d,1,"house_1010","house_1010_room_1_const",QLCG_BUILDING_ROOM,&fuqin_sites_collision,22,0,fuqin_site_extension_0_materials,3,1},12244,408,612},
+{{"house_1010_yard_1_const","院落工地",&fuqin_site_meshes[3],{8,0,8},{-2.3,0,-2.3},{2.3,1.45,2.3},NULL,0,fuqin_site_extension_0_d,1,"house_1010","house_1010_yard_1_const",QLCG_BUILDING_YARD,&fuqin_sites_collision,14,0,fuqin_site_extension_0_materials,3,23},18364,408,612},

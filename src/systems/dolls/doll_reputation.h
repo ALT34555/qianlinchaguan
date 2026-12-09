@@ -1,10 +1,11 @@
 #ifndef QLCG_DOLL_REPUTATION_H
 #define QLCG_DOLL_REPUTATION_H
 
-#include "../world/planet_macro.h"
+#include "doll_types.h"
+#include "systems/world/planet_macro.h"
 #include <stdio.h>
 
-enum { DOLL_REPUTATION_PUBLIC = 7, DOLL_REPUTATION_MAX_XP = 250 };
+enum { DOLL_REPUTATION_MAX_XP = 250 };
 
 typedef struct {
     uint32_t fame_xp, infamy_xp;
@@ -12,10 +13,6 @@ typedef struct {
     int32_t attempt_day, deed_day;
     bool attempted, engaged;
 } QlcgDollReputation;
-
-typedef struct {
-    uint8_t influence, fame, infamy;
-} QlcgDollLevels;
 
 typedef enum { DOLL_SHARE_FOOD, DOLL_STEAL_FOOD, DOLL_AID_PERSON, DOLL_PROVOKE, DOLL_DEED_COUNT } QlcgDollDeed;
 

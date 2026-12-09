@@ -3,7 +3,7 @@
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
 #include "systems/dolls/doll_life.h"
-#include "systems/world/climate_season.h"
+#include "systems/world/climate/climate_season.h"
 
 /* 世界生成参数查看与就地重建，对齐 base 创建器 */
 static void world_param_command(const char *cmd) {
@@ -96,7 +96,7 @@ static void world_param_command(const char *cmd) {
     g_app.player_cx = g_app.world->spawn_cx;
     g_app.player_cz = g_app.world->spawn_cz;
     if (g_app.screen == SCREEN_IN_GAME) {
-        app_airdrop_to_chunk(g_app.player_cx, g_app.player_cz, g_app.view_mode == VIEW_MODE_TERRAIN);
+        app_airdrop_to_chunk(g_app.player_cx, g_app.player_cz, g_app.view_mode == VIEW_MODE_3D);
     }
     snprintf(reply, sizeof(reply), tr("chat.world.rebuilt"),
              o->seed, o->land_ratio * 100.0f, o->precipitation);
@@ -246,7 +246,7 @@ void app_exec_chat_command(const char *cmd) {
     } else if (strncmp(cmd, "/event", 6) == 0) {
         if (!g_app.world) return;
         int et = qlcg_clampi(atoi(cmd + 6), 1, NAT_EVENT_COUNT - 1);
-        if (g_app.view_mode == VIEW_MODE_TERRAIN && g_app.region) {
+        if (g_app.view_mode == VIEW_MODE_3D && g_app.region) {
             int season = g_app.region->climate_season;
             if (qlcg_apply_region_event(g_app.region, g_app.world, (NaturalEventType)et,
                                         g_app.terrain.x, g_app.terrain.z, season, &g_app.settings)) {

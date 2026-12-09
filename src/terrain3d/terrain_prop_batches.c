@@ -4,8 +4,9 @@
 #include "core/math_util.h"
 #include <string.h>
 #include "core/dev_tools.h"
-#include "systems/world/model/plant_material.h"
-#include "systems/world/model/rocks/rock_material.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/plants/shui/shore_plants.h"
+#include "systems/model/rocks/rock_material.h"
 #include <math.h>
 #include <stdlib.h>
 

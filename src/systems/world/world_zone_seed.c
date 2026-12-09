@@ -1,15 +1,14 @@
-#include "world_lot.h"
-#include "world_claims.h"
-#include "world_road.h"
-#include "world_town.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/world/road/world_road.h"
+#include "systems/world/settlement/world_town.h"
 #include <math.h>
 #include <stdlib.h>
 
 typedef struct { QlcgZone zone;int priority; } SeedZone;
 typedef struct { SeedZone *items;size_t count,capacity; } ZoneSeed;
 
-static bool add_zone(const MacroWorld *w,ZoneSeed *plan,int cx,int cz,int faction,int purpose,int priority) {
-    if(faction<0 || !purpose || qlcg_district_owner(w,cx,cz)!=faction || !qlcg_claims_canonical(w,&cx,cz)) return true;
+static bool add_zone_owned(ZoneSeed *plan,int cx,int cz,int faction,int purpose,int priority) {
     if(plan->count==plan->capacity) {
         size_t capacity=plan->capacity?plan->capacity*2:128;
         SeedZone *next=realloc(plan->items,capacity*sizeof(*next));
@@ -20,6 +19,11 @@ static bool add_zone(const MacroWorld *w,ZoneSeed *plan,int cx,int cz,int factio
     return true;
 }
 
+static bool add_zone(const MacroWorld *w,ZoneSeed *plan,int cx,int cz,int faction,int purpose,int priority) {
+    if(faction<0 || !purpose || qlcg_district_owner(w,cx,cz)!=faction || !qlcg_claims_canonical(w,&cx,cz)) return true;
+    return add_zone_owned(plan,cx,cz,faction,purpose,priority);
+}
+
 static bool plan_center(const MacroWorld *w,ZoneSeed *plan,int cx,int cz,int faction) {
     static const int uses[5][5]={
         {LAND_FARM,LAND_FARM,LAND_CRAFT,LAND_FARM,LAND_FARM},
@@ -28,10 +32,12 @@ static bool plan_center(const MacroWorld *w,ZoneSeed *plan,int cx,int cz,int fac
         {LAND_FARM,LAND_HOUSING,LAND_HOUSING,LAND_HOUSING,LAND_FARM},
         {LAND_FARM,LAND_FARM,LAND_CRAFT,LAND_FARM,LAND_FARM}
     };
+    if (faction<0) return true;
     for(int z=-2;z<=2;z++) for(int x=-2;x<=2;x++) {
         int tx=cx+x,tz=cz+z;
-        if(qlcg_district_owner(w,tx,tz)!=faction || !qlcg_claims_land(w,tx,tz)) continue;
-        if(!add_zone(w,plan,tx,tz,faction,uses[z+2][x+2],1+(2-abs(x))+(2-abs(z)))) return false;
+        if(qlcg_district_owner(w,tx,tz)!=faction || !qlcg_claims_land(w,tx,tz) ||
+           !qlcg_claims_canonical(w,&tx,tz)) continue;
+        if(!add_zone_owned(plan,tx,tz,faction,uses[z+2][x+2],1+(2-abs(x))+(2-abs(z)))) return false;
     }
     return true;
 }
@@ -46,6 +52,13 @@ static int zone_order(const void *a,const void *b) {
 
 bool qlcg_land_seed_zones(MacroWorld *w) {
     ZoneSeed plan={0};
+    size_t expected=w->lot_count+(size_t)w->faction_count*25;
+    if (expected) {
+        size_t capacity=128;
+        while (capacity<expected) capacity*=2;
+        plan.items=malloc(capacity*sizeof(*plan.items));
+        if (plan.items) plan.capacity=capacity;
+    }
     bool ok=true;
     for(const QlcgLotEntry *e=w->lots;e && ok;e=e->next) {
         int purpose=e->lot.type==LOT_FLAG?LAND_PUBLIC:qlcg_parcel_required_purpose(e->lot.type,e->lot.pack);
@@ -64,7 +77,7 @@ bool qlcg_land_seed_zones(MacroWorld *w) {
     for(int i=0;ok && w->roads && i<w->roads->nodes_used;i++) {
         const RoadNode *node=w->roads->nodes+i;
         if(node->kind==ROAD_VILLAGE && node->faction>=0)
-            ok=plan_center(w,&plan,(int)floor(node->p.x/32),(int)floor(node->p.z/32),node->faction);
+            ok=plan_center(w,&plan,(int)floor(node->p.x/CHUNK_SIZE),(int)floor(node->p.z/CHUNK_SIZE),node->faction);
     }
     if(ok && plan.count) {
         qsort(plan.items,plan.count,sizeof(*plan.items),zone_order);

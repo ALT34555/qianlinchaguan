@@ -522,6 +522,27 @@ static bool valid_destination(const Inventory *inv, InventoryPosition p) {
     return p.x >= 0 && p.y >= 0 && p.x < w && p.y < h;
 }
 
+bool inventory_add_at(Inventory *inv, InventoryItem item, InventoryPosition to, bool rotated) {
+    const InventoryItemInfo *info = inventory_item_info(item);
+    if (!info || to.slot >= 0 || !valid_destination(inv,to)) return false;
+    InventoryItem previous = inventory_at(inv,&to);
+    ItemStack stack = {.item=item,.quantity=1,.rotated=rotated};
+    if (previous) {
+        if (previous != item) return false;
+        stack = anchor_stack(inv,to,previous);
+        if (stack.wear || stack.quantity >= info->stack_limit) return false;
+        ++stack.quantity;
+    } else {
+        GridLayout layout;
+        InventorySize size = inventory_footprint(info,rotated);
+        if (!grid_layout(inv,to.slot,&layout) ||
+            to.x+size.width > layout.width || to.y+size.height > layout.height ||
+            !area_free(&layout,to.y,size.height,footprint(to.x,size.width))) return false;
+    }
+    set_stack(inv,to,stack);
+    return true;
+}
+
 bool inventory_move_turned(Inventory *inv, InventoryPosition from, InventoryPosition to, bool turn) {
     InventoryItem item = inventory_at(inv, &from);
     if (!item || !valid_destination(inv, to)) return false;

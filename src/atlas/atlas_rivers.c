@@ -1,14 +1,15 @@
 /* 舆图河流复用地表曲线 */
 #include "atlas_view.h"
 #include "atlas_tiles.h"
-#include "../ui/ui_widgets.h"
-#include "../systems/world/hydrology/hydrology_river.h"
-#include "../systems/world/hydrology/hydrology_sources.h"
-#include "../systems/world/surface_macro.h"
-#include "../systems/world/world_infinite.h"
-#include "../systems/world/world_water_claims.h"
-#include "../systems/world/world_polity.h"
-#include "../core/math_util.h"
+#include "ui/ui_widgets.h"
+#include "systems/world/hydrology/hydrology_river.h"
+#include "systems/world/hydrology/hydrology_sources.h"
+#include "systems/world/surface/surface_macro.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/civilization/world_polity.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,8 +72,7 @@ static int river_path(struct AtlasRiverCache *cache,const MacroWorld *w,int cell
     return count;
 }
 
-static double short_arc(double x, double C) { return x-floor(x/C+.5)*C; }
-static double map_delta(const MacroWorld *w,double x) { return qlcg_world_flat(w)?x:short_arc(x,w->circumference); }
+static double map_delta(const MacroWorld *w,double x) { return qlcg_world_dx_d(w,x); }
 
 static int river_bucket(AtlasRiverIndex *index,const MacroWorld *w,const RiverSegment *r) {
     double cell_size=(double)w->circumference/w->columns;

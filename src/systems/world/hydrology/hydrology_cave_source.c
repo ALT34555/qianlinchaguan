@@ -1,9 +1,9 @@
 #include "hydrology_sources.h"
 #include "hydrology_balance.h"
 #include "hydrology_river.h"
-#include "../cave_sites_internal.h"
-#include "../surface_detail.h"
-#include "../world_caves_internal.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/caves/world_caves.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
@@ -23,7 +23,7 @@ static double supply(const MacroWorld *w,int cell) {
 }
 
 bool qlcg_cave_source_candidate(const MacroWorld *w,int cell) {
-    if(!w->cave_geology || w->creator_regions || qlcg_cave_is_geology_survey(w) || w->opt.cave_generation<QLCG_CAVES_LANDFORMS ||
+    if(!w->cave_geology || w->creator_regions || qlcg_cave_is_geology_survey(w) || !w->opt.cave_generation ||
        (unsigned)cell>=(unsigned)w->cell_count || !w->neighbors || !w->areas || !w->river_width ||
        !w->rainfall || !w->evaporation || (w->water[cell]!=0 && w->water[cell]!=3) ||
        w->river_width[cell]<=0 || w->height[cell]<12 || w->circumference/w->columns<640 ||

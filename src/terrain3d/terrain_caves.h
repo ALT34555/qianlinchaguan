@@ -2,7 +2,7 @@
 #define QLCG_TERRAIN_CAVES_H
 
 #include "terrain_types.h"
-#include "../systems/world/planet_macro.h"
+#include "systems/world/planet_macro.h"
 #include <stdbool.h>
 #include <stdint.h>
 

@@ -17,9 +17,6 @@ bool qlcg_paths_configure(const char *resources, const char *data, const char *c
     if(!copy_root(r,resources) || !copy_root(d,data) || !copy_root(c,cache)) return false;
     strcpy(resource_root,r); strcpy(data_root,d); strcpy(cache_root,c); return true;
 }
-#ifdef QLCG_TERRITORY_LAB
-#include "lab_prototypes.h"
-#endif
 
 bool qlcg_path_resolve(const char *logical, bool writing, char *out, size_t capacity) {
     char path[2048];
@@ -34,14 +31,8 @@ bool qlcg_path_resolve(const char *logical, bool writing, char *out, size_t capa
         if(!n || (n==1 && part[0]=='.') || (n==2 && part[0]=='.' && part[1]=='.') || memchr(part,':',n)) return false;
         part=slash?slash+1:part+n;
     }
-    bool resource=!strncmp(path,"content/",8) || !strncmp(path,"src/systems/world/model/",24);
+    bool resource=!strncmp(path,"content/",8);
     if(resource && writing) return false;
-#ifdef QLCG_TERRITORY_LAB
-    if(!strncmp(path,"content/data/world/",19) && lab_mesh_path(path+19)) {
-        int n=snprintf(out,capacity,"%s/.fordev_tools/territory-lab-v2/prototypes/assets/%s",resource_root,path+19);
-        return n>=0 && (size_t)n<capacity;
-    }
-#endif
     const char *base=resource?resource_root:data_root,*tail=path;
     if(!strcmp(path,"cache") || !strncmp(path,"cache/",6)) { base=cache_root; tail=path+5; if(*tail=='/') tail++; }
     int n=snprintf(out,capacity,"%s%s%s",base,*tail?"/":"",tail);

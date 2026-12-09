@@ -2,7 +2,7 @@
 #define QLCG_UI_WIDGETS_H
 
 #include "ui_core.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 
 /* 令牌取色 */
 static inline uint32_t tk_of(const UiContext *ui, QlToken id) {

@@ -3,7 +3,7 @@
 #include "terrain_view.h"
 #include "terrain_visibility.h"
 #include "terrain_visual.h"
-#include "systems/world/model/buildings/building_appearance.h"
+#include "systems/model/buildings/building_appearance.h"
 typedef struct {
     int cx,cz,part;
     uint32_t revision;

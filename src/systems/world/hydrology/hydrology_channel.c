@@ -1,4 +1,4 @@
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 /* 共用断面与编辑几何约束 */
 #include "hydrology_channel.h"
 #include <math.h>

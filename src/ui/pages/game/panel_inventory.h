@@ -12,6 +12,7 @@ typedef struct {
     float menu_x, menu_y, menu_w, menu_h;
     int grid_page;
     InventoryCategory category;
+    InventoryItem catalog_item;
     InventoryPosition source;
     int start_x, start_y;
     int error;

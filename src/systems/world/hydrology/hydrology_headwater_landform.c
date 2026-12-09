@@ -1,12 +1,12 @@
 #include "hydrology_headwater.h"
 #include "hydrology_archive.h"
 #include "hydrology_river.h"
-#include "../surface_detail.h"
-#include "../surface_internal.h"
-#include "../gen/gen_noise.h"
-#include "../gen/gen_height.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/gen/gen_noise.h"
+#include "systems/world/gen/gen_height.h"
 #include "hydrology_balance.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 
@@ -89,7 +89,7 @@ int qlcg_headwater_landform_build(const MacroWorld *w,int cell,HeadwaterPlan *p)
     p->edge_width=fmin(p->span*.20,fmax(256,p->ridge_height*.45));
     p->lift=fmin(p->edge_width*.25,p->ridge_height*.24);
     p->grade=GRADES[p->region]*(.75+.5*uplift);
-    if(qlcg_river_archive_terrain(w)>=13) {
+    {
         static const double ridge_bound[7]={1.4,2,2.4,2,1.4,1.4,1.4};
         double budget=relief_budget(w,cell);
         p->ridge_height=fmin(6500,budget*.65*HEIGHTS[p->region]/.085/ridge_bound[p->region]);
@@ -138,7 +138,7 @@ void qlcg_headwater_layout(const MacroWorld *w,HeadwaterPlan *p) {
             if(((p->region==HEAD_REGION_SNOW&&p->variant==3)||(p->region==HEAD_REGION_CONFLUENCE&&p->variant==0))&&k>=3) {
                 b->parent=1+(k%2);b->fraction=.35;
             }
-            if(qlcg_river_archive_terrain(w)>=11&&p->region==HEAD_REGION_CONFLUENCE&&!p->variant&&k<3) {
+            if(p->region==HEAD_REGION_CONFLUENCE&&!p->variant&&k<3) {
                 u=k==1?-.38:-.26;v=k==1?.30:-.34;
             }
             if(p->region==HEAD_REGION_LAKE) {
@@ -172,7 +172,7 @@ void qlcg_headwater_layout(const MacroWorld *w,HeadwaterPlan *p) {
 
 static double envelope(const MacroWorld *w,const HeadwaterPlan *p,double wx,double wz) {
     double x=wx-p->center_x;
-    if(!qlcg_world_flat(w))x-=floor(x/w->circumference+.5)*w->circumference;
+    x=qlcg_world_dx_d(w,x);
     double z=wz-p->center_z;
     double ex=(p->span*.5-fabs(x))*(qlcg_world_flat(w)?1:p->span_x/p->span);
     double ez=p->span*.5-fabs(z);
@@ -181,7 +181,7 @@ static double envelope(const MacroWorld *w,const HeadwaterPlan *p,double wx,doub
 }
 
 static double mass_weight(const MacroWorld *w,int cell,double wx,double wz,double *texture,int coarse) {
-    if(!w||cell<0||cell>=w->cell_count||qlcg_river_archive_terrain(w)<8||w->height[cell]<4)return 0;
+    if(!w||cell<0||cell>=w->cell_count||w->height[cell]<4)return 0;
     const MacroCellPlan *m=qlcg_macro_cell_plan(w,cell);
     if(!m||!m->head||!m->source.valid)return 0;
     double span=w->circumference/w->columns;
@@ -193,13 +193,13 @@ static double mass_weight(const MacroWorld *w,int cell,double wx,double wz,doubl
     uint32_t seed=w->opt.seed^((uint32_t)(cell+1)*0x68656164u);
     double noise=qlcg_base_noise_d(u*3.1+9,v*3.1+17,0,seed^0x72696467u);
     double fold=0,grain=0;
-    if(qlcg_river_archive_terrain(w)>=10) {
+    {
         fold=qlcg_base_noise_d(u*11.7+3,v*11.7+23,0,seed^0x666f6c64u);
         double scale=qlcg_clampd(span*.02,48,192);
         if(!coarse)grain=qlcg_base_noise_d(q.x/scale+19,q.z/scale+5,0,seed^0x67756c6cu);
-        if(qlcg_river_archive_terrain(w)>=11) {
-            u+=.050*noise+.015*fold;v+=.025*fold+fmin(.026,scale*.20/span)*grain;
-        } else { u+=.065*noise+.038*fold;v+=.055*fold+.026*grain; }
+        u+=.050*noise+.015*fold;v+=.025*fold+fmin(.026,scale*.20/span)*grain;
+
+
     }
     if(texture) { texture[0]=noise;texture[1]=fold;texture[2]=grain; }
     double a=hypot((u+.07+noise*.025)/.43,(v-noise*.035)/.39);
@@ -207,12 +207,12 @@ static double mass_weight(const MacroWorld *w,int cell,double wx,double wz,doubl
     double c=hypot((u-.13)/.27,(v+.15+noise*.02)/.23);
     double wa=1-qlcg_smooth01d((a-.55)/.45),wb=1-qlcg_smooth01d((b-.5)/.5),wc=1-qlcg_smooth01d((c-.5)/.5);
     SurfacePoint center=qlcg_frame_coordinates(&m->source.frame,0,0);
-    double gx=wx-center.x;if(!m->source.frame.flat)gx-=floor(gx/w->circumference+.5)*w->circumference;
+    double gx=qlcg_world_dx_d(w,wx-center.x);
     double ex=(span*.5-fabs(gx))*east/span,ez=span*.5-fabs(wz-center.z);
     double width=fmax(32,fmin(128,east*.12));
     double guard=qlcg_smooth01d((ex-16)/width)*qlcg_smooth01d((ez-16)/width);
-    double modulation=qlcg_river_archive_terrain(w)>=11?qlcg_clampd(.90+.25*fold+.12*grain,.5,1):
-        qlcg_river_archive_terrain(w)>=10?qlcg_clampd(.82+.38*fold+.28*grain,.25,1):1;
+    double modulation=qlcg_clampd(.90+.25*fold+.12*grain,.5,1);
+
     return (1-(1-wa)*(1-wb)*(1-wc))*guard*modulation;
 }
 double qlcg_headwater_mass_weight(const MacroWorld *w,int cell,double wx,double wz) {
@@ -286,13 +286,13 @@ static double ridge_form(const HeadwaterPlan *p,double u,double v,double noise) 
 }
 
 static double uplift_at(const MacroWorld *w,const HeadwaterPlan *p,double wx,double wz,double u,double v,double *texture,double *mass,int detail) {
-    int rough=qlcg_river_archive_terrain(w)>=10;
-    int continuous=qlcg_river_archive_terrain(w)>=11;
-    *mass=mass_weight(w,p->cell,wx,wz,rough?texture:NULL,!detail&&qlcg_river_archive_terrain(w)>=13);
+    int rough=1;
+    int continuous=1;
+    *mass=mass_weight(w,p->cell,wx,wz,texture,!detail);
     double fine_warp=fmin(.020,qlcg_clampd(p->span*.02,48,192)*.20/p->span);
-    double ridge=ridge_form(p,u+(rough?(continuous?.018:.035)*texture[1]:0),
-        v+(rough?(continuous?.035:.045)*texture[0]+(continuous?fine_warp:.020)*texture[2]:0),rough?texture[0]:NAN);
-    if(rough)ridge*=continuous?qlcg_clampd(1+.45*texture[1],.35,1.25):fmax(.12,1+.65*texture[1]+.55*texture[2]);
+    double ridge=ridge_form(p,u+.018*texture[1],v+.035*texture[0]+fine_warp*texture[2],texture[0]);
+    ridge*=qlcg_clampd(1+.45*texture[1],.35,1.25);
+
     double uplift=p->lift+fmax(0,-u)*p->span*p->grade+p->ridge_height*ridge;
     return *mass*uplift;
 }
@@ -307,10 +307,10 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
     SurfaceFrame frame=qlcg_surface_frame(w,p->cell);SurfacePoint q=qlcg_frame_local(&frame,wx,wz);
     double x=q.x/fmax(1,p->span_x),z=q.z/p->span;
     double u=x*p->dx+z*p->dz,v=-x*p->dz+z*p->dx;
-    int rough=qlcg_river_archive_terrain(w)>=10,continuous=qlcg_river_archive_terrain(w)>=11;
+    int rough=1,continuous=1;
     double texture[3]={0},mass=0;
     double target=base+uplift_at(w,p,wx,wz,u,v,texture,&mass,detail);
-    if(continuous&&geometry) {
+    if(geometry) {
         double support=0;
         for(int k=0;k<geometry->count;k++) {
             if(!geometry->ground[k]||geometry->backdrop[k]<=0)continue;
@@ -326,7 +326,7 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
         target+=support;
     }
     double raw=target,weight=0,sum=0,gate=0,near_sum=0,near_weight=0,near_cover=0;
-    int supported=qlcg_river_archive_terrain(w)>=9;
+    int supported=1;
     for(int k=0;k<p->shape.branch_count;k++) {
         const HeadwaterValley *b=p->shape.branches+k;
         double dx=b->bx-b->ax,dz=b->bz-b->az,length2=dx*dx+dz*dz;
@@ -335,20 +335,20 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
         double width=b->width;
         if(geometry&&k<geometry->count) {
             double along=0,field_floor=0;
-            int near=continuous?(qlcg_river_index_height(geometry->indices[k],geometry->points[k],geometry->ground[k],
-                q.x,q.z,qlcg_clampd(p->valley_width*.25,8,32),480,&field_floor,&distance)?0:-1):
-                qlcg_river_index_nearest(geometry->indices[k],geometry->points[k],q.x,q.z,&distance,&along);
-            if(near>=0&&supported) {
+            int near=qlcg_river_index_height(geometry->indices[k],geometry->points[k],geometry->ground[k],
+                q.x,q.z,qlcg_clampd(p->valley_width*.25,8,32),480,&field_floor,&distance)?0:-1;
+
+            if(near>=0) {
                 const float *ground=geometry->ground[k];
-                double floor=continuous?field_floor:ground?qlcg_mixd(ground[near],ground[near+1],along):qlcg_mixd(b->start,b->end,t);
+                double floor=field_floor;
                 double core=fmin(192,p->valley_width);
-                int gentle=qlcg_river_archive_terrain(w)>=13;
-                if(rough)core*=gentle?qlcg_clampd(.95+.15*texture[1]+.10*texture[2],.70,1.20):
-                    qlcg_clampd(.90+.35*texture[1]+.65*texture[2],.35,1.5);
-                double reach=qlcg_clampd(core+fmax(gentle?128:64,fabs(raw-floor)*(gentle?6:2.5)),core+(gentle?128:64),480);
-                if(rough)reach=qlcg_clampd(core+(reach-core)*(gentle?1+.25*texture[1]:1+.85*texture[2]),core+(gentle?128:40),480);
+                int gentle=1;
+                core*=qlcg_clampd(.95+.15*texture[1]+.10*texture[2],.70,1.20);
+                double reach=qlcg_clampd(core+fmax(128,fabs(raw-floor)*6),core+128,480);
+                reach=qlcg_clampd(core+(reach-core)*(1+.25*texture[1]),core+128,480);
+
                 double head_gate=1;
-                if(continuous&&!(p->region==HEAD_REGION_LAKE&&!k)) {
+                if(!(p->region==HEAD_REGION_LAKE&&!k)) {
                     const RiverVectorPoint *a=geometry->points[k],*next=a+1;
                     double vx=next->x-a->x,vz=next->z-a->z,len=fmax(1e-6,hypot(vx,vz));
                     double axial=((q.x-a->x)*vx+(q.z-a->z)*vz)/len;
@@ -358,18 +358,18 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
                     head_gate=qlcg_smooth01d((axial+cap)/cap);
                 }
                 double warped=distance;
-                if(rough)warped+=(reach-core)*(gentle?.15*texture[1]+.10*texture[2]:.25*texture[1]+.85*texture[2])*
-                    qlcg_smooth01d((distance-core*.65)/(core+48));
+                warped+=(reach-core)*(.15*texture[1]+.10*texture[2])*qlcg_smooth01d((distance-core*.65)/(core+48));
+
                 double cover=1-qlcg_smooth01d((warped-core)/(reach-core));
                 cover*=head_gate;
-                if(rough)cover*=1-qlcg_smooth01d((distance-416)/64);
+                cover*=1-qlcg_smooth01d((distance-416)/64);
                 if(cover>0) {
                     double strength=1/pow(1+distance/fmax(16,core*.35),4);
-                    if(continuous)strength*=cover;
+                    strength*=cover;
                     near_sum+=floor*cover*strength;near_cover+=cover*strength;near_weight+=strength;
                 }
                 distance=hypot(q.x-b->ax-dx*t,q.z-b->az-dz*t);
-            } else if(near>=0) {
+            } else if(0) {
                 const RiverVectorPoint *points=geometry->points[k];
                 double total=points[geometry->sizes[k]-1].arc;
                 double precise=1-qlcg_smooth01d((distance-256)/224);
@@ -381,42 +381,42 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
             } else distance=hypot(q.x-b->ax-dx*t,q.z-b->az-dz*t);
         }
         double core=distance/fmax(1,width),blend=1-qlcg_smooth01d((core-.65)/.95);
-        if(continuous&&!(p->region==HEAD_REGION_LAKE&&!k)) {
+        if(!(p->region==HEAD_REGION_LAKE&&!k)) {
             double axial=((q.x-b->ax)*dx+(q.z-b->az)*dz)/sqrt(fmax(1,length2));
             double cap=qlcg_clampd(p->valley_width*.25,16,48),lead=qlcg_clampd(p->valley_width*2,128,384);
             blend*=qlcg_smooth01d((axial+cap)/(lead+cap));
         }
         if(blend<=0)continue;
-        double floor=b->end+(b->start-b->end)*(supported?1-t:1-t*t);
+        double floor=b->end+(b->start-b->end)*(1-t);
         double shoulder=p->ridge_height*.16*pow(qlcg_smooth01d((core-.65)/.95),p->region==HEAD_REGION_SNOW?2:1);
         double influence=blend*blend/pow(1+distance/fmax(12,width*.08),6);
         sum+=(floor+shoulder)*influence;weight+=influence;gate=fmax(gate,blend);
     }
     if(weight>0)target=qlcg_mixd(target,sum/weight,gate);
-    if(supported) {
+    {
         target=fmin(raw,target);
         if(near_weight>0)target+=(near_sum-target*near_cover)/near_weight;
     }
     double shelter=near_weight>0?1-qlcg_clampd(near_cover/near_weight,0,1):1;
-    if(rough)target+=mass*fmin(256,p->ridge_height*(continuous?.25:.40))*
-        (continuous?.65*texture[1]+.35*texture[2]:.35*texture[1]+.65*texture[2])*shelter;
+    target+=mass*fmin(256,p->ridge_height*.25)*(.65*texture[1]+.35*texture[2])*shelter;
+
     if(detail) {
         double noise=qlcg_base_noise_d(q.x/180,q.z/180,0,p->seed^0x67726169u);
-        target+=noise*(rough?mass*fmin(continuous?4:12,p->ridge_height*(continuous?.015:.04))*shelter:fmin(3,p->ridge_height*.015)*(1-gate));
+        target+=noise*mass*fmin(4,p->ridge_height*.015)*shelter;
     }
     double exit=qlcg_smooth01d(hypot(q.x,q.z)/fmax(64,p->span*.18));
     double minimum=base+mass*p->lift*exit;
     double addition=fmax(0,target-minimum);
     target=minimum+addition*qlcg_smooth01d(addition/8);
     if(detail&&u>-.02) {
-        RiverDetailCandidates rivers;RiverValleySample valley;
+        RiverDetailCandidates rivers;
         if(qlcg_river_detail_candidates(w,p->cell,&rivers)) {
             double keep;
-            if(qlcg_river_archive_terrain(w)>=12) {
+            {
                 double relief=p->ridge_height*1.5+p->lift+p->span*p->grade*.5;
                 double fade=fmin(fmin(p->span,p->span_x)*.25,fmax(128,2*relief));
                 keep=1-qlcg_river_relief_gate(w,&rivers,wx,wz,fade);
-            } else keep=1-qlcg_river_detail_gate(w,&rivers,wx,wz,&valley);
+            }
             edge*=1-keep*qlcg_smooth01d(u/.04);
         }
     }
@@ -424,7 +424,7 @@ double qlcg_headwater_landform_height(const MacroWorld *w,const HeadwaterPlan *p
 }
 
 double qlcg_headwater_map_height(const MacroWorld *w,double wx,double wz,double base) {
-    if(qlcg_river_archive_terrain(w)<8||base<=0)return base;
+    if(base<=0)return base;
     int cell=qlcg_world_cell_at_wxz(w,(float)wx,(float)wz);
     if(cell<0||cell>=w->cell_count||w->height[cell]<4)return base;
     const HeadwaterPlan *p=qlcg_headwater_plan(w,cell);if(!p||p->design!=3)return base;

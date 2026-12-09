@@ -1,0 +1,25 @@
+/* 生成:--upland-sites */
+static LpGeometry upland_site_meshes[42];
+#include "upland_sites_collision_data.inc"
+#include "house/house_0009/construction/model_data.inc"
+#include "house/house_1009/construction/model_data.inc"
+#include "house/house_2009/construction/model_data.inc"
+#include "house/house_3009/construction/model_data.inc"
+#include "house/house_4009/construction/model_data.inc"
+#include "house/house_5009/construction/model_data.inc"
+#include "house/house_6009/construction/model_data.inc"
+#include "house/house_7009/construction/model_data.inc"
+#include "house/house_8009/construction/model_data.inc"
+#include "house/house_9009/construction/model_data.inc"
+static const ExtraModel upland_site_models[]={
+#include "house/house_0009/construction/models.inc"
+#include "house/house_1009/construction/models.inc"
+#include "house/house_2009/construction/models.inc"
+#include "house/house_3009/construction/models.inc"
+#include "house/house_4009/construction/models.inc"
+#include "house/house_5009/construction/models.inc"
+#include "house/house_6009/construction/models.inc"
+#include "house/house_7009/construction/models.inc"
+#include "house/house_8009/construction/models.inc"
+#include "house/house_9009/construction/models.inc"
+};

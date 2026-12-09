@@ -1,6 +1,6 @@
 #include "build_workspace.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_town.h"
+#include "systems/world/settlement/world_town.h"
 #include <math.h>
 #include <stdlib.h>
 

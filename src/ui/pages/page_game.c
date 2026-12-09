@@ -23,7 +23,7 @@ bool render_screen_in_game(UiContext *ui) {
     bool covered = quick && (inventory->pointer_owned || game_inventory_over_ui(ui));
     bool saved_blocked = ui->input_blocked;
     ui->input_blocked = covered || game_scene_over_ui(ui);
-    if (g_app.view_mode == VIEW_MODE_ATLAS) {
+    if (g_app.view_mode == VIEW_MODE_2D) {
         game_doll_panel_close();
         if (game_view_atlas(ui)) {
             ui->input_blocked = saved_blocked;
@@ -53,7 +53,7 @@ bool render_screen_in_game(UiContext *ui) {
     }
     game_character_status_draw(ui);
     render_debug_overlay_f12(ui);
-    if(g_app.view_mode==VIEW_MODE_TERRAIN) game_doll_panel_draw(ui);
+    if(g_app.view_mode==VIEW_MODE_3D) game_doll_panel_draw(ui);
     game_build_prompt(ui);
     game_army_orders(ui);
     ui_touch_draw(&g_app.touch, ui);   /* 虚拟按键压在 HUD 之上 */
@@ -70,14 +70,6 @@ bool render_screen_in_game(UiContext *ui) {
     if (g_app.settings_in_drawer) render_screen_settings(ui);
     else                          game_esc_menu(ui);
     ui->menu_outline = saved_outline;
-
-    if (ui->select_id == 9101 && g_app.view_mode == VIEW_MODE_ATLAS &&
-        !g_app.esc_paused && !g_app.settings_in_drawer && !game_inventory_modal()) {
-        ui->input_blocked = saved_blocked || covered;
-        int picked = ui_select_popup(ui);
-        if (picked >= 0) qlcg_atlas_set_projection(&g_app.atlas, g_app.world, (PlanetView)picked);
-        ui->input_blocked = saved_blocked;
-    }
 
     if (quick) {
         ui->input_blocked = saved_blocked || covered;
@@ -99,6 +91,13 @@ bool render_screen_in_game(UiContext *ui) {
         }
         ui->toast_blocked = saved_toast;
         ui->select_input = saved_select;
+    }
+
+    if (ui->select_id == 9101 && g_app.view_mode == VIEW_MODE_2D &&
+        !g_app.esc_paused && !g_app.settings_in_drawer && !game_inventory_modal()) {
+        ui->input_blocked = saved_blocked;
+        int picked = ui_select_popup(ui);
+        if (picked >= 0) qlcg_atlas_set_projection(&g_app.atlas, g_app.world, (PlanetView)picked);
     }
 
     if (!g_app.settings_in_drawer) game_top_bar(ui);

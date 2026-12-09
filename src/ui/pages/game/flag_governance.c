@@ -1,6 +1,6 @@
 #include "build_internal.h"
-#include "systems/world/faction_naming.h"
-#include "systems/world/world_governance.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_governance.h"
 #include "systems/world/world_infinite.h"
 #include <limits.h>
 #include <math.h>

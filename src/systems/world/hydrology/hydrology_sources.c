@@ -3,28 +3,21 @@
 #include "hydrology_source_fields.h"
 /* 源流、泉眼与湿点的惰性目录 */
 #include "hydrology_sources.h"
-#include "../world_water_claims.h"
-#include "../surface_internal.h"
-#include "../surface_detail.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/world/surface/surface_sample.h"
+#include "systems/world/surface/surface_detail.h"
 #include "hydrology_lakes.h"
-#include "../surface_macro.h"
+#include "systems/world/surface/surface_macro.h"
 #include "hydrology_balance.h"
 #include "hydrology_archive.h"
 #include "hydrology_edit.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define SOURCE_PAGE_SIZE 256
 static const double PI=3.14159265358979323846;
-static double clamp(double x,double a,double b) { return fmax(a,fmin(b,x)); }
-static double smooth(double x) { x=clamp(x,0,1); return x*x*(3-2*x); }
-static double mix(double a,double b,double t) { return a+(b-a)*t; }
-static double random_next(uint32_t *seed) {
-    uint32_t t=(*seed+=0x6d2b79f5u);
-    t=(t^(t>>15))*(t|1u); t^=t+(t^(t>>7))*(t|61u);
-    return (t^(t>>14))/4294967296.0;
-}
 struct SourceRiverCache {
     uint32_t revision;
     int page_count;
@@ -40,7 +33,7 @@ static int wet_count(const MacroWorld *w,int cell) {
     double expected=SOURCE_RIVER_LIMIT*(-expm1(-runoff/300.0));
     uint32_t seed=w->opt.seed^((uint32_t)(cell+1)*0x64656e73u);
     int count=(int)floor(expected);
-    return count+(random_next(&seed)<expected-count);
+    return count+(qlcg_mulberry32_d(&seed)<expected-count);
 }
 int qlcg_source_candidate(const MacroWorld *w,int cell) {
     if(cell<0||cell>=w->cell_count||!w->rainfall||!w->areas||!w->river_width) return 0;
@@ -233,12 +226,12 @@ static int intersect(SourceRiverEdge *edge,const MainEdge *main,int main_count,
                 if(fabs(den)<1e-9) continue;
                 double px=c->x-a.x,pz=c->z-a.z,t=(px*uz-pz*ux)/den,u=(px*vz-pz*vx)/den;
                 if(t< -1e-7||t>1+1e-7||u< -1e-7||u>1+1e-7||t>=best) continue;
-                best=clamp(t,0,1); u=clamp(u,0,1);
+                best=qlcg_clampd(t,0,1); u=qlcg_clampd(u,0,1);
                 memset(hit,0,sizeof(*hit)); hit->p.x=a.x+vx*best; hit->p.z=a.z+vz*best;
-                hit->p.level=geometry?0:decorative?qlcg_source_profile_value(&n->edges[e-main_count].profile,mix(c->arc,d->arc,u),NULL,NULL):
-                    mix(c->level,d->level,u);
-                hit->p.depth=mix(c->depth,d->depth,u);
-                hit->p.width=mix(c->width,d->width,u); hit->source=decorative;
+                hit->p.level=geometry?0:decorative?qlcg_source_profile_value(&n->edges[e-main_count].profile,qlcg_mixd(c->arc,d->arc,u),NULL,NULL):
+                    qlcg_mixd(c->level,d->level,u);
+                hit->p.depth=qlcg_mixd(c->depth,d->depth,u);
+                hit->p.width=qlcg_mixd(c->width,d->width,u); hit->source=decorative;
                 hit->edge=decorative?n->edges[e-main_count].source:main[e].cell;
                 double length=fmax(1e-9,hypot(ux,uz)); hit->tx=ux/length; hit->tz=uz/length;
             }
@@ -403,11 +396,11 @@ static void lake_sources(const MacroWorld *w,SourceRiverNetwork *n) {
     int count=(int)fmax(8,wet_count(w,cell));
     uint32_t rng=w->opt.seed^((uint32_t)(cell+1)*0x315acf73u);
     for(int k=0;k<count;k++) for(int attempt=0;attempt<8;attempt++) {
-        double x=(random_next(&rng)-.5)*size*.84,z=(random_next(&rng)-.5)*size*.84;
+        double x=(qlcg_mulberry32_d(&rng)-.5)*size*.84,z=(qlcg_mulberry32_d(&rng)-.5)*size*.84;
         if(!spaced(n,x,z,size*.07)) continue;
         RiverSurfaceSample s=sample(w,n,x,z,NULL);
         if(!isfinite(s.height)||s.kind==WATER_KIND_SEA||s.height<0) continue;
-        random_next(&rng);
+        qlcg_mulberry32_d(&rng);
         if(!s.kind) {
             int id=n->source_count++;
             RiverSource *source=n->sources+id;
@@ -465,7 +458,7 @@ static void mountain_springs(const MacroWorld *w,SourceRiverNetwork *n) {
 }
 static Target region_receiver(const SourceRiverNetwork *n,int parent,double fraction) {
     const SourceRiverEdge *e=n->edges+parent;
-    int j=(int)(fraction*(e->count-1));j=(int)clamp(j,0,e->count-2);
+    int j=(int)(fraction*(e->count-1));j=(int)qlcg_clampd(j,0,e->count-2);
     Target t={0};t.p=e->points[j];t.p.level=qlcg_source_profile_value(&e->profile,t.p.arc,NULL,NULL);
     t.source=1;t.edge=e->source;
     double dx=e->points[j+1].x-t.p.x,dz=e->points[j+1].z-t.p.z,length=fmax(1e-9,hypot(dx,dz));
@@ -495,7 +488,7 @@ static int region_channel(const MacroWorld *w,SourceRiverNetwork *n,const Headwa
     source.damp_only=source.planned==SOURCE_REGION_CHANNEL;source.spring_radius=4+(source.seed%5);
     if(source.planned==SOURCE_REGION_LAKE||source.planned==SOURCE_REGION_MARSH) {
         qlcg_source_pool_shape(&source);source.pool=source.planned==SOURCE_REGION_LAKE?3:1;
-        source.pool_rx=source.planned==SOURCE_REGION_LAKE?fmin(h->pool_radius,e->points[e->count-1].arc*.12):clamp(h->radius*.025,12,100);
+        source.pool_rx=source.planned==SOURCE_REGION_LAKE?fmin(h->pool_radius,e->points[e->count-1].arc*.12):qlcg_clampd(h->radius*.025,12,100);
         if(source.planned==SOURCE_REGION_MARSH)source.pool_rx=fmin(source.pool_rx,e->points[e->count-1].arc*.25);
         source.pool_rz=source.pool_rx*(.55+.30*((source.seed>>8)&255)/255.0);
         source.pool_yaw=atan2(source.direction_z,source.direction_x);source.pool_level=source.level;
@@ -520,11 +513,11 @@ static void region_network(const MacroWorld *w,SourceRiverNetwork *n,const Headw
             parent=1+(k-(h->region==HEAD_REGION_NETWORK?5:4))%3;
         if(h->region==HEAD_REGION_GORGE&&k==3)parent=1;
         if(parent>=n->edge_count)parent=0;
-        double t=parent?.25+.20*random_next(&rng):.16+.18*((k-1)%4);
+        double t=parent?.25+.20*qlcg_mulberry32_d(&rng):.16+.18*((k-1)%4);
         if(h->region==HEAD_REGION_LAKE)t=0;
         Target target=region_receiver(n,parent,t);
-        double along=-h->radius*(parent?.10+.08*random_next(&rng):.14+.13*random_next(&rng));
-        double side=(k&1?1:-1)*h->radius*(parent?.10+.09*random_next(&rng):.18+.17*random_next(&rng));
+        double along=-h->radius*(parent?.10+.08*qlcg_mulberry32_d(&rng):.14+.13*qlcg_mulberry32_d(&rng));
+        double side=(k&1?1:-1)*h->radius*(parent?.10+.09*qlcg_mulberry32_d(&rng):.18+.17*qlcg_mulberry32_d(&rng));
         RiverSource source={0};source.x=target.p.x+target.tx*along-target.tz*side;
         source.z=target.p.z+target.tz*along+target.tx*side;
         SurfacePoint g=qlcg_frame_coordinates(&n->frame,source.x,source.z);
@@ -535,7 +528,7 @@ static void region_network(const MacroWorld *w,SourceRiverNetwork *n,const Headw
         source.level=fmax(source.level,target.p.level+fmax(1,h->radius*.003));
         source.plan_kind=root.plan_kind;
         dimensions_at(w,n,source.x,source.z,h->region==HEAD_REGION_SNOW,&source);
-        source.discharge=fmax(.05,source.discharge);source.half_width=fmax(2.8,widths[h->region]*(.55+.30*random_next(&rng)));
+        source.discharge=fmax(.05,source.discharge);source.half_width=fmax(2.8,widths[h->region]*(.55+.30*qlcg_mulberry32_d(&rng)));
         source.min_half_width=.5;source.depth=root.depth;
         region_channel(w,n,h,source,target,k);
     }
@@ -603,12 +596,12 @@ static SourceRiverNetwork *network_build(const MacroWorld *w,int cell) {
                 double dx=edge->points[j+1].x-edge->points[j].x,dz=edge->points[j+1].z-edge->points[j].z;
                 double span=fmax(1,hypot(dx,dz)); entry.tx=dx/span; entry.tz=dz/span; entry_tangent=1;
             }
-            else if(target_count) { entry=targets[(int)(random_next(&rng)*target_count)]; entry_tangent=1; }
+            else if(target_count) { entry=targets[(int)(qlcg_mulberry32_d(&rng)*target_count)]; entry_tangent=1; }
             else break;
-            double side=random_next(&rng)<.5?-1:1,angle=.56+random_next(&rng)*.48;
-            double length=fmin(size*.4,fmax(96,spacing*(.6+random_next(&rng)*.8)));
-            if(head) length=fmin(size*.32,fmax(192,spacing*(1.2+random_next(&rng)*.8+attempt*.25)));
-            double tx=entry_tangent?entry.tx:random_next(&rng)-.5,tz=entry_tangent?entry.tz:random_next(&rng)-.5;
+            double side=qlcg_mulberry32_d(&rng)<.5?-1:1,angle=.56+qlcg_mulberry32_d(&rng)*.48;
+            double length=fmin(size*.4,fmax(96,spacing*(.6+qlcg_mulberry32_d(&rng)*.8)));
+            if(head) length=fmin(size*.32,fmax(192,spacing*(1.2+qlcg_mulberry32_d(&rng)*.8+attempt*.25)));
+            double tx=entry_tangent?entry.tx:qlcg_mulberry32_d(&rng)-.5,tz=entry_tangent?entry.tz:qlcg_mulberry32_d(&rng)-.5;
             double tl=hypot(tx,tz); if(!tl) tl=1;
             double x=entry.p.x-tx/tl*length*cos(angle)-tz/tl*side*length*sin(angle);
             double z=entry.p.z-tz/tl*length*cos(angle)+tx/tl*side*length*sin(angle);
@@ -616,7 +609,7 @@ static SourceRiverNetwork *network_build(const MacroWorld *w,int cell) {
             RiverSurfaceSample s=sample(w,n,x,z,NULL);
             if(s.kind||!isfinite(s.height)||s.height<0) continue;
             source.x=x; source.z=z; source.level=s.height-.8;
-            dimensions_at(w,n,x,z,0,&source); random_next(&rng);
+            dimensions_at(w,n,x,z,0,&source); qlcg_mulberry32_d(&rng);
             preferred=entry; has_preferred=entry_tangent; found=1;
         }
         if(!found) continue;
@@ -695,7 +688,7 @@ static SourceRiverNetwork *network_build(const MacroWorld *w,int cell) {
 
 
 static void prepare_receiver_widths(const MacroWorld *w,SourceRiverNetwork *n) {
-    if(qlcg_river_archive_terrain(w)<5) return;
+
     for(int k=n->edge_count-1;k>=0;k--) {
         SourceRiverEdge *incoming=n->edges+k;
         if(incoming->craft_id||incoming->join.radius<=0) continue;
@@ -711,8 +704,8 @@ static void prepare_receiver_widths(const MacroWorld *w,SourceRiverNetwork *n) {
             double distance,t;
             int near=qlcg_river_index_nearest(&receiver->spatial,receiver->points,end->x,end->z,&distance,&t);
             if(near<0) continue;
-            arc=mix(receiver->points[near].arc,receiver->points[near+1].arc,t);
-            receiver_width=mix(receiver->points[near].width,receiver->points[near+1].width,t);
+            arc=qlcg_mixd(receiver->points[near].arc,receiver->points[near+1].arc,t);
+            receiver_width=qlcg_mixd(receiver->points[near].width,receiver->points[near+1].width,t);
         } else continue;
         incoming->receiver_arc=arc;
         double arriving_width=qlcg_source_receiver_width(n,1,incoming->source,end->arc,end->width);
@@ -745,7 +738,7 @@ static void geometry_view(const MacroWorld *w,SourceRiverNetwork *n) {
         n->geometry.indices[k]=&edges[k].spatial;
         n->geometry.ground[k]=edges[k].valley_ground;
     }
-    if(n->geometry_ready&&qlcg_river_archive_terrain(w)>=11) {
+    if(n->geometry_ready) {
         const HeadwaterPlan *stored=qlcg_headwater_plan(w,n->cell);
         if(stored&&stored->design==3) {
             HeadwaterPlan plan=*stored;
@@ -776,32 +769,32 @@ static int valley_ground(const MacroWorld *w,const HeadwaterPlan *h,SourceRiverE
     double previous=(float)end;
     double grade=fmax(h->grade,2/fmax(1,e->points[e->count-1].arc));
     MacroWaterfall fall={0};
-    if(qlcg_river_archive_terrain(w)>=10)fall=qlcg_headwater_fall_plan(h,e->source,e->points[e->count-1].arc);
+    fall=qlcg_headwater_fall_plan(h,e->source,e->points[e->count-1].arc);
     double source_base=0;
     for(int j=e->count-1;j>=0;j--) {
         RiverVectorPoint *q=e->points+j;
         if(j==e->count-1) { e->valley_ground[j]=(float)end;continue; }
         double base=restore?qlcg_natural_base_height(w,q->wx,q->wz):q->level;
         if(!j)source_base=base;
-        double exit=smooth(hypot(q->x,q->z)/fmax(64,h->span*.18));
+        double exit=qlcg_smooth01d(hypot(q->x,q->z)/fmax(64,h->span*.18));
         double lift=h->lift*qlcg_headwater_mass_weight(w,h->cell,q->wx,q->wz)*exit;
         double step=e->points[j+1].arc-q->arc;
         double above=fall_offset(&fall,q->arc),below=fall_offset(&fall,e->points[j+1].arc);
         e->valley_ground[j]=(float)(fmax(base+lift,previous-below+grade*step)+above);previous=e->valley_ground[j];
     }
-    if(qlcg_river_archive_terrain(w)>=11) {
+    {
         const RiverVectorPoint *a=e->points;
         *backdrop=qlcg_headwater_backdrop(w,h,a->wx,a->wz,source_base);
         double extra=fmax(0,*backdrop-e->valley_ground[0]);
-        double lead=fmin(e->points[e->count-1].arc*.5,clamp(h->valley_width*2,128,384));
-        for(int j=0;j<e->count-1;j++)e->valley_ground[j]+=(float)(extra*(1-smooth(e->points[j].arc/lead)));
+        double lead=fmin(e->points[e->count-1].arc*.5,qlcg_clampd(h->valley_width*2,128,384));
+        for(int j=0;j<e->count-1;j++)e->valley_ground[j]+=(float)(extra*(1-qlcg_smooth01d(e->points[j].arc/lead)));
     }
     return 1;
 }
 static int frozen_geometry(const MacroWorld *w,SourceRiverNetwork *n,const HeadwaterPlan *h) {
     if(!h||h->design!=3||!h->shape.geometry_ready)return 1;
-    int ground=qlcg_river_archive_terrain(w)<9||n->valley_ready;
-    if(qlcg_river_archive_terrain(w)>=9)for(int k=0;k<n->edge_count;k++)if(!n->edges[k].valley_ground)ground=0;
+    int ground=n->valley_ready;
+    for(int k=0;k<n->edge_count;k++)if(!n->edges[k].valley_ground)ground=0;
     if(ground&&geometry_hash(n)==h->shape.geometry_hash)return 1;
     n->landform_edges=calloc(h->springs,sizeof(*n->landform_edges));if(!n->landform_edges)return 0;
     n->landform_count=h->springs;
@@ -817,7 +810,7 @@ static int frozen_geometry(const MacroWorld *w,SourceRiverNetwork *n,const Headw
             if(j)q->arc=q[-1].arc+hypot(q->x-q[-1].x,q->z-q[-1].z);
             SurfacePoint g=qlcg_frame_coordinates(&n->frame,q->x,q->z);q->wx=g.x;q->wz=g.z;
         }
-        if(qlcg_river_archive_terrain(w)>=9&&!valley_ground(w,h,e,b->end,1,n->geometry.backdrop+k))return 0;
+        if(!valley_ground(w,h,e,b->end,1,n->geometry.backdrop+k))return 0;
         if(!qlcg_river_index_build(&e->spatial,e->points,e->count,544))return 0;
     }
     return 1;
@@ -836,7 +829,7 @@ const HeadwaterGeometryView *qlcg_headwater_geometry(const MacroWorld *w,int cel
         return saved?&saved->geometry:NULL;
     }
     SourceRiverNetwork *n=calloc(1,sizeof(*n));if(!n)return NULL;
-    n->cell=cell;n->frame=qlcg_surface_frame(w,cell);n->building=1;n->valley_ready=qlcg_river_archive_terrain(w)>=9;
+    n->cell=cell;n->frame=qlcg_surface_frame(w,cell);n->building=1;n->valley_ready=1;
     n->sources=calloc(SOURCE_RIVER_LIMIT,sizeof(*n->sources));n->edges=calloc(SOURCE_RIVER_LIMIT,sizeof(*n->edges));
     if(!n->sources||!n->edges) { network_free(n);return NULL; }
     *slot=n;
@@ -870,7 +863,7 @@ const HeadwaterGeometryView *qlcg_headwater_geometry(const MacroWorld *w,int cel
             target.p.x=q.x;target.p.z=q.z;target.edge=cell;target.p.level=main[0].level;
         } else {
             const SourceRiverEdge *parent=n->edges+b->parent;
-            int j=(int)clamp(b->fraction*(parent->count-1),0,parent->count-2);
+            int j=(int)qlcg_clampd(b->fraction*(parent->count-1),0,parent->count-2);
             target.p=parent->points[j];target.edge=b->parent;target.source=1;
         }
         b->bx=target.p.x;b->bz=target.p.z;
@@ -899,8 +892,8 @@ const HeadwaterGeometryView *qlcg_headwater_geometry(const MacroWorld *w,int cel
             const SourceRiverEdge *parent=n->edges+b->parent;double distance,t;
             int near=qlcg_river_index_nearest(&parent->spatial,parent->points,b->bx,b->bz,&distance,&t);
             if(near<0) { ok=0;break; }
-            b->fraction=mix(parent->points[near].arc,parent->points[near+1].arc,t)/parent->points[parent->count-1].arc;
-            b->end=n->valley_ready?mix(parent->valley_ground[near],parent->valley_ground[near+1],t):
+            b->fraction=qlcg_mixd(parent->points[near].arc,parent->points[near+1].arc,t)/parent->points[parent->count-1].arc;
+            b->end=n->valley_ready?qlcg_mixd(parent->valley_ground[near],parent->valley_ground[near+1],t):
                 valley_level(h.shape.branches+b->parent,b->fraction);
         } else b->end=fmax(h.outlet_level+.8,e->points[e->count-1].level);
         if(n->valley_ready) {
@@ -910,7 +903,7 @@ const HeadwaterGeometryView *qlcg_headwater_geometry(const MacroWorld *w,int cel
             double rise=fmax(2,h.grade*length);
             for(int j=0;j<e->count-1;j++) {
                 const RiverVectorPoint *q=e->points+j;double t=q->arc/fmax(1,length),shape=1-t*t;
-                double exit=smooth(hypot(q->x,q->z)/fmax(64,h.span*.18));
+                double exit=qlcg_smooth01d(hypot(q->x,q->z)/fmax(64,h.span*.18));
                 double lift=h.lift*qlcg_headwater_mass_weight(w,cell,q->wx,q->wz)*exit;
                 rise=fmax(rise,(q->level+lift-b->end)/fmax(.00001,shape)+2);
             }
@@ -940,9 +933,9 @@ static void supported_profile(SourceRiverEdge *e,const RiverSource *s,double end
     double blend=fmin(total*.20,fmax(32,mouth));
     for(int j=0;j<e->count;j++) {
         RiverVectorPoint *p=e->points+j;
-        double level=e->valley_ground[j]-.6+delta*(1-smooth(p->arc/fmax(32,total*.12)));
-        if(hold>0)level=mix(start,level,smooth((p->arc-hold)/fmax(32,hold*.4)));
-        level=mix(level,end,smooth((p->arc-total+blend)/blend));
+        double level=e->valley_ground[j]-.6+delta*(1-qlcg_smooth01d(p->arc/fmax(32,total*.12)));
+        if(hold>0)level=qlcg_mixd(start,level,qlcg_smooth01d((p->arc-hold)/fmax(32,hold*.4)));
+        level=qlcg_mixd(level,end,qlcg_smooth01d((p->arc-total+blend)/blend));
         p->level=fmin(previous,fmax(end,level));previous=p->level;
     }
     e->points[e->count-1].level=end;
@@ -969,9 +962,9 @@ static int headwater_profiles(const MacroWorld *w,SourceRiverNetwork *n) {
             const SourceRiverEdge *parent=n->edges+e->target;double distance,t;
             int near=qlcg_river_index_nearest(&parent->spatial,parent->points,end->x,end->z,&distance,&t);
             if(near<0) { n->building=0;return 0; }
-            double arc=mix(parent->points[near].arc,parent->points[near+1].arc,t);
+            double arc=qlcg_mixd(parent->points[near].arc,parent->points[near+1].arc,t);
             target.p=*end;target.p.level=qlcg_source_profile_value(&parent->profile,arc,NULL,NULL);
-            target.p.width=mix(parent->points[near].width,parent->points[near+1].width,t);
+            target.p.width=qlcg_mixd(parent->points[near].width,parent->points[near+1].width,t);
             target.tx=parent->points[near+1].x-parent->points[near].x;
             target.tz=parent->points[near+1].z-parent->points[near].z;
         } else {
@@ -991,7 +984,7 @@ static int headwater_profiles(const MacroWorld *w,SourceRiverNetwork *n) {
         int count=qlcg_source_profile(w,&n->frame,n->cell,s,e->points,e->count,1,mouth,&e->profile);
         if(count<2) { n->building=0;return 0; }
         e->count=count;
-        if(qlcg_river_archive_terrain(w)>=10&&e->valley_ground)supported_profile(e,s,target.p.level,mouth);
+        if(e->valley_ground)supported_profile(e,s,target.p.level,mouth);
         configure_join(e,&target,s->seed);
         s->connected=1;s->level=s->surface_level=e->points[0].level;s->spring_radius=4+(s->seed%5);
         double dx=e->points[1].x-s->x,dz=e->points[1].z-s->z,len=fmax(1e-9,hypot(dx,dz));
@@ -1033,7 +1026,7 @@ const SourceRiverNetwork *qlcg_source_network(const MacroWorld *w,int cell,int b
     if(!saved&&(!build||!qlcg_source_candidate(w,cell))) return NULL;
     if(!cache->pages[page]) cache->pages[page]=calloc(SOURCE_PAGE_SIZE,sizeof(**cache->pages));
     if(!cache->pages[page]) return NULL;
-    if(!saved&&qlcg_river_archive_terrain(w)>=8) {
+    if(!saved) {
         const HeadwaterPlan *head=qlcg_headwater_plan(w,cell);
         if(head&&head->design==3) {
             if(!qlcg_headwater_geometry(w,cell))return NULL;
@@ -1072,12 +1065,12 @@ static int endpoint_target(const MacroWorld *w,SourceRiverNetwork *n,const Sourc
         for(int k=1;k<count;k++) {
             const RiverVectorPoint *a=p+k-1,*b=p+k;
             double dx=b->x-a->x,dz=b->z-a->z,len=hypot(dx,dz); if(len<1e-6) continue;
-            double t=clamp(((end.x-a->x)*dx+(end.z-a->z)*dz)/(len*len),0,1);
-            double radius=mix(a->width,b->width,t),distance=hypot(end.x-a->x-dx*t,end.z-a->z-dz*t);
+            double t=qlcg_clampd(((end.x-a->x)*dx+(end.z-a->z)*dz)/(len*len),0,1);
+            double radius=qlcg_mixd(a->width,b->width,t),distance=hypot(end.x-a->x-dx*t,end.z-a->z-dz*t);
             if(distance>radius+.01||distance/fmax(1,radius)>=best) continue;
             best=distance/fmax(1,radius); hit->p=end; hit->p.width=radius;
-            hit->p.level=source?qlcg_source_profile_value(&n->edges[e-main_count].profile,mix(a->arc,b->arc,t),NULL,NULL):water.level;
-            hit->p.depth=mix(a->depth,b->depth,t); hit->source=source;
+            hit->p.level=source?qlcg_source_profile_value(&n->edges[e-main_count].profile,qlcg_mixd(a->arc,b->arc,t),NULL,NULL):water.level;
+            hit->p.depth=qlcg_mixd(a->depth,b->depth,t); hit->source=source;
             hit->edge=source?n->edges[e-main_count].source:main[e].cell; hit->tx=dx/len; hit->tz=dz/len;
         }
     }
@@ -1147,7 +1140,7 @@ int qlcg_river_edit_source(MacroWorld *w,const RiverEdit *edit,int remove) {
                 if(steps<1||steps>HYDROLOGY_PATH_POINTS-edge.count) { status=RIVER_EDIT_OUTSIDE; break; }
                 for(int j=1;j<=steps;j++) {
                     double t=j/(double)steps; RiverVectorPoint q=b;
-                    q.x=mix(a.x,b.x,t); q.z=mix(a.z,b.z,t); q.level=mix(a.level,b.level,t);
+                    q.x=qlcg_mixd(a.x,b.x,t); q.z=qlcg_mixd(a.z,b.z,t); q.level=qlcg_mixd(a.level,b.level,t);
                     edge.points[edge.count++]=q;
                 }
             }

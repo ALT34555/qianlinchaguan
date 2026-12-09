@@ -1,20 +1,26 @@
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 #include "atlas/atlas_vegetation.h"
 /* 世界生命周期：生成 / 进入 / 载入 / 空降 */
 #include "app/app_state.h"
 #include "ui/pages/game/army_ui.h"
-#include "systems/world/world_water_claims.h"
-#include "systems/world/world_caves.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/world/caves/world_caves.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
 #include "ui/ui_input.h"
-#include "systems/world/ice_runtime.h"
-#include "systems/world/precip.h"
+#include "systems/world/ecology/ice_runtime.h"
+#include "systems/world/climate/precip.h"
 #include "systems/world/hydrology/hydrology_archive.h"
-#include "systems/world/climate_season.h"
+#include "systems/world/climate/climate_season.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/faction_naming.h"
-#include "systems/world/world_delta.h"
-#include "systems/world/model/buildings/items/items.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/model/buildings/items/items.h"
 #include <limits.h>
 #include "systems/calendar/lunar_calendar.h"
 #include "systems/calendar/jd_astronomy.h"
@@ -52,7 +58,7 @@ int app_creator_date_jdn(const WorldCreatorOptions *opt) {
 /* 新世界依所选历法确定开局日 */
 static void app_new_world_clock(CalendarClock *clk, WorldCreatorOptions *opt) {
     if (qlcg_dev_world_clock(clk, opt)) return;
-    if (opt->initial_civ_limit<=QLCG_CIV_LEGACY_CONTINUOUS) {
+    if (opt->initial_civ_limit==QLCG_CIV_CONTINUOUS) {
         opt->start_day=qlcg_clampi(opt->start_day,1,app_creator_month_days(opt));
         int jdn=app_creator_date_jdn(opt);
         int zone=opt->calendar_mode==CALENDAR_LUNAR?QLCG_CHINESE_TZ_MIN:creator_zone();
@@ -91,7 +97,6 @@ void app_ice_sync(int forced_season) {
     int force = (forced_season >= 0 && forced_season < 4) ? forced_season : qlcg_dev_forced_season();
     IceTime t = qlcg_ice_time(&g_app.clock, &g_app.snap, force);
     qlcg_ice_set_time(g_app.world, &t);
-    g_app.world->ice_forced_season = force;
     qlcg_precip_sync(g_app.world, g_app.clock.unix_ms);
 }
 
@@ -107,24 +112,24 @@ static void app_dev_rain_layer(void) {
 
 void app_toggle_world_view(void) {
     if (!g_app.world) return;
-    if (g_app.view_mode == VIEW_MODE_TERRAIN) {
+    if (g_app.view_mode == VIEW_MODE_3D) {
         qlcg_terrain_stand(&g_app.terrain,g_app.region,&g_app.settings);
         app_doll_sync_pose();
         if (g_app.world->opt.play_mode == PLAY_MODE_SURVIVAL) {
             qlcg_atlas_center_on(&g_app.atlas, g_app.world, (g_app.player_cx + 0.5) * CHUNK_SIZE,
                                  (g_app.player_cz + 0.5) * CHUNK_SIZE, true);
         }
-        g_app.view_mode = VIEW_MODE_ATLAS;
+        g_app.view_mode = VIEW_MODE_2D;
     } else if (app_doll_controlled(NULL) && g_app.region) {
         g_app.player_cx=g_app.region->center_cx;g_app.player_cz=g_app.region->center_cz;
         qlcg_atlas_vegetation_release(&g_app.atlas);
-        g_app.view_mode=VIEW_MODE_TERRAIN;
+        g_app.view_mode=VIEW_MODE_3D;
     } else if (!g_app.region || g_app.player_cx != g_app.region->center_cx ||
                g_app.player_cz != g_app.region->center_cz) {
         app_airdrop_to_chunk(g_app.player_cx,g_app.player_cz,true);
     } else {
         qlcg_atlas_vegetation_release(&g_app.atlas);
-        g_app.view_mode = VIEW_MODE_TERRAIN;
+        g_app.view_mode = VIEW_MODE_3D;
     }
 }
 
@@ -158,7 +163,7 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
     if(target!=old) {
         target->plant_season_forced=old->plant_season_forced;
         target->ice_time=old->ice_time;target->ice_time_valid=old->ice_time_valid;
-        target->ice_forced_season=old->ice_forced_season;target->astronomy_broadcast=old->astronomy_broadcast;
+        target->astronomy_broadcast=old->astronomy_broadcast;
         target->spirit_walk=old->spirit_walk;
         qlcg_precip_sync(target,g_app.clock.unix_ms);
     }
@@ -170,7 +175,7 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
     RegionData *region = qlcg_region_sample(target, cx, cz, season, &g_app.settings);
     if (!region) {
         app_push_toast_k(UI_TOAST_WARNING, NULL, tr("world.airdrop.noMemory"));
-        if (!g_app.region) g_app.view_mode = VIEW_MODE_ATLAS;
+        if (!g_app.region) g_app.view_mode = VIEW_MODE_2D;
         return false;
     }
     qlcg_ice_visual_reset(&g_app.terrain);
@@ -198,7 +203,7 @@ static bool airdrop_world(MacroWorld *target,int cx,int cz,bool switch_to_3d) {
 
     if (switch_to_3d) {
         qlcg_atlas_vegetation_release(&g_app.atlas);
-        g_app.view_mode = VIEW_MODE_TERRAIN;
+        g_app.view_mode = VIEW_MODE_3D;
     }
     return true;
 }
@@ -257,16 +262,73 @@ bool app_rebuild_creator_world(void) {
     return true;
 }
 
-bool app_sync_creator_preview(void) {
-    WorldCreatorOptions *opt=&g_app.creator_opt;
-    MacroWorld *w=g_app.world;
-    if (!w) return app_rebuild_creator_world();
-    if ((qlcg_civ_progress(&w->opt)!=qlcg_civ_progress(opt) || w->opt.polity_depth_max!=opt->polity_depth_max) &&
-        !qlcg_world_preview_progress(w,qlcg_civ_progress(opt),opt->polity_depth_max))
-        return app_rebuild_creator_world();
-    if (w->opt.calendar_mode!=opt->calendar_mode || w->opt.calendar_linked!=opt->calendar_linked ||
-        w->opt.start_year!=opt->start_year || w->opt.start_month!=opt->start_month || w->opt.start_day!=opt->start_day)
+static WorldCreatorOptions creator_normalized_options(const WorldCreatorOptions *opt) {
+    WorldCreatorOptions norm = *opt;
+    qlcg_creator_sync_civilization(&norm);
+    qlcg_infinite_options(&norm);
+    if (!isfinite(norm.axial_tilt_deg)) norm.axial_tilt_deg = 23.5f;
+    norm.axial_tilt_deg = qlcg_clampf(norm.axial_tilt_deg, 0.0f, 60.0f);
+    qlcg_sync_creator_dimensions(&norm);
+    return norm;
+}
+
+static bool creator_needs_rebuild(const MacroWorld *w, const WorldCreatorOptions *norm) {
+    return w->opt.play_mode != norm->play_mode ||
+           w->opt.map_mode != norm->map_mode ||
+           w->opt.seed != norm->seed ||
+           w->opt.preset != norm->preset ||
+           w->opt.terrain_recipe != norm->terrain_recipe ||
+           w->opt.macro_size_idx != norm->macro_size_idx ||
+           w->opt.columns != norm->columns ||
+           w->opt.macro_scale_idx != norm->macro_scale_idx ||
+           w->opt.chunks_per_cell != norm->chunks_per_cell ||
+           fabsf(w->opt.land_ratio - norm->land_ratio) > 1e-4f ||
+           fabsf(w->opt.precipitation - norm->precipitation) > 1e-4f ||
+           w->opt.tectonic_activity != norm->tectonic_activity ||
+           fabsf(w->opt.equator_temp - norm->equator_temp) > 1e-4f ||
+           fabsf(w->opt.pole_temp - norm->pole_temp) > 1e-4f ||
+           fabsf(w->opt.axial_tilt_deg - norm->axial_tilt_deg) > 1e-4f ||
+           w->opt.prograde != norm->prograde ||
+           w->opt.monsoon_direction != norm->monsoon_direction ||
+           w->opt.spawn_as_flag != norm->spawn_as_flag ||
+           w->opt.initial_doll != norm->initial_doll ||
+           w->opt.flag_independence != norm->flag_independence ||
+           w->opt.cave_generation != norm->cave_generation;
+}
+
+static bool creator_civ_changed(const MacroWorld *w, const WorldCreatorOptions *norm) {
+    return qlcg_civ_progress(&w->opt) != qlcg_civ_progress(norm) ||
+           w->opt.polity_depth_max != norm->polity_depth_max;
+}
+
+bool app_creator_atlas_dirty(void) {
+    const MacroWorld *w = g_app.world;
+    if (!w) return true;
+    WorldCreatorOptions norm = creator_normalized_options(&g_app.creator_opt);
+    return creator_needs_rebuild(w, &norm) || creator_civ_changed(w, &norm);
+}
+
+void app_sync_creator_clock(void) {
+    const MacroWorld *w = g_app.world;
+    const WorldCreatorOptions *opt = &g_app.creator_opt;
+    if (!w) return;
+    if (w->opt.calendar_mode != opt->calendar_mode ||
+        w->opt.calendar_linked != opt->calendar_linked ||
+        w->opt.start_year != opt->start_year ||
+        w->opt.start_month != opt->start_month ||
+        w->opt.start_day != opt->start_day)
         app_refresh_creator_clock();
+}
+
+bool app_sync_creator_preview(void) {
+    MacroWorld *w = g_app.world;
+    if (!w) return app_rebuild_creator_world();
+    WorldCreatorOptions norm = creator_normalized_options(&g_app.creator_opt);
+    if (creator_needs_rebuild(w, &norm)) return app_rebuild_creator_world();
+    if (creator_civ_changed(w, &norm) &&
+        !qlcg_world_preview_progress(w, qlcg_civ_progress(&norm), norm.polity_depth_max))
+        return app_rebuild_creator_world();
+    app_sync_creator_clock();
     return true;
 }
 
@@ -285,22 +347,13 @@ void app_refresh_creator_clock(void) {
     app_ice_sync(-1);
 }
 
-/* 正式进入当前创建或载入的世界 */
-void app_enter_world_from_creator(void) {
-    if (!qlcg_civ_era_playable(g_app.creator_opt.civ_era) ||
-        (g_app.world && !qlcg_civ_era_playable(g_app.world->opt.civ_era))) return;
-    g_app.terrain.astronomy.observing = false;
-    g_app.atlas.astronomy_overlay=false;
-    if (!app_sync_creator_preview()) return;
-    const QlcgCivGeneration *gen=&g_app.world->civ_generation;
-    if (gen->polity_roots<gen->required_roots) {
-        char message[192];
-        snprintf(message,sizeof(message),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
-        app_push_toast_k(UI_TOAST_ERROR,NULL,message);
-        return;
+static bool finalize_entered_world(MacroWorld *world) {
+    if (!world) return false;
+    if (world != g_app.world) {
+        app_replace_world(world);
+        qlcg_atlas_upload_world(&g_app.atlas, g_app.world);
+        qlcg_atlas_reset_view(&g_app.atlas, g_app.world, false);
     }
-    if (!qlcg_water_seed_sea(g_app.world)) return;
-    qlcg_world_finish_preview(g_app.world);
     WorldCreatorOptions *opt = &g_app.world->opt;
     ui_u8_copy(opt->world_name, sizeof(opt->world_name), g_app.creator_opt.world_name);
     ui_u8_copy(opt->ren_ming, sizeof(opt->ren_ming), g_app.creator_opt.ren_ming);
@@ -318,9 +371,9 @@ void app_enter_world_from_creator(void) {
     for (int i=0;i<g_app.world->faction_count;i++) if (g_app.world->factions[i].is_player)
         qlcg_faction_set_name(&g_app.world->factions[i],opt->ren_ming);
     qlcg_doll_life_clock(g_app.world,g_app.clock.unix_ms);
-    if (!app_doll_start()) {app_push_toast_k(UI_TOAST_ERROR,NULL,tr("doll.unavailable"));return;}
+    if (!app_doll_start()) {app_push_toast_k(UI_TOAST_ERROR,NULL,tr("doll.unavailable"));return false;}
     qlcg_atlas_reset_view(&g_app.atlas, g_app.world, true);
-    g_app.view_mode  = VIEW_MODE_ATLAS;
+    g_app.view_mode  = VIEW_MODE_2D;
     g_app.screen     = SCREEN_IN_GAME;
     g_app.esc_paused = false;
     g_app.chat_log_count = 0;
@@ -328,6 +381,281 @@ void app_enter_world_from_creator(void) {
     g_app.save_idle_s = 0.0f;
     g_app.auto_save_flash = 0.0f;
     app_manual_slot_reset();
+    return true;
+}
+
+/* 正式进入当前创建或载入的世界 */
+void app_enter_world_from_creator(void) {
+    if (!qlcg_civ_era_playable(g_app.creator_opt.civ_era) ||
+        (g_app.world && !qlcg_civ_era_playable(g_app.world->opt.civ_era))) return;
+    g_app.terrain.astronomy.observing = false;
+    g_app.atlas.astronomy_overlay=false;
+    if (!app_sync_creator_preview()) return;
+    const QlcgCivGeneration *gen=&g_app.world->civ_generation;
+    if (gen->polity_roots<gen->required_roots) {
+        char message[192];
+        snprintf(message,sizeof(message),tr("creator.civ.insufficient"),gen->polity_roots,gen->required_roots);
+        app_push_toast_k(UI_TOAST_ERROR,NULL,message);
+        return;
+    }
+    if (!qlcg_water_seed_sea(g_app.world)) return;
+    qlcg_world_finish_preview(g_app.world);
+    finalize_entered_world(g_app.world);
+}
+
+typedef enum {
+    CREATOR_JOB_PREVIEW = 0,
+    CREATOR_JOB_ENTER
+} CreatorJobKind;
+
+struct AppCreatorJob {
+    CreatorJobKind kind;
+    WorldCreatorOptions opt;
+    MacroWorld *input_world;
+    MacroWorld *result_world;
+    QlcgGenProgress progress;
+    double start_ms;
+    volatile long done;
+    bool ok, insufficient_roots, cancelled, from_mode_select;
+    int polity_roots, required_roots;
+#ifdef _WIN32
+    HANDLE thread;
+#else
+    pthread_t thread;
+    bool thread_ok;
+#endif
+};
+
+static void creator_job_mark_done(struct AppCreatorJob *job) {
+#ifdef _WIN32
+    InterlockedExchange(&job->done, 1);
+#else
+    __atomic_store_n(&job->done, 1, __ATOMIC_RELEASE);
+#endif
+}
+
+static bool creator_job_is_done(const struct AppCreatorJob *job) {
+#ifdef _WIN32
+    return InterlockedCompareExchange((volatile long *)&job->done, 0, 0) != 0;
+#else
+    return __atomic_load_n(&job->done, __ATOMIC_ACQUIRE) != 0;
+#endif
+}
+
+static void creator_job_run(struct AppCreatorJob *job) {
+    qlcg_gen_progress_bind(&job->progress);
+    if (job->kind == CREATOR_JOB_PREVIEW) {
+        qlcg_gen_progress_span(0, 1000);
+        job->result_world = qlcg_world_generate_preview(&job->opt);
+        job->ok = job->result_world != NULL;
+    } else {
+        MacroWorld *w = job->input_world;
+        bool will_sea = job->opt.artificial_enabled && qlcg_water_sea_range(job->opt.civ_era) > 0;
+        if (!w) {
+            qlcg_gen_progress_span(0, will_sea ? 450 : 920);
+            w = qlcg_world_generate_preview(&job->opt);
+            if (!w) {
+                job->ok = false;
+                qlcg_gen_progress_bind(NULL);
+                creator_job_mark_done(job);
+                return;
+            }
+            if (w->civ_generation.polity_roots < w->civ_generation.required_roots) {
+                job->insufficient_roots = true;
+                job->polity_roots = w->civ_generation.polity_roots;
+                job->required_roots = w->civ_generation.required_roots;
+                job->result_world = w;
+                job->ok = false;
+                qlcg_gen_progress_bind(NULL);
+                creator_job_mark_done(job);
+                return;
+            }
+        }
+        qlcg_gen_progress_span(job->input_world ? 0 : (will_sea ? 450 : 920), 940);
+        if (!qlcg_water_seed_sea(w)) {
+            job->result_world = w;
+            job->ok = false;
+            qlcg_gen_progress_bind(NULL);
+            creator_job_mark_done(job);
+            return;
+        }
+        qlcg_gen_progress_span(940, 1000);
+        qlcg_gen_progress_report(QLCG_GEN_STAGE_PREPARE, 300);
+        qlcg_world_finish_preview(w);
+        qlcg_gen_progress_report(QLCG_GEN_STAGE_PREPARE, 900);
+        job->result_world = w;
+        job->ok = true;
+    }
+    qlcg_gen_progress_bind(NULL);
+    creator_job_mark_done(job);
+}
+
+#ifdef _WIN32
+static DWORD WINAPI creator_job_entry(void *ctx) {
+    creator_job_run(ctx);
+    return 0;
+}
+#else
+static void *creator_job_entry(void *ctx) {
+    creator_job_run(ctx);
+    return NULL;
+}
+#endif
+
+static bool creator_job_spawn(struct AppCreatorJob *job) {
+    job->start_ms = qlcg_time_ms();
+    qlcg_gen_progress_init(&job->progress);
+#ifdef _WIN32
+    job->thread = CreateThread(NULL, 0, creator_job_entry, job, 0, NULL);
+    return job->thread != NULL;
+#else
+    job->thread_ok = pthread_create(&job->thread, NULL, creator_job_entry, job) == 0;
+    return job->thread_ok;
+#endif
+}
+
+static void creator_job_join(struct AppCreatorJob *job) {
+#ifdef _WIN32
+    if (job->thread) {
+        WaitForSingleObject(job->thread, INFINITE);
+        CloseHandle(job->thread);
+        job->thread = NULL;
+    }
+#else
+    if (job->thread_ok) {
+        pthread_join(job->thread, NULL);
+        job->thread_ok = false;
+    }
+#endif
+}
+
+static bool world_needs_sea_seed(const MacroWorld *w) {
+    if (!w || !w->opt.artificial_enabled || qlcg_water_sea_seeded(w)) return false;
+    for (int i = 0; i < w->faction_count; i++)
+        if (w->factions[i].active && qlcg_water_sea_range(w->factions[i].era) > 0) return true;
+    return false;
+}
+
+bool app_creator_job_active(void) {
+    return g_app.creator_job != NULL;
+}
+
+bool app_creator_job_entering(void) {
+    return g_app.creator_job && g_app.creator_job->kind == CREATOR_JOB_ENTER;
+}
+
+bool app_creator_job_visible(QlcgGenStage *stage, float *fraction) {
+    if (!g_app.creator_job) return false;
+    if (qlcg_time_ms() - g_app.creator_job->start_ms < 300.0) return false;
+    qlcg_gen_progress_read(&g_app.creator_job->progress, stage, fraction);
+    return true;
+}
+
+void app_creator_job_start_preview(bool from_mode_select) {
+    if (g_app.creator_job) return;
+    struct AppCreatorJob *job = calloc(1, sizeof(*job));
+    if (!job) { app_sync_creator_preview(); return; }
+    job->kind = CREATOR_JOB_PREVIEW;
+    job->from_mode_select = from_mode_select;
+    job->opt = creator_normalized_options(&g_app.creator_opt);
+    g_app.atlas.dragging = false;
+    g_app.creator_job = job;
+    if (!creator_job_spawn(job)) {
+        g_app.creator_job = NULL;
+        free(job);
+        app_sync_creator_preview();
+    }
+}
+
+void app_creator_job_start_enter(void) {
+    if (g_app.creator_job) return;
+    app_text_focus_clear();
+    if (!qlcg_civ_era_playable(g_app.creator_opt.civ_era)) return;
+    bool clean = g_app.world != NULL && !app_creator_atlas_dirty();
+    if (clean) {
+        if (!qlcg_civ_era_playable(g_app.world->opt.civ_era)) return;
+        const QlcgCivGeneration *gen = &g_app.world->civ_generation;
+        if (gen->polity_roots < gen->required_roots) {
+            char message[192];
+            snprintf(message, sizeof(message), tr("creator.civ.insufficient"), gen->polity_roots, gen->required_roots);
+            app_push_toast_k(UI_TOAST_ERROR, NULL, message);
+            return;
+        }
+        if (!world_needs_sea_seed(g_app.world)) {
+            app_enter_world_from_creator();
+            return;
+        }
+    }
+    g_app.terrain.astronomy.observing = false;
+    g_app.atlas.astronomy_overlay = false;
+    struct AppCreatorJob *job = calloc(1, sizeof(*job));
+    if (!job) { app_enter_world_from_creator(); return; }
+    job->kind = CREATOR_JOB_ENTER;
+    job->opt = creator_normalized_options(&g_app.creator_opt);
+    if (clean) {
+        job->input_world = g_app.world;
+        g_app.world = NULL;
+    }
+    g_app.creator_job = job;
+    if (!creator_job_spawn(job)) {
+        if (job->input_world) g_app.world = job->input_world;
+        g_app.creator_job = NULL;
+        free(job);
+        app_enter_world_from_creator();
+    }
+}
+
+void app_creator_job_poll(void) {
+    struct AppCreatorJob *job = g_app.creator_job;
+    if (!job || !creator_job_is_done(job)) return;
+    creator_job_join(job);
+    g_app.creator_job = NULL;
+    if (job->cancelled) {
+        MacroWorld *w = job->result_world ? job->result_world : job->input_world;
+        if (w) qlcg_world_free(w);
+        free(job);
+        return;
+    }
+    if (job->kind == CREATOR_JOB_PREVIEW) {
+        if (job->ok && job->result_world) {
+            app_replace_world(job->result_world);
+            qlcg_atlas_upload_world(&g_app.atlas, g_app.world);
+            qlcg_atlas_reset_view(&g_app.atlas, g_app.world, false);
+            app_refresh_creator_clock();
+        } else if (job->from_mode_select) {
+            qlcg_atlas_release_world(&g_app.atlas);
+        }
+    } else {
+        if (job->ok && job->result_world) {
+            finalize_entered_world(job->result_world);
+        } else if (job->insufficient_roots) {
+            if (job->result_world) {
+                app_replace_world(job->result_world);
+                qlcg_atlas_upload_world(&g_app.atlas, g_app.world);
+                qlcg_atlas_reset_view(&g_app.atlas, g_app.world, false);
+                app_refresh_creator_clock();
+            }
+            char message[192];
+            snprintf(message, sizeof(message), tr("creator.civ.insufficient"), job->polity_roots, job->required_roots);
+            app_push_toast_k(UI_TOAST_ERROR, NULL, message);
+        } else {
+            MacroWorld *w = job->result_world ? job->result_world : job->input_world;
+            if (w && job->input_world == w) g_app.world = w;
+            else if (w) qlcg_world_free(w);
+        }
+    }
+    free(job);
+}
+
+void app_creator_job_cancel_and_join(void) {
+    struct AppCreatorJob *job = g_app.creator_job;
+    if (!job) return;
+    job->cancelled = true;
+    creator_job_join(job);
+    g_app.creator_job = NULL;
+    MacroWorld *w = job->result_world ? job->result_world : job->input_world;
+    if (w) qlcg_world_free(w);
+    free(job);
 }
 
 /* 从存档槽载入世界 */
@@ -404,7 +732,7 @@ bool app_load_from_save_slot(const SaveSlotInfo *slot, long offset, long size) {
     qlcg_atlas_center_on(&g_app.atlas,g_app.world,wx,wz,true);
 
     g_app.screen     = SCREEN_IN_GAME;
-    g_app.view_mode  = VIEW_MODE_TERRAIN;
+    g_app.view_mode  = VIEW_MODE_3D;
     g_app.esc_paused = false;
     g_app.save_idle_s = 0.0f;
     g_app.auto_save_flash = 0.0f;

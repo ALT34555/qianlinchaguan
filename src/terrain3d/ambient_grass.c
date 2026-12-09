@@ -1,11 +1,11 @@
-#include "ambient_grass.h"
+#include "ambient_grass_internal.h"
 #include "ambient_grass_shaders.h"
 #include "terrain_metrics.h"
 #include "terrain_visibility.h"
-#include "../core/math_util.h"
-#include "../systems/world/gen/gen_cover.h"
-#include "../systems/world/model/plant_phenology.h"
-#include "../systems/world/surface_guild.h"
+#include "core/math_util.h"
+#include "systems/world/gen/gen_cover.h"
+#include "systems/model/plants/plant_phenology.h"
+#include "systems/world/surface/surface_guild.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -208,62 +208,6 @@ void qlcg_grass_tip_color(float temp, float arid, float ampl,
     *out_frost = frost;
 }
 
-#define GRASS_DRAW_CAP 32768
-#define GRASS_CACHE_STEP 8.0f
-#define WAVE_CHUNKS 11
-#define WAVE_MASK_SIZE (WAVE_CHUNKS * CHUNK_CELLS)
-#define WAVE_NEAR_CAP 23000
-#define WAVE_MID_CAP 18000
-#define WAVE_MASK_UNIT 11
-
-typedef struct {
-    QlcgClimateSeason season;
-    float phase, mean, moisture, amplitude, thermal_shift;
-    bool saline;
-} GrassClimate;
-
-typedef struct {
-    GrassClimate grass;
-    float density, scale, cover, dry;
-} GrassWaveClimate;
-
-typedef struct {
-    uint64_t serial, appearance;
-    uint32_t mesh_revision;
-    bool ready;
-    uint8_t cover[CHUNK_CELLS * CHUNK_CELLS];
-} GrassCoverTile;
-
-typedef struct {
-    GLuint texture, vbo[2], vao[2];
-    QlcgGrassInstance *instances, *visible;
-    const MacroWorld *world;
-    const RegionStream *stream;
-    uint64_t stream_identity;
-    uint64_t revision;
-    uint8_t cover[WAVE_MASK_SIZE * WAVE_MASK_SIZE];
-    GrassCoverTile tiles[WAVE_CHUNKS * WAVE_CHUNKS];
-    GrassWaveClimate climates[WAVE_CHUNKS * WAVE_CHUNKS];
-    int cx, cz, day, forced, count[2], visible_count[2];
-    double anchor_x, anchor_z;
-    float x, z, distance;
-    float view[16], camera[3];
-    bool painted_cover, geometry_ready, view_ready;
-} TerrainGrassWave;
-
-typedef struct TerrainGrass {
-    QlcgGrassMesh mesh;
-    QlcgGrassInstance *instances;
-    TerrainGrassWave *wave;
-    uint64_t nearby_revision;
-    const RegionStream *stream;
-    uint64_t stream_identity;
-    double anchor_x, anchor_z;
-    float x, z, distance;
-    int day, forced, count;
-    bool shader_failed;
-} TerrainGrass;
-
 static float season_phase(QlcgClimateSeason *cs, bool has_calendar, int forced) {
     if (forced >= 0) {
         cs->season = forced;
@@ -405,8 +349,8 @@ static uint64_t grass_revision(const TerrainRenderer *tr,const RegionStream *st,
     return hash;
 }
 
-static void sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const RegionStream *st,
-                           const MacroWorld *w, const float cam[3], float distance) {
+void qlcg_grass_sync_instances(TerrainGrass *grass, TerrainRenderer *tr, const RegionStream *st,
+                               const MacroWorld *w, const float cam[3], float distance) {
     const CalendarSnapshot *date = w->plant_calendar;
     int day = date ? date->jdn : 0;
     int forced = w->plant_season_forced ? qlcg_clampi(tr->plant_season, 0, 3) : -1;
@@ -475,7 +419,7 @@ void qlcg_terrain_grass_draw(TerrainRenderer *tr, const RegionData *reg, const M
     if (!grass || grass->shader_failed) return;
     float distance = grass_distance(reg->stream, frame->settings);
     const float *cam = frame->camera;
-    sync_instances(grass, tr, reg->stream, w, cam, distance);
+    qlcg_grass_sync_instances(grass, tr, reg->stream, w, cam, distance);
     bool wind_enabled = grass_wave_enabled(tr, frame);
     TerrainGrassWave *wave = wind_enabled ? grass->wave : NULL;
     if (wave && (!wave->texture || !wave->painted_cover)) wave = NULL;

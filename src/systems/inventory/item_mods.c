@@ -1,6 +1,6 @@
 #include "item_registry.h"
 #include "platform/platform.h"
-#include "systems/world/model/model_json.h"
+#include "core/json_dom.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

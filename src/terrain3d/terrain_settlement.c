@@ -1,24 +1,20 @@
-#ifdef QLCG_TERRITORY_LAB
-#include "lab_prototypes.h"
-#endif
-#include "systems/world/world_lot.h"
-#include "systems/world/model/buildings/editor_buildings.h"
-#include "systems/world/model/buildings/items/item_geometry.h"
-#include "systems/world/model/buildings/items/roofs/roof_mesh.h"
-#include "systems/world/model/items/tools/torch.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/model/buildings/editor_buildings.h"
+#include "systems/model/buildings/items/item_geometry.h"
+#include "systems/model/buildings/items/roofs/roof_mesh.h"
+#include "systems/model/items/tools/torch.h"
 #include <limits.h>
 #include "terrain_settlement.h"
 #include "terrain_render_passes.h"
 #include "fire_shaders.h"
 #include "core/math_util.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/world_delta.h"
-#include "../systems/world/model/buildings/building_model.h"
-#include "../systems/world/model/plant_forms.h"
-#include "../systems/world/climate_season.h"
-#include "../systems/world/world_infinite.h"
-#include "../systems/world/cave_works.h"
-#include "../systems/dolls/doll_life.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/model/buildings/building_model.h"
+#include "systems/model/plants/plant_forms.h"
+#include "systems/world/climate/climate_season.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/caves/cave_works.h"
 #include <math.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -148,9 +144,10 @@ static void build_chair(LpGeometry *geometry,QlcgBuildingMaterialSpan **spans,un
     else {free(b.spans);*spans=NULL;*span_count=0;}
 }
 
-static bool chair_changed(const SettlementChunk *gpu,const QlcgDollLifeCamp *life) {
-    if(gpu->has_chair!=(life!=NULL)) return true;
-    return life&&(gpu->chair_pose[0]!=life->chair_x||gpu->chair_pose[1]!=life->chair_z||gpu->chair_pose[2]!=life->chair_yaw);
+static bool chair_changed(const SettlementChunk *gpu,const QlcgSettlementChair *chair) {
+    bool has_chair=chair && chair->valid;
+    if(gpu->has_chair!=has_chair) return true;
+    return has_chair&&(gpu->chair_pose[0]!=chair->x||gpu->chair_pose[1]!=chair->z||gpu->chair_pose[2]!=chair->yaw);
 }
 
 static int settlement_season(const MacroWorld *world,const RegionData *chunk,
@@ -180,16 +177,21 @@ static SettlementPlant *settlement_plant(struct TerrainSettlementCache *cache,co
     return plant;
 }
 
+static bool house_lamp_pack(const char *id) {
+    if(strncmp(id,"house_",6) || id[6]<'0' || id[6]>'9') return false;
+#define QLCG_HOUSE_SERIES(suffix,family) if(!strcmp(id+7,suffix)) return true;
+#include "systems/model/buildings/house_series.def"
+#undef QLCG_HOUSE_SERIES
+    return false;
+}
+
 static float building_lamp(const QlcgBuildingModel *model,const QlcgBuildingSocket *socket) {
     static const char prefix[]="socket_light_house_";
     bool item=model->kind==QLCG_BUILDING_ITEM;
     float strength=1.f;
     if(!strncmp(socket->name,prefix,sizeof(prefix)-1)) {
         bool allowed=item || (model->pack && (!strncmp(model->pack,"tent_",5) ||
-            !strncmp(model->pack,"temple_",7) || !strncmp(model->pack,"flag_",5)));
-#ifdef QLCG_TERRITORY_LAB
-        allowed=allowed || lab_house_unreleased(model->pack);
-#endif
+            !strncmp(model->pack,"temple_",7) || !strncmp(model->pack,"flag_",5) || house_lamp_pack(model->pack)));
         if(!allowed) return 0;
         const char *level=socket->name+sizeof(prefix)-1;
         if((*level!='1' && *level!='2') || (level[1] && level[1]!='_')) return 0;
@@ -351,6 +353,38 @@ static void finish_surfaces(SettlementChunk *gpu,SettlementVertex *front,const Q
     }
 }
 
+/* 窗背黑板按局部外法线内退防透穿 */
+static void recess_window_void(SettlementVertex *verts,int count,const QlcgBuildingModel *model,
+                               QlcgSettlementPart p,float dx,float dz) {
+    if(!model || model->kind!=QLCG_BUILDING_ROOM) return;
+    float c=cosf(p.yaw),s=sinf(p.yaw),shift=.025f*p.scale;
+    for(int k=0;k+2<count;k+=3) {
+        SettlementVertex *v=verts+k;
+        bool dark=true;
+        for(int i=0;i<3;i++) {
+            if(v[i].material!=QLCG_BMAT_OTHER+1 || v[i].color[0]>34 || v[i].color[1]>32 || v[i].color[2]>32) {
+                dark=false;break;
+            }
+        }
+        if(!dark) continue;
+        float ux=v[1].origin[0]-v[0].origin[0],uy=v[1].origin[1]-v[0].origin[1],uz=v[1].origin[2]-v[0].origin[2];
+        float vx=v[2].origin[0]-v[0].origin[0],vy=v[2].origin[1]-v[0].origin[1],vz=v[2].origin[2]-v[0].origin[2];
+        float lnx=uy*vz-uz*vy,lny=uz*vx-ux*vz,lnz=ux*vy-uy*vx;
+        float len=sqrtf(lnx*lnx+lny*lny+lnz*lnz);
+        if(len<1e-5f) continue;
+        lnx/=len;lny/=len;lnz/=len;
+        if(fabsf(lny)>=.25f) continue;
+        float cx=(v[0].origin[0]+v[1].origin[0]+v[2].origin[0])/3.0f;
+        float cz=(v[0].origin[2]+v[1].origin[2]+v[2].origin[2])/3.0f;
+        float lx=0.0f,lz=0.0f;
+        if(fabsf(lnx)>.9f && fabsf(cx)>.65f) lx=cx>0?-shift:shift;
+        else if(fabsf(lnz)>.9f && fabsf(cz)>.65f) lz=cz>0?-shift:shift;
+        else continue;
+        float wx=lx*c-lz*s,wz=lx*s+lz*c,wy=wx*dx+wz*dz;
+        for(int i=0;i<3;i++) {v[i].p[0]+=wx;v[i].p[1]+=wy;v[i].p[2]+=wz;}
+    }
+}
+
 static void append_building(SettlementChunk *gpu,SettlementVertex *vertices,TerrainRenderer *tr,
                             const RegionData *chunk,const QlcgBuildingModel *model,QlcgSettlementPart p,
                             float base,float dx,float dz,float top_drop,const QlcgBuildingAppearance *next) {
@@ -393,6 +427,7 @@ static void append_building(SettlementChunk *gpu,SettlementVertex *vertices,Terr
     const QlcgBuildingItem *item=qlcg_building_item_from_handle(p.model);
     int tile=item && item->subtype==QLCG_ITEM_ROOF_TILE?qlcg_roof_tile_material(p.model):-1;
     finish_surfaces(gpu,vertices+first,model,&p.appearance,next,tile);
+    recess_window_void(vertices+first,gpu->count-first,model,p,dx,dz);
     QlcgSurfaceFinish pane_finish=p.appearance.slots[QLCG_BMAT_GLASS];
     QlcgWindowOpening opening;
     if(!has_surface_dye(gpu,pane_finish) && qlcg_surface_material(pane_finish,QLCG_BMAT_GLASS)==QLCG_BMAT_PAPER &&
@@ -665,7 +700,7 @@ static void prepare_frame_joins(SettlementFrameMounts *mount,const QlcgSettlemen
 }
 
 enum { FRAME_BOX_VERTICES=36 };
-static const float frame_face_clearance=.003f;
+static const float frame_face_clearance=.008f;
 typedef struct { float low[3],high[3]; } SettlementFrameBox;
 
 static bool frame_box(const LpGeometry *mesh,int first,SettlementFrameBox *box) {
@@ -798,7 +833,7 @@ static void append_frame_corners(SettlementChunk *gpu,SettlementVertex *vertices
 }
 
 static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const MacroWorld *world,const TerritoryFaction *f,
-                        const QlcgDollLifeCamp *life,const QlcgLot *lot,TerrainRenderer *tr,
+                        const QlcgSettlementChair *auto_chair,const QlcgLot *lot,TerrainRenderer *tr,
                         const TerrainSettlementPreview *preview,const uint8_t *hidden) {
     gpu->count=0;
     gpu->building_count=0;
@@ -820,7 +855,8 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     int count=lot?lot->count:qlcg_settlement_layout(f,generated);
     size_t capacity=bench?(size_t)benches*building_vertices(bench):0;
     LpGeometry *chair=&tr->settlements->chair;
-    bool has_chair=!gpu->room_only && (life || (lot && lot->has_chair));
+    bool has_auto_chair=auto_chair && auto_chair->valid;
+    bool has_chair=!gpu->room_only && (has_auto_chair || (lot && lot->has_chair));
     if(has_chair) {
         if(!chair->index_count) build_chair(chair,&tr->settlements->chair_spans,&tr->settlements->chair_span_count);
         capacity+=chair->index_count;
@@ -912,7 +948,7 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
         if(at->frame) {
             const SettlementFrameMounts *mount=frames+at->frame-1;
             bool walls=mount->wall[0] || mount->wall[1] || mount->wall[2] || mount->wall[3];
-            float top_drop=mount->posts && walls?.006f:mount->posts || walls?.003f:0;
+            float top_drop=mount->posts && walls?.010f:mount->posts || walls?.006f:0;
             append_building(gpu,vertices,tr,chunk,at->model,p,at->base,at->dx,at->dz,top_drop,NULL);
             if(walls || mount->replaced) {
                 trim_frame(gpu,vertices,first,parts,at,mount);
@@ -937,8 +973,8 @@ static void build_chunk(SettlementChunk *gpu,const RegionData *chunk,const Macro
     if(has_chair && chair->index_count) {
         QlcgBuildingModel chair_model={.geometry=chair,.material_spans=tr->settlements->chair_spans,
                                        .material_span_count=tr->settlements->chair_span_count};
-        QlcgSettlementPart part={.x=life?life->chair_x:lot->chair_x,.z=life?life->chair_z:lot->chair_z,
-                                 .yaw=-(life?life->chair_yaw:lot->chair_yaw),.scale=1};
+        QlcgSettlementPart part={.x=has_auto_chair?auto_chair->x:lot->chair_x,.z=has_auto_chair?auto_chair->z:lot->chair_z,
+                                 .yaw=-(has_auto_chair?auto_chair->yaw:lot->chair_yaw),.scale=1};
         float base=qlcg_region_height_at(chunk,part.x,part.z);
         if(isfinite(base)) append_building(gpu,vertices,tr,chunk,&chair_model,part,base,0,0,0,NULL);
     }
@@ -1005,10 +1041,12 @@ bool qlcg_terrain_settlement_needs_refresh(const TerrainRenderer *tr,const Regio
         const RegionData *chunk=reg->stream->slots[slot].data;
         if(gpu->world!=w||!chunk||gpu->serial!=reg->stream->slots[slot].serial) continue;
         const QlcgLot *lot=qlcg_lot_scene_at(w,chunk->center_cx,chunk->center_cz);
+        QlcgSettlementChair auto_chair={0};
+        qlcg_settlement_auto_tea(w,chunk,gpu->faction,&auto_chair);
         if(gpu->lot_seed!=settlement_lot_seed(lot) || gpu->roof_revision!=qlcg_lot_material_world((MacroWorld *)w)->roof_finish_revision ||
             (gpu->uses_faction_color && colors_changed(gpu->colors,settlement_colors(w,chunk,gpu->faction))) ||
             (!tr->build_camera && (gpu->preview_revision || gpu->visibility_revision || gpu->room_only)) ||
-            (gpu->has_plants&&gpu->season!=settlement_season(w,chunk,tr))||chair_changed(gpu,qlcg_settlement_auto_tea(w,chunk,gpu->faction)))
+            (gpu->has_plants&&gpu->season!=settlement_season(w,chunk,tr))||chair_changed(gpu,&auto_chair))
             return true;
     }
     return false;
@@ -1029,7 +1067,8 @@ static void settlement_add(TerrainRenderer *tr,const RegionData *reg,const Macro
     SettlementChunk *gpu=tr->settlements->chunks+slot;
     int season=settlement_season(w,chunk,tr);
     const TerritoryFaction *f=qlcg_settlement_chunk(w,chunk->center_cx,chunk->center_cz);
-    const QlcgDollLifeCamp *life=room_only?NULL:qlcg_settlement_auto_tea(w,chunk,f);
+    QlcgSettlementChair auto_chair={0};
+    if (!room_only) qlcg_settlement_auto_tea(w,chunk,f,&auto_chair);
     const QlcgLot *lot=qlcg_lot_scene_at(w,chunk->center_cx,chunk->center_cz);
     if(preview && !preview->roof && (!lot || preview->cx!=chunk->center_cx || preview->cz!=chunk->center_cz)) preview=NULL;
     const MacroWorld *home=qlcg_lot_material_world((MacroWorld *)w);
@@ -1040,7 +1079,7 @@ static void settlement_add(TerrainRenderer *tr,const RegionData *reg,const Macro
     uint64_t lot_seed=settlement_lot_seed(lot);
     bool refresh=gpu->world!=w || gpu->serial!=st->slots[slot].serial || gpu->mesh!=chunk->mesh_revision ||
         gpu->territory!=w->territory_revision || gpu->anchor_x!=tr->anchor_x || gpu->anchor_z!=tr->anchor_z ||
-        (gpu->has_plants && gpu->season!=season) || chair_changed(gpu,life) || gpu->lot_seed!=lot_seed ||
+        (gpu->has_plants && gpu->season!=season) || chair_changed(gpu,&auto_chair) || gpu->lot_seed!=lot_seed ||
         gpu->preview_revision!=version || gpu->roof_revision!=home->roof_finish_revision ||
         gpu->visibility_revision!=visibility || gpu->room_only!=room_only;
     if(refresh || gpu->uses_faction_color) {
@@ -1059,14 +1098,14 @@ static void settlement_add(TerrainRenderer *tr,const RegionData *reg,const Macro
         gpu->uses_faction_color=false;
         gpu->roof_revision=home->roof_finish_revision;
         gpu->roof_palette=preview && preview->roof?preview->appearance:&home->roof_finishes;
-        build_chunk(gpu,chunk,w,f,life,lot,tr,preview,hidden);
+        build_chunk(gpu,chunk,w,f,&auto_chair,lot,tr,preview,hidden);
         gpu->roof_palette=NULL;
         tr->settlements->revision++;
         if(gpu->building_count!=old_building_count || gpu->shadow_hash!=old_shadow_hash)
             tr->settlements->shadow_revision++;
-        gpu->has_chair=life!=NULL;
-        if(life) {
-            gpu->chair_pose[0]=life->chair_x;gpu->chair_pose[1]=life->chair_z;gpu->chair_pose[2]=life->chair_yaw;
+        gpu->has_chair=auto_chair.valid;
+        if(auto_chair.valid) {
+            gpu->chair_pose[0]=auto_chair.x;gpu->chair_pose[1]=auto_chair.z;gpu->chair_pose[2]=auto_chair.yaw;
         }
         gpu->world=w;gpu->serial=st->slots[slot].serial;gpu->mesh=chunk->mesh_revision;gpu->territory=w->territory_revision;
         gpu->anchor_x=tr->anchor_x;gpu->anchor_z=tr->anchor_z;

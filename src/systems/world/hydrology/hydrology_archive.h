@@ -1,6 +1,6 @@
 #ifndef QLCG_HYDROLOGY_ARCHIVE_H
 #define QLCG_HYDROLOGY_ARCHIVE_H
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
 #include <stdio.h>
 
 enum { RIVER_RECORD_MAIN=1, RIVER_RECORD_SOURCE=2, RIVER_RECORD_OXBOW=3, RIVER_RECORD_HEADWATER=4 };

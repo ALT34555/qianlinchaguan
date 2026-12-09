@@ -1,8 +1,8 @@
 /* 状态反馈：七种全屏特效的交叉淡入与呼吸 */
 #include "ui_status_feedback.h"
-#include "../systems/world/decoration_collision.h"
-#include "../core/i18n.h"
-#include "../core/math_util.h"
+#include "systems/world/ecology/decoration_collision.h"
+#include "core/i18n.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

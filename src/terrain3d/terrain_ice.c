@@ -4,8 +4,8 @@
 #include "terrain_types.h"
 #include "terrain_shaders.h"
 #include "gl_loader.h"
-#include "../systems/world/ice_runtime.h"
-#include "../core/math_util.h"
+#include "systems/world/ecology/ice_runtime.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,9 +1,9 @@
 #include "terrain_camera.h"
 #include "terrain_tools.h"
 #include "terrain_settlement.h"
-#include "systems/world/world_caves.h"
-#include "systems/world/surface_stream.h"
-#include "systems/world/decoration_collision.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/surface/surface_stream.h"
+#include "systems/world/ecology/decoration_collision.h"
 #include "core/math_util.h"
 #include <math.h>
 

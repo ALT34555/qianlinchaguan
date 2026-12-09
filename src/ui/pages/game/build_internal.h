@@ -2,15 +2,15 @@
 #define QLCG_BUILD_INTERNAL_H
 #include "panel_build.h"
 #include "app/app_state.h"
-#include "systems/world/world_lot.h"
-#include "systems/world/world_road.h"
-#include "systems/world/model/buildings/editor_buildings.h"
-#include "systems/world/world_delta.h"
-#include "systems/world/world_prop_edit.h"
-#include "systems/world/world_claims.h"
-#include "systems/world/world_water_claims.h"
-#include "systems/world/world_settlement.h"
-#include "systems/world/surface_stream.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/road/world_road.h"
+#include "systems/model/buildings/editor_buildings.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/world/contract/world_prop_edit.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/surface/surface_stream.h"
 enum { BUILD_MACRO,BUILD_TERRAIN,BUILD_HOUSE,BUILD_BUY };
 enum { FLAG_EDIT,FLAG_ACTIONS,FLAG_DISPATCH,FLAG_STORES,FLAG_HOUSING,FLAG_HISTORY,FLAG_GOVERNANCE };
 enum { BUILD_DIALOG_NONE,BUILD_DIALOG_CONFIRM,BUILD_DIALOG_CANCEL,BUILD_DIALOG_SHORT,BUILD_DIALOG_CONVERT,BUILD_DIALOG_REMOVE_FOUNDATION };

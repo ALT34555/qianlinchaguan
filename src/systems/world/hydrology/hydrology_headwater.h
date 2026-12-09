@@ -1,6 +1,6 @@
 #ifndef QLCG_HYDROLOGY_HEADWATER_H
 #define QLCG_HYDROLOGY_HEADWATER_H
-#include "../surface_frame.h"
+#include "systems/world/surface/surface_frame.h"
 #include "hydrology_vectors.h"
 #include "hydrology_waterfalls.h"
 

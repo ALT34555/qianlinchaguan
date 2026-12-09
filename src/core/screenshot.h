@@ -1,7 +1,7 @@
 #ifndef QLCG_SCREENSHOT_H
 #define QLCG_SCREENSHOT_H
 
-#include "../terrain3d/gl_loader.h"
+#include "terrain3d/gl_loader.h"
 
 /* 帧缓冲存 BMP，无需桌面环境即可验证 */
 bool qlcg_screenshot_bmp(const wchar_t *path, int w, int h);

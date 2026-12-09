@@ -3,8 +3,8 @@
 #include "app/app_doll_control.h"
 #include "atlas/atlas_tiles.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_lot.h"
-#include "systems/dolls/doll_caravan.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/operations/ops_caravan.h"
 #include "hud_layout.h"
 #include "view_atlas_layers.h"
 #include "hud_civilization.h"
@@ -149,7 +149,7 @@ bool game_view_atlas(UiContext *ui) {
                     g_app.atlas.roster_open=false;
                     g_app.atlas.roster_choice=(QlcgDollRef){0};
                     g_app.atlas.sel_info = g_app.atlas.hover_info;
-                } else if (hover==g_app.world && g_app.atlas.eng_tool == ENG_TOOL_RIVER_DIVERT) {
+                } else if (hover==g_app.world && g_app.atlas.eng_tool == ENG_TOOL_RIVER) {
                     if (!g_app.atlas.river_Release_pending) {
                         g_app.atlas.river_x0 = mwx;
                         g_app.atlas.river_z0 = mwz;

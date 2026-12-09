@@ -1,49 +1,16 @@
-#include "terrain_farms.h"
-#include "terrain_types.h"
-#include "../systems/world/world_civ_economy.h"
-#include "../systems/world/world_farm_surface.h"
-#include "../systems/world/climate_season.h"
-#include "../systems/world/model/plant_material.h"
-#include "../systems/world/model/plant_def.h"
+#include "terrain_farms_internal.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/climate/climate_season.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/plants/plant_def.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { FARM_VISIBLE_CAP=16,FARM_PLACEMENT_CAP=64,FARM_MODEL_CAP=32,FARM_CROP_CAP=576 };
 typedef struct {float p[3],color[3];} CropVertex;
-typedef struct {
-    int cx,cz,faction,plot_id;
-    uint64_t serial,touched;
-    uint32_t mesh;
-    double anchor_x,anchor_z;
-    const MacroWorld *world;
-    float plot[5];
-    PropInstGPU crops[QLCG_FARM_CROP_ROWS*QLCG_FARM_CROP_ROWS];
-    int crop_count;
-    bool crops_valid;
-    WaterFormState water_form;
-} FarmPlacement;
-typedef struct {
-    GLuint vao,vbo,ebo,instances;
-    char id[80];
-    int stage,season,form,index_count,count,last_count;
-    uint32_t hash;
-    PropInstGPU crops[FARM_CROP_CAP];
-} FarmModel;
-struct TerrainFarms {
-    FarmPlacement placements[FARM_PLACEMENT_CAP];
-    FarmPlacement *active[FARM_VISIBLE_CAP];
-    uint64_t frame;
-    FarmModel models[FARM_MODEL_CAP];
-    int count;
-    const MacroWorld *world;
-    const RegionStream *stream;
-    uint64_t stream_identity;
-    FarmModel *submitted[FARM_VISIBLE_CAP];
-    double anchor_x,anchor_z;
-};
 typedef struct {QlcgFarmPlot plot;int cx,cz,slot;uint64_t serial;bool player_owned;float distance;} FarmCandidate;
 
 static void vertex_layout(void) {
@@ -246,8 +213,8 @@ void qlcg_terrain_farms_prepare(TerrainRenderer *tr,const RegionData *reg,const 
     }
     for(int i=0;i<FARM_MODEL_CAP;i++) {
         FarmModel *m=cache->models+i;if(!m->count) continue;
-        uint32_t hash=2166136261u;const unsigned char *data=(const unsigned char *)m->crops;size_t bytes=(size_t)m->count*sizeof(*m->crops);
-        for(size_t j=0;j<bytes;j++) hash=(hash^data[j])*16777619u;
+        size_t bytes=(size_t)m->count*sizeof(*m->crops);
+        uint32_t hash=qlcg_fnv1a_bytes(QLCG_FNV1A_OFFSET,m->crops,bytes);
         if(m->last_count!=m->count||m->hash!=hash) {glBindBuffer(GL_ARRAY_BUFFER,m->instances);glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)bytes,m->crops,GL_DYNAMIC_DRAW);m->last_count=m->count;m->hash=hash;}
     }
 }

@@ -1,22 +1,22 @@
-#include "../systems/world/model/buildings/building_model.h"
+#include "systems/model/buildings/building_model.h"
 #include "terrain_doll_scene.h"
 #include "terrain_tools.h"
 #include "terrain_shader_common.h"
 #include "terrain_visual.h"
 #include "terrain_settlement.h"
-#include "../systems/dolls/doll_sim.h"
-#include "../systems/dolls/doll_life.h"
-#include "../systems/dolls/doll_watch.h"
-#include "../systems/dolls/doll_caravan.h"
-#include "../systems/world/world_civ_economy.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/model/doll_model.h"
-#include "../systems/world/faction_naming.h"
-#include "../systems/world/world_culture.h"
-#include "../systems/calendar/calendar.h"
-#include "../platform/platform.h"
-#include "../core/math_util.h"
-#include "../core/i18n.h"
+#include "systems/dolls/doll_sim.h"
+#include "systems/dolls/doll_life.h"
+#include "systems/dolls/doll_watch.h"
+#include "systems/operations/ops_caravan.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/model/dolls/doll_model.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_culture.h"
+#include "systems/calendar/calendar.h"
+#include "platform/platform.h"
+#include "core/math_util.h"
+#include "core/i18n.h"
 #include "ui/ui_input.h"
 #include <math.h>
 #include <stddef.h>
@@ -92,7 +92,7 @@ static bool setup(struct TerrainDolls *d) {
     return true;
 }
 
-static void avatar_bone_point(const float bones[],int bone,float p[3]) {
+void qlcg_terrain_doll_bone_point(const float bones[],int bone,float p[3]) {
     const float *rest=qlcg_doll_model()->bones[bone].inverse_bind;
     const float *skin=bones+16*bone;
     for (int i=0;i<3;++i) p[i]=skin[12+i]-skin[i]*rest[12]-skin[4+i]*rest[13]-skin[8+i]*rest[14];
@@ -100,7 +100,7 @@ static void avatar_bone_point(const float bones[],int bone,float p[3]) {
 
 static void avatar_branch(float bones[],int root,float angle) {
     float pivot[3],turn[16],c=cosf(angle),s=sinf(angle);
-    avatar_bone_point(bones,root,pivot);
+    qlcg_terrain_doll_bone_point(bones,root,pivot);
     qlcg_mat4_identity(turn);
     turn[5]=turn[10]=c;turn[6]=s;turn[9]=-s;
     turn[13]=pivot[1]*(1-c)+s*pivot[2];
@@ -110,7 +110,7 @@ static void avatar_branch(float bones[],int root,float angle) {
 
 void qlcg_terrain_doll_gaze(float bones[],float yaw) {
     float pivot[3],turn[16],c=cosf(yaw),s=sinf(yaw);
-    avatar_bone_point(bones,DOLL_NECK_BONE,pivot);
+    qlcg_terrain_doll_bone_point(bones,DOLL_NECK_BONE,pivot);
     qlcg_mat4_identity(turn);
     turn[0]=turn[10]=c;turn[2]=-s;turn[8]=s;
     turn[12]=pivot[0]*(1-c)-s*pivot[2];
@@ -164,7 +164,7 @@ static void avatar_pose(TerrainRenderer *tr,const RegionData *reg,const MacroWor
         float move=tr->in_water ? -.55f-.35f*sinf((float)now*5+i*QLCG_PI)
                   : !tr->on_ground ? -.32f : 0;
         avatar_branch(bones,arm[i],move-(item ? .46f : 0)-1.4f*fmaxf(0,swing));
-        float p[3];avatar_bone_point(bones,arm[i]+2,p);
+        float p[3];qlcg_terrain_doll_bone_point(bones,arm[i]+2,p);
         wrists[i][0]=out->origin[0]+sample.scale*(p[0]*cy+p[2]*sy);
         wrists[i][1]=out->origin[1]+sample.scale*p[1]*vertical;
         wrists[i][2]=out->origin[2]+sample.scale*(-p[0]*sy+p[2]*cy);
@@ -249,7 +249,7 @@ void qlcg_terrain_dolls_draw(TerrainRenderer *tr,const RegionData *reg,const Mac
         for (int hand=0;hand<2;hand++) if (a->held_flags&(1u<<hand)) {
             int arm=hand?DOLL_LEFT_ARM_BONE:DOLL_RIGHT_ARM_BONE;
             float wrist[3];
-            avatar_bone_point(d->poses[i],arm+2,wrist);
+            qlcg_terrain_doll_bone_point(d->poses[i],arm+2,wrist);
             float c=a->rotation[0],s=a->rotation[1],scale=a->sample.scale;
             TerrainFlagPose *flag=&flags[flag_count++];
             *flag=(TerrainFlagPose){.wrist={
@@ -428,7 +428,7 @@ bool qlcg_terrain_dolls_probe(const TerrainRenderer *tr,const RegionData *reg,co
 static void head_anchor(const struct TerrainDolls *d,int i,const RegionData *reg,double *x,float *y,double *z) {
     const DollActor *a=d->actors+i;
     float p[3];
-    avatar_bone_point(d->poses[i],6,p);
+    qlcg_terrain_doll_bone_point(d->poses[i],6,p);
     *x=(double)reg->center_x+a->x+a->sample.scale*(p[0]*a->rotation[0]+p[2]*a->rotation[1]);
     *z=(double)reg->center_z+a->z+a->sample.scale*(-p[0]*a->rotation[1]+p[2]*a->rotation[0]);
     *y=a->y+a->sample.scale*p[1]+.18f;

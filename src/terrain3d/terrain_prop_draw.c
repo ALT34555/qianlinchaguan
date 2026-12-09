@@ -4,8 +4,8 @@
 #include "terrain_farms.h"
 #include "terrain_roads.h"
 #include "ambient_grass.h"
-#include "systems/world/model/plant_material.h"
-#include "systems/world/model/rocks/rock_material.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/rocks/rock_material.h"
 #include "core/math_util.h"
 #include <math.h>
 
@@ -27,6 +27,7 @@ static void bind_prop_program(TerrainRenderer *tr, GLuint program, const Terrain
     qlcg_visual_bind(tr,program);
     glUniform1i(qlcg_gl_uniform(program,"uUnderwater"),frame->underwater);
     glUniformMatrix4fv(qlcg_gl_uniform(program,"uMVP"),1,GL_FALSE,matrix);
+    glUniform1i(qlcg_gl_uniform(program,"uRelative"), matrix!=frame->vp);
     glUniform3f(qlcg_gl_uniform(program,"uCamPos"),frame->camera[0],frame->camera[1],frame->camera[2]);
     glUniform2f(qlcg_gl_uniform(program,"uFogRange"),frame->fog[0],frame->fog[1]);
     glUniform1f(qlcg_gl_uniform(program,"uTime"),frame->time);
@@ -41,7 +42,7 @@ static void bind_prop_program(TerrainRenderer *tr, GLuint program, const Terrain
 
 GLuint qlcg_terrain_bind_settlement_program(TerrainRenderer *tr,const TerrainVisualFrame *frame,const float fog_color[3]) {
     GLuint program=qlcg_visual_program(tr,tr->prop_prog,QL_VIS_PROP);
-    bind_prop_program(tr,program,frame,frame->vp,fog_color);
+    bind_prop_program(tr,program,frame,frame->has_rel_vp?frame->rel_vp:frame->vp,fog_color);
     glUniform3fv(qlcg_gl_uniform(program,"uGlassHorizon"),1,frame->sky.horizon);
     glUniform3fv(qlcg_gl_uniform(program,"uGlassZenith"),1,frame->sky.zenith);
     return program;
@@ -82,7 +83,7 @@ void qlcg_terrain_draw_props(TerrainRenderer *tr, const RegionData *reg, const M
         qlcg_terrain_workbench_outline(tr,reg,w,aim,&outline->vao,&outline->count);
     qlcg_terrain_farms_draw(tr,reg,w);
     if (tr->flag_inst_count > 0) {
-        bind_prop_program(tr,flag_prog,frame,frame->vp,fog_color);
+        bind_prop_program(tr,flag_prog,frame,relative_mvp,fog_color);
         glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassHorizon"),1,frame->sky.horizon);
         glUniform3fv(qlcg_gl_uniform(flag_prog,"uGlassZenith"),1,frame->sky.zenith);
         QlcgMaterialControls pole=qlcg_surface_controls(0,QLCG_BMAT_WOOD,0);

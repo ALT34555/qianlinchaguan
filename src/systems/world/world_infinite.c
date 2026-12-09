@@ -1,7 +1,7 @@
 #include "world_infinite.h"
-#include "world_water_claims.h"
-#include "hydrology/hydrology_archive.h"
-#include "../../core/math_util.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/world/hydrology/hydrology_archive.h"
+#include "core/math_util.h"
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -157,7 +157,7 @@ static MacroWorld *ensure_neighbor(MacroWorld *w,int dx,int dz) {
         o.seed=qlcg_infinite_seed(o.world_seed,o.plane_x,o.plane_z);
         struct RiverArchive *archive=qlcg_river_archive_create(qlcg_river_archive_terrain(w));
         if(!archive) return NULL;
-        if (o.initial_civ_limit>QLCG_CIV_USE_HABITABILITY) o.initial_civ_limit=QLCG_CIV_LEGACY_HABITAT;
+        if (o.initial_civ_limit>=0) o.initial_civ_limit=QLCG_CIV_CONTINUOUS;
         next=qlcg_world_generate_with_rivers(&o,archive);
         if(!next) return NULL;
         if(!qlcg_water_seed_sea(next) || !qlcg_infinite_attach(w,next)) { qlcg_world_free(next); return NULL; }
@@ -183,7 +183,6 @@ MacroWorld *qlcg_infinite_explore(MacroWorld *w,float *wx,float *wz) {
     *wx-=sx*(w->circumference+cell); *wz-=sz*(w->circumference+cell);
     next->plant_calendar=w->plant_calendar; next->plant_season_forced=w->plant_season_forced;
     next->ice_time=w->ice_time; next->ice_time_valid=w->ice_time_valid;
-    next->ice_forced_season=w->ice_forced_season;
     next->astronomy_broadcast=w->astronomy_broadcast;
     next->spirit_walk=w->spirit_walk;
     return next;

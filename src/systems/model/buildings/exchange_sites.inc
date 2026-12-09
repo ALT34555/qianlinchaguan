@@ -1,0 +1,25 @@
+/* 生成:--exchange-sites */
+static LpGeometry exchange_site_meshes[42];
+#include "exchange_sites_collision_data.inc"
+#include "house/house_0008/construction/model_data.inc"
+#include "house/house_1008/construction/model_data.inc"
+#include "house/house_2008/construction/model_data.inc"
+#include "house/house_3008/construction/model_data.inc"
+#include "house/house_4008/construction/model_data.inc"
+#include "house/house_5008/construction/model_data.inc"
+#include "house/house_6008/construction/model_data.inc"
+#include "house/house_7008/construction/model_data.inc"
+#include "house/house_8008/construction/model_data.inc"
+#include "house/house_9008/construction/model_data.inc"
+static const ExtraModel exchange_site_models[]={
+#include "house/house_0008/construction/models.inc"
+#include "house/house_1008/construction/models.inc"
+#include "house/house_2008/construction/models.inc"
+#include "house/house_3008/construction/models.inc"
+#include "house/house_4008/construction/models.inc"
+#include "house/house_5008/construction/models.inc"
+#include "house/house_6008/construction/models.inc"
+#include "house/house_7008/construction/models.inc"
+#include "house/house_8008/construction/models.inc"
+#include "house/house_9008/construction/models.inc"
+};

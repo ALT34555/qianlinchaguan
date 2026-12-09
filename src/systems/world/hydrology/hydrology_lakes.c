@@ -1,22 +1,18 @@
 /* 湖体模板、连接段与湖床拼接 */
-#include "hydrology_lakes.h"
-#include "../surface_macro.h"
-#include "../surface_frame.h"
-#include "../gen/gen_noise.h"
-#include "../gen/gen_height.h"
+#include "systems/world/hydrology/hydrology_lakes.h"
+#include "systems/world/surface/surface_macro.h"
+#include "systems/world/surface/surface_frame.h"
+#include "systems/world/gen/gen_noise.h"
+#include "systems/world/gen/gen_height.h"
 #include "core/binary.h"
+#include "core/math_util.h"
+#include "core/sync_util.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
 #include <limits.h>
-#include "hydrology_lake_atlas.inc"
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
-#include <pthread.h>
-#endif
+#include "systems/world/hydrology/hydrology_lake_atlas.inc"
 
 static int16_t *lake_atlas;
 static void lake_atlas_init(void) {
@@ -48,24 +44,11 @@ static void lake_atlas_init(void) {
     if (crc != LAKE_ATLAS_CRC) { free(out); return; }
     lake_atlas = out;
 }
-#ifdef _WIN32
-static INIT_ONCE lake_atlas_once = INIT_ONCE_STATIC_INIT;
-static BOOL CALLBACK lake_atlas_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
-    (void)once; (void)param; (void)ctx;
-    lake_atlas_init();
-    return TRUE;
-}
+static QlcgOnce lake_atlas_once = QLCG_ONCE_INIT;
 static bool ensure_lake_atlas(void) {
-    InitOnceExecuteOnce(&lake_atlas_once, lake_atlas_cb, NULL, NULL);
+    qlcg_once(&lake_atlas_once, lake_atlas_init);
     return lake_atlas != NULL;
 }
-#else
-static pthread_once_t lake_atlas_once = PTHREAD_ONCE_INIT;
-static bool ensure_lake_atlas(void) {
-    pthread_once(&lake_atlas_once, lake_atlas_init);
-    return lake_atlas != NULL;
-}
-#endif
 
 typedef struct {
     int anchor, min_x, max_x, min_z, max_z, count;
@@ -90,9 +73,6 @@ static uint32_t hash(uint32_t n) {
     n=(n^(n>>16))*0x7feb352du;
     n=(n^(n>>15))*0x846ca68bu;
     return n^(n>>16);
-}
-static double smooth(double x) {
-    x=fmax(0,fmin(1,x)); return x*x*(3-2*x);
 }
 static double read_atlas(int tile, double u, double v) {
     if (u<0 || u>1 || v<0 || v>1 || !ensure_lake_atlas()) return -1;
@@ -344,7 +324,7 @@ static IsleField isle_field(int shape, double u, double v) {
     for (int i = 0; i < s->count; i++) {
         const IsleBlob *b = &s->blobs[i];
         r = isle_metric((u - b->x) / b->rx, (v - b->z) / b->rz);
-        m = 1 - smooth((r - .3) / .7);
+        m = 1 - qlcg_smooth01d((r - .3) / .7);
         if (m > mask) mask = m;
         if (1 - r > dome) dome = 1 - r;
     }
@@ -355,7 +335,7 @@ static IsleField isle_field(int shape, double u, double v) {
         if (t < 0) t = 0; else if (t > 1) t = 1;
         r = hypot(u - a->x - t * dx, v - a->z - t * dz) /
             fmin(fmin(a->rx, a->rz), fmin(b->rx, b->rz));
-        m = 1 - smooth((r - .45) / .55);
+        m = 1 - qlcg_smooth01d((r - .45) / .55);
         if (m > mask) mask = m;
         if (1 - r > dome) dome = 1 - r;
     }
@@ -368,11 +348,11 @@ static IsleField isle_field(int shape, double u, double v) {
         if (t < 0) t = 0; else if (t > 1) t = 1;
         r = fabs(across) / (c->w * (.4 + .8 * t));
         r += fmax(0.0, fmax(-along, along - len) / c->w);
-        m = smooth((r - .4) / .6);
+        m = qlcg_smooth01d((r - .4) / .6);
         mask *= m; dome *= m;
     }
     if (shape >= 3) {
-        m = smooth((hypot(u - .5, v - .5) - .06) / .09);
+        m = qlcg_smooth01d((hypot(u - .5, v - .5) - .06) / .09);
         mask *= m; dome *= m;
     }
     if (dome < 0) dome = 0;
@@ -407,7 +387,7 @@ static IsleField isle_cell_field(int shape, uint32_t seed, double gx, double gz,
     if (sym & 2) v = 1 - v;
     IsleField f = isle_field(shape, u, v);
     double edge = fmin(fmin(tx, 1 - tx), fmin(tz, 1 - tz));
-    double gate = smooth(field / .5) * smooth(edge / .08);
+    double gate = qlcg_smooth01d(field / .5) * qlcg_smooth01d(edge / .08);
     f.mask *= gate;
     f.dome *= gate;
     return f;
@@ -557,6 +537,7 @@ LakeShoreField qlcg_lake_field_cell(const MacroWorld *w, int cell) {
     return lake_field_at(w,cell,bucket,wx,wz,(wx/C+.5)*w->columns,
                          (wz/C+qlcg_world_z_offset(w))*w->columns);
 }
+#if defined(QLCG_DEV_TOOLS) || defined(QLCG_TEST_HOOKS)
 /* 调试与回归：该湖首座岛的世界坐标 */
 int qlcg_lake_island_at(const MacroWorld *w, int lake, double *ox, double *oz) {
     struct LakeTemplateCache *c=w->lake_templates;
@@ -584,6 +565,7 @@ int qlcg_lake_island_at(const MacroWorld *w, int lake, double *ox, double *oz) {
     }
     return 0;
 }
+#endif
 
 bool qlcg_lake_body_bounds(const MacroWorld *w,int body,double bounds[4]) {
     const struct LakeTemplateCache *cache=w->lake_templates;
@@ -600,7 +582,7 @@ bool qlcg_lake_body_bounds(const MacroWorld *w,int body,double bounds[4]) {
 
 float qlcg_lake_height(const LakeShoreField *f, float natural) {    if (!f->lake) return natural;
     if (f->d<=0) return f->level+f->bed*(-f->d);
-    double target=f->level+f->rise*smooth(f->d)+f->wob*smooth(f->d);
-    double weight=1-smooth((f->d-.25)/.6);
+    double target=f->level+f->rise*qlcg_smooth01d(f->d)+f->wob*qlcg_smooth01d(f->d);
+    double weight=1-qlcg_smooth01d((f->d-.25)/.6);
     return (float)(natural+(target-natural)*weight);
 }

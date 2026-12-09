@@ -29,7 +29,8 @@ QlcgDollTierView qlcg_doll_tier_view(const MacroWorld *w,const QlcgDollViewScope
 bool qlcg_doll_tier_owned(const QlcgDollTierView *view,const MacroWorld *home,const TerritoryFaction *f);
 bool qlcg_doll_tier_atlas_inside(const QlcgDollTierView *view,const MacroWorld *place,double x,double z);
 bool qlcg_doll_tier_camp_standby(const QlcgDollTierView *view,const MacroWorld *home,float x,float z,float radius);
-int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home,float x,float z,float radius,bool standby);
+int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home,float x,float z,
+                            float radius,bool standby,const float frustum_xz[6]);
 QlcgDollTierCandidate qlcg_doll_tier_candidate(const QlcgDollTierView *view,const MacroWorld *home,
     const TerritoryFaction *f,const QlcgDollLifeCamp *camp,QlcgDollLifeResident *r,
     uint32_t heir,bool own,bool diplomatically_important,int shared_ring);
@@ -49,7 +50,6 @@ typedef struct {
     void *context;
 } QlcgDollEventRules;
 void qlcg_doll_set_event_rules(MacroWorld *w,const QlcgDollEventRules *rules);
-void qlcg_doll_life_prepare_frame(MacroWorld *w);
 void qlcg_doll_life_calendar(MacroWorld *w,double unix_ms);
 
 #endif

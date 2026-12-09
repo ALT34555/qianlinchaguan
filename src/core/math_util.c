@@ -1,14 +1,12 @@
 #include "math_util.h"
+#include <limits.h>
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
 
 /* Mulberry32 确定性随机数 */
 float qlcg_rand01(uint32_t *state) {
-    uint32_t t = (*state += 0x6D2B79F5u);
-    t = (t ^ (t >> 15)) * (t | 1u);
-    t ^= t + (t ^ (t >> 7)) * (t | 61u);
-    return (float)((t ^ (t >> 14)) >> 8) * (1.0f / 16777216.0f);
+    return (float)(qlcg_mulberry32_next(state) >> 8) * (1.0f / 16777216.0f);
 }
 
 /* 32位整数混淆哈希 */
@@ -27,10 +25,7 @@ uint32_t qlcg_hash_str(const char *str) {
     char *end = NULL;
     long long val = strtoll(str, &end, 10);
     if (end && *end == '\0') return (uint32_t)val;
-    uint32_t h = 2166136261u;
-    for (const unsigned char *p = (const unsigned char *)str; *p; ++p) {
-        h = (h ^ *p) * 16777619u;
-    }
+    uint32_t h = qlcg_fnv1a_str(QLCG_FNV1A_OFFSET, str);
     return h ? h : 1u;
 }
 
@@ -135,61 +130,62 @@ void qlcg_mat4_mul(const float a[16], const float b[16], float out[16]) {
     memcpy(out, r, sizeof(r));
 }
 
-void qlcg_heap_init(MinHeap *h, int cap) {
-    h->cap   = cap > 16 ? cap : 16;
-    h->size  = 0;
-    h->nodes = (int32_t *)malloc((size_t)h->cap * sizeof(int32_t));
-    h->keys  = (float *)malloc((size_t)h->cap * sizeof(float));
+bool qlcg_heap_init(MinHeap *h, int cap) {
+    cap = cap > 16 ? cap : 16;
+    *h = (MinHeap){0};
+    if ((size_t)cap > SIZE_MAX / sizeof(*h->entries)) return false;
+    h->entries = malloc((size_t)cap * sizeof(*h->entries));
+    if (!h->entries) return false;
+    h->cap = cap;
+    return true;
 }
 
 void qlcg_heap_free(MinHeap *h) {
-    free(h->nodes);
-    free(h->keys);
-    h->nodes = NULL;
-    h->keys  = NULL;
-    h->size = h->cap = 0;
+    free(h->entries);
+    *h = (MinHeap){0};
 }
 
-void qlcg_heap_push(MinHeap *h, int32_t node, float key) {
+bool qlcg_heap_push(MinHeap *h, int32_t node, float key) {
     if (h->size >= h->cap) {
-        h->cap *= 2;
-        h->nodes = (int32_t *)realloc(h->nodes, (size_t)h->cap * sizeof(int32_t));
-        h->keys  = (float *)realloc(h->keys, (size_t)h->cap * sizeof(float));
+        if (!h->cap || h->cap > INT_MAX / 2) return false;
+        int cap = h->cap * 2;
+        if ((size_t)cap > SIZE_MAX / sizeof(*h->entries)) return false;
+        MinHeapEntry *entries = realloc(h->entries,(size_t)cap * sizeof(*entries));
+        if (!entries) return false;
+        h->entries = entries;
+        h->cap = cap;
     }
+    MinHeapEntry *entries = h->entries;
     int i = h->size++;
     while (i > 0) {
         int p = (i - 1) >> 1;
-        if (h->keys[p] < key || (h->keys[p] == key && h->nodes[p] <= node)) break;
-        h->nodes[i] = h->nodes[p];
-        h->keys[i]  = h->keys[p];
+        if (entries[p].key < key || (entries[p].key == key && entries[p].node <= node)) break;
+        entries[i] = entries[p];
         i = p;
     }
-    h->nodes[i] = node;
-    h->keys[i]  = key;
+    entries[i] = (MinHeapEntry){key,node};
+    return true;
 }
 
 bool qlcg_heap_pop(MinHeap *h, int32_t *out_node, float *out_key) {
     if (h->size <= 0) return false;
-    *out_node = h->nodes[0];
-    *out_key  = h->keys[0];
+    MinHeapEntry *entries = h->entries;
+    *out_node = entries[0].node;
+    *out_key  = entries[0].key;
     int last = --h->size;
     if (last > 0) {
-        int32_t ln = h->nodes[last];
-        float   lk = h->keys[last];
+        MinHeapEntry tail = entries[last];
         int i = 0;
-        while (1) {
+        while (i < last / 2) {
             int l = (i << 1) + 1;
-            if (l >= last) break;
             int r = l + 1;
-            int c = (r < last && (h->keys[r] < h->keys[l] ||
-                     (h->keys[r] == h->keys[l] && h->nodes[r] < h->nodes[l]))) ? r : l;
-            if (lk < h->keys[c] || (lk == h->keys[c] && ln <= h->nodes[c])) break;
-            h->nodes[i] = h->nodes[c];
-            h->keys[i]  = h->keys[c];
+            int c = (r < last && (entries[r].key < entries[l].key ||
+                     (entries[r].key == entries[l].key && entries[r].node < entries[l].node))) ? r : l;
+            if (tail.key < entries[c].key || (tail.key == entries[c].key && tail.node <= entries[c].node)) break;
+            entries[i] = entries[c];
             i = c;
         }
-        h->nodes[i] = ln;
-        h->keys[i]  = lk;
+        entries[i] = tail;
     }
     return true;
 }

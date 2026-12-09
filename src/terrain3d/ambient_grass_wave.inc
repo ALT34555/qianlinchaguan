@@ -91,9 +91,9 @@ static const uint8_t *wave_cover_tile(TerrainGrassWave *wave, const RegionStream
     return tile->cover;
 }
 
-static void wave_sync_cover(TerrainGrassWave *wave, const TerrainRenderer *tr,
-                            const RegionStream *stream, const MacroWorld *w,
-                            const float camera[3]) {
+void qlcg_grass_wave_sync_cover(TerrainGrassWave *wave, const TerrainRenderer *tr,
+                                const RegionStream *stream, const MacroWorld *w,
+                                const float camera[3]) {
     int cx = (int)floor((tr->anchor_x + camera[0]) / CHUNK_SIZE) - WAVE_CHUNKS / 2;
     int cz = (int)floor((tr->anchor_z + camera[2]) / CHUNK_SIZE) - WAVE_CHUNKS / 2;
     int bounds[4] = {cx, cz, cx + WAVE_CHUNKS - 1, cz + WAVE_CHUNKS - 1};
@@ -162,7 +162,7 @@ void qlcg_terrain_grass_ground(TerrainRenderer *tr, const RegionData *reg, const
         if (!tr->grass) tr->grass = calloc(1, sizeof(*tr->grass));
         if (tr->grass && !tr->grass->wave) tr->grass->wave = calloc(1, sizeof(*tr->grass->wave));
         wave = tr->grass ? tr->grass->wave : NULL;
-        if (wave) wave_sync_cover(wave, tr, reg->stream, w, frame->camera);
+        if (wave) qlcg_grass_wave_sync_cover(wave, tr, reg->stream, w, frame->camera);
     }
     bool draw_cover = wave && wave->texture && wave->painted_cover;
     bind_grass_wind(program, tr, frame, draw_cover);

@@ -1,5 +1,5 @@
 #include "terrain_waterfall_mesh.h"
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_water.h"
 #include "systems/world/world_infinite.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -7,7 +7,7 @@
 
 int qlcg_waterfall_prepare(TerrainChunkGPU *gpu,const RegionData *c,bool cave) {
     const MacroWorld *w=c->water_world;
-    if(!w || (!cave && c->water_form==WATER_FORM_CUTOFF))return 0;
+    if(!w || (!cave && c->water_form==WATER_FORM_DRY))return 0;
     uint32_t water=qlcg_cave_water_chunk_revision(c);
     uint32_t surface=qlcg_world_terrain_revision(w);
     if(w->planes){

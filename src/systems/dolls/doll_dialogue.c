@@ -1,5 +1,5 @@
 #include "doll_dialogue.h"
-#include "../../core/i18n.h"
+#include "core/i18n.h"
 #include <string.h>
 
 static bool matches_state(QlcgDollTrigger trigger,int state,bool field_contact) {

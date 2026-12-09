@@ -1,6 +1,6 @@
 #include "terrain_render_passes.h"
-#include "systems/world/surface_stream.h"
-#include "systems/world/world_caves.h"
+#include "systems/world/surface/surface_stream.h"
+#include "systems/world/caves/world_caves.h"
 #include <math.h>
 
 enum { TILES=5, SIDE=TILES*CHUNK_CELLS };

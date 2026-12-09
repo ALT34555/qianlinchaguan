@@ -62,7 +62,7 @@ static void offer(WaterReflection choices[2],WaterReflection candidate) {
 }
 void qlcg_reflection_collect(WaterReflection choices[2],const WaterReflection old[2],const RegionData *c,
     const TerrainChunkGPU *chunk,float ox,float oz,const float camera[3],const float forward[3],const float mvp[16]) {
-    if(c->water_form==WATER_FORM_CUTOFF||!chunk->water_idx_count) return;
+    if(c->water_form==WATER_FORM_DRY||!chunk->water_idx_count) return;
     for(int k=0;k<WATER_MIRROR_TYPES;k++) {
         const WaterMirrorPatch *s=chunk->water_patches+k;
         if(s->area<=0) continue;

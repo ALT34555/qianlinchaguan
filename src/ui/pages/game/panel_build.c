@@ -1,10 +1,10 @@
 #include "build_workspace.h"
-#include "systems/dolls/doll_army.h"
-#include "systems/dolls/doll_caravan.h"
+#include "systems/operations/ops_army.h"
+#include "systems/operations/ops_caravan.h"
 #include "app/app_doll_control.h"
 #include "systems/world/world_infinite.h"
 #include "ui/ui_sprite.h"
-#include "systems/world/model/plant_material.h"
+#include "systems/model/plants/plant_material.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +46,7 @@ bool build_contains(int cx,int cz) {
            cell->extra_x==lot->extra_x && cell->extra_z==lot->extra_z;
 }
 static bool can_enter(void) {
-    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_TERRAIN && g_app.world && g_app.region &&
+    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_3D && g_app.world && g_app.region &&
         g_app.world->opt.artificial_enabled && (app_doll_controlled(NULL) || g_app.world->opt.play_mode==PLAY_MODE_LEISURE) &&
         !g_app.esc_paused && !g_app.chat_open && !game_inventory_modal() && !g_app.settings_in_drawer &&
         !g_app.touch_layout_edit && !game_doll_panel_open() && !settings_confirm_active() &&
@@ -185,7 +185,7 @@ bool game_build_interact(void) {
 bool game_build_remote_at(double x,double z) {
     QlcgCivTerritory t;
     int cx=(int)floor(x/CHUNK_SIZE),cz=(int)floor(z/CHUNK_SIZE);
-    if (game_build_open() || !g_app.region || !app_doll_controlled(NULL) || g_app.view_mode!=VIEW_MODE_ATLAS ||
+    if (game_build_open() || !g_app.region || !app_doll_controlled(NULL) || g_app.view_mode!=VIEW_MODE_2D ||
         !g_app.world) return false;
     if (qlcg_main_flag_at(g_app.world,cx,cz,NULL) || qlcg_temporary_site_at(g_app.world,cx,cz,NULL)) return false;
     double lx,lz;
@@ -200,7 +200,7 @@ bool game_build_remote_at(double x,double z) {
     } else if (!qlcg_civ_territory_at(g_app.world,cx,cz,&t)) return false;
     if (!can_edit(&t)) return false;
     app_toggle_world_view();
-    if (!can_enter()) {g_app.view_mode=VIEW_MODE_ATLAS;return false;}
+    if (!can_enter()) {g_app.view_mode=VIEW_MODE_2D;return false;}
     qlcg_lot_models_init();
     return open_editor(t.faction,cx,cz,cx+(t.faction->cx-t.cx),cz+(t.faction->cz-t.cz),true);
 }
@@ -217,7 +217,7 @@ void game_build_close(void) {
     app_text_focus_clear();
     build_preview_release();
     build_thumbnail_release(&g_app.ui);
-    if (build.from_atlas) g_app.view_mode=VIEW_MODE_ATLAS;
+    if (build.from_atlas) g_app.view_mode=VIEW_MODE_2D;
     if (build.region==g_app.region)
         qlcg_region_stream_require(build.region,g_app.terrain.x,g_app.terrain.z);
     build=(BuildEditor){0};
@@ -804,8 +804,13 @@ bool build_preview(int cx,int cz,float x,float z,QlcgSettlementPart *out) {
             .appearance=build.copy_appearance};
     /* 离墙后窗体还原目录原模型 */
     QlcgWindowOpening previous_opening;
-    if(qlcg_building_window_opening(p.model,&previous_opening))
-        qlcg_building_item_fit_info(p.model,&p.model,NULL,NULL,NULL);
+    if(qlcg_building_window_opening(p.model,&previous_opening)) {
+        int base;
+        unsigned option;
+        if(qlcg_building_item_fit_info(p.model,&base,&option,NULL,NULL)) {
+            p.model=option?qlcg_building_item_fitted(base,option,0,0):base;
+        }
+    }
     if(!src && build.copy_planting_count) {
         p.planting_count=build.copy_planting_count;
         memcpy(p.planting,build.copy_planting,p.planting_count*sizeof(*p.planting));

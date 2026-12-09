@@ -1,22 +1,15 @@
 #include "hydrology_river.h"
 /* 装饰河线模板与贴地剖面 */
 #include "hydrology_sources.h"
-#include "../surface_internal.h"
-#include "../surface_detail.h"
+#include "systems/world/surface/surface_sample.h"
+#include "systems/world/surface/surface_detail.h"
 #include "hydrology_lakes.h"
 #include "hydrology_balance.h"
-#include "../gen/gen_noise.h"
+#include "systems/world/gen/gen_noise.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 
-static double clamp(double x,double a,double b) { return fmax(a,fmin(b,x)); }
-static double smooth(double x) { x=clamp(x,0,1); return x*x*(3-2*x); }
-static double mix(double a,double b,double t) { return a+(b-a)*t; }
-static double random_next(uint32_t *seed) {
-    uint32_t t=(*seed+=0x6d2b79f5u);
-    t=(t^(t>>15))*(t|1u); t^=t+(t^(t>>7))*(t|61u);
-    return (t^(t>>14))/4294967296.0;
-}
 void qlcg_source_dimensions(double rain,double evaporation,int columns,int snow,RiverSource *out) {
     static const double ranges[3][2][4]={
         {{1,12,.2,.8},{.5,2,.2,.5}},
@@ -39,14 +32,14 @@ int qlcg_source_template(double ax,double az,double bx,double bz,uint32_t seed,i
     };
     double dx=bx-ax,dz=bz-az,length=hypot(dx,dz); if(!length) return 0;
     uint32_t rng=seed^((uint32_t)(attempt+1)*0x9e3779b1u);
-    int form=(int)(random_next(&rng)*4),knots=form==2?5:4;
-    double side=random_next(&rng)<.5?-1:1,amplitude=fmin(length*.085,420)*(.75+random_next(&rng)*.5);
+    int form=(int)(qlcg_mulberry32_d(&rng)*4),knots=form==2?5:4;
+    double side=qlcg_mulberry32_d(&rng)<.5?-1:1,amplitude=fmin(length*.085,420)*(.75+qlcg_mulberry32_d(&rng)*.5);
     double ts[5],vs[5],slopes[4],tangents[5];
     for(int k=0;k<knots;k++) {
         ts[k]=forms[form][k][0]; vs[k]=0;
         if(k&&k<knots-1) {
-            ts[k]+=(random_next(&rng)-.5)*.07;
-            vs[k]=forms[form][k][1]*(.75+random_next(&rng)*.5)*side;
+            ts[k]+=(qlcg_mulberry32_d(&rng)-.5)*.07;
+            vs[k]=forms[form][k][1]*(.75+qlcg_mulberry32_d(&rng)*.5)*side;
         }
     }
     for(int k=0;k<knots-1;k++) slopes[k]=(vs[k+1]-vs[k])/(ts[k+1]-ts[k]);
@@ -55,7 +48,7 @@ int qlcg_source_template(double ax,double az,double bx,double bz,uint32_t seed,i
         else if(k==knots-1) tangents[k]=slopes[k-1];
         else tangents[k]=slopes[k-1]*slopes[k]<=0?0:2*slopes[k-1]*slopes[k]/(slopes[k-1]+slopes[k]);
     }
-    int steps=(int)clamp(ceil(length/32),24,HYDROLOGY_PATH_POINTS-1),section=0;
+    int steps=(int)qlcg_clampd(ceil(length/32),24,HYDROLOGY_PATH_POINTS-1),section=0;
     double period=fmax(96,fmin(length*.7,180+(seed&255)*1.2));
     memset(out,0,(size_t)(steps+1)*sizeof(*out));
     for(int k=0;k<=steps;k++) {
@@ -67,8 +60,8 @@ int qlcg_source_template(double ax,double az,double bx,double bz,uint32_t seed,i
         double s=t*length/period;
         double ripple=.68*qlcg_base_noise_d(s,7,0,seed^0x62656e64u)+
             .24*qlcg_base_noise_d(s*2.1,19,0,seed^0x72697632u)+.08*qlcg_base_noise_d(s*4.3,31,0,seed^0x72697633u);
-        offset+=fmin(length*.07,fmin(160,period*.32))*ripple*smooth(t*length/fmin(64,length*.10))*
-            smooth((1-t)*length/fmin(96,length*.14));
+        offset+=fmin(length*.07,fmin(160,period*.32))*ripple*qlcg_smooth01d(t*length/fmin(64,length*.10))*
+            qlcg_smooth01d((1-t)*length/fmin(96,length*.14));
         out[k].x=ax+dx*t-dz/length*offset; out[k].z=az+dz*t+dx/length*offset;
     }
     out[0].x=ax; out[0].z=az; out[steps].x=bx; out[steps].z=bz;
@@ -77,8 +70,8 @@ int qlcg_source_template(double ax,double az,double bx,double bz,uint32_t seed,i
 static RiverVectorPoint point_at(const SurfaceFrame *frame,const RiverVectorPoint *p,int count,double arc,int *index) {
     int lo=0,hi=count-1;
     while(hi-lo>1) { int m=(lo+hi)/2; if(p[m].arc>arc) hi=m; else lo=m; }
-    double t=clamp((arc-p[lo].arc)/fmax(1e-9,p[hi].arc-p[lo].arc),0,1);
-    RiverVectorPoint q={0}; q.x=mix(p[lo].x,p[hi].x,t); q.z=mix(p[lo].z,p[hi].z,t); q.arc=arc;
+    double t=qlcg_clampd((arc-p[lo].arc)/fmax(1e-9,p[hi].arc-p[lo].arc),0,1);
+    RiverVectorPoint q={0}; q.x=qlcg_mixd(p[lo].x,p[hi].x,t); q.z=qlcg_mixd(p[lo].z,p[hi].z,t); q.arc=arc;
     SurfacePoint g=qlcg_frame_coordinates(frame,q.x,q.z); q.wx=g.x; q.wz=g.z;
     if(index) *index=hi;
     return q;
@@ -101,7 +94,7 @@ int qlcg_source_profile(const MacroWorld *w,const SurfaceFrame *frame,int cell,
     double maximum=fmin(16,fmin(source->half_width,total*.01));
     double minimum=source->min_half_width;
     if(maximum<minimum) return 0;
-    int stations=(int)clamp(ceil(total/220),4,14);
+    int stations=(int)qlcg_clampd(ceil(total/220),4,14);
     double ground[14],filled[14];
     memset(profile,0,sizeof(*profile)); profile->count=stations;
     for(int k=0;k<stations;k++) {
@@ -188,10 +181,10 @@ int qlcg_source_profile(const MacroWorld *w,const SurfaceFrame *frame,int cell,
         double t=p[k].arc/total; int fall=0;
         p[k].level=qlcg_source_profile_value(profile,p[k].arc,NULL,&fall); p[k].fall=fall;
         double phase=t*3-floor(t*3);
-        if(terraces) p[k].level=mix(start,end,(floor(t*3)+smooth((phase-.78)/.22))/3);
+        if(terraces) p[k].level=qlcg_mixd(start,end,(floor(t*3)+qlcg_smooth01d((phase-.78)/.22))/3);
         while(station<stations-2&&p[k].arc>profile->arc[station+1]) station++;
         double fraction=(p[k].arc-profile->arc[station])/fmax(1e-6,profile->arc[station+1]-profile->arc[station]);
-        double ground_at=mix(filled[station],filled[station+1],clamp(fraction,0,1));
+        double ground_at=qlcg_mixd(filled[station],filled[station+1],qlcg_clampd(fraction,0,1));
         if(k&&k<count-1) {
             SurfacePoint g=qlcg_frame_coordinates(frame,p[k].x,p[k].z);
             if(fabs(p[k].arc-profile->arc[station])<1e-6) ground_at=filled[station];
@@ -206,19 +199,19 @@ int qlcg_source_profile(const MacroWorld *w,const SurfaceFrame *frame,int cell,
         if(lake) {
             if(source->planned==SOURCE_REGION_LAKE) {
                 double hold=fmin(source->pool_rx,total*.12)*2.6;
-                p[k].level=mix(start,p[k].level,smooth((p[k].arc-hold)/fmax(32,hold*.4)));
+                p[k].level=qlcg_mixd(start,p[k].level,qlcg_smooth01d((p[k].arc-hold)/fmax(32,hold*.4)));
             } else {
-                double blend=smooth((p[k].arc-(total-profile->mouth-profile->transition))/profile->transition);
-                p[k].level=mix(p[k].level,end,blend);
+                double blend=qlcg_smooth01d((p[k].arc-(total-profile->mouth-profile->transition))/profile->transition);
+                p[k].level=qlcg_mixd(p[k].level,end,blend);
             }
             p[k].level=fmin(previous,p[k].level);
         }
         previous=p[k].level;
         profile->influence=fmax(profile->influence,fmin(512,fabs(ground_at-p[k].level)*2.5+maximum*2+32));
-        p[k].width=head+(maximum-head)*smooth(t);
+        p[k].width=head+(maximum-head)*qlcg_smooth01d(t);
         double width_noise=qlcg_base_noise_d(p[k].arc/160,source->spring_form,0,source->seed^0x77696474u);
         p[k].width=fmax(minimum,p[k].width*(.85+.15*width_noise));
-        if(terraces) p[k].width=fmin(16,p[k].width*(1+1.7*smooth((phase-.08)/.22)*(1-smooth((phase-.62)/.16))));
+        if(terraces) p[k].width=fmin(16,p[k].width*(1+1.7*qlcg_smooth01d((phase-.08)/.22)*(1-qlcg_smooth01d((phase-.62)/.16))));
         p[k].depth=fmin(source->depth,fmin(p[k].width*2*.22,2.5));
         SurfacePoint g=qlcg_frame_coordinates(frame,p[k].x,p[k].z); p[k].wx=g.x; p[k].wz=g.z;
     }
@@ -242,15 +235,15 @@ double qlcg_source_profile_value(const SourceProfile *p,double arc,double *grade
         int lo=0,hi=p->path_count-1;
         while(hi-lo>1) { int mid=(lo+hi)/2; if(p->path[mid].arc>arc) hi=mid; else lo=mid; }
         const RiverVectorPoint *a=p->path+lo,*b=p->path+hi;
-        double span=fmax(1e-6,b->arc-a->arc),u=clamp((arc-a->arc)/span,0,1),value,slope;
+        double span=fmax(1e-6,b->arc-a->arc),u=qlcg_clampd((arc-a->arc)/span,0,1),value,slope;
         double drop=a->level-b->level;
         int steps=(int)a->fall;
         if(steps) {
             double run=fmin(span*.8,fmax(4*steps,fmin(40*steps,drop*1.2+6))),begin=(span-run)*.45;
             double sum=0,derivative=0;
             for(int k=0;k<steps;k++) {
-                double x=clamp((u*span-begin-run*k/steps)/(run/steps),0,1);
-                sum+=smooth(x); derivative+=6*x*(1-x)/(run/steps);
+                double x=qlcg_clampd((u*span-begin-run*k/steps)/(run/steps),0,1);
+                sum+=qlcg_smooth01d(x); derivative+=6*x*(1-x)/(run/steps);
             }
             value=a->level-drop*(.12*u+.88*sum/steps);
             slope=drop*(.12/span+.88*derivative/steps);
@@ -262,20 +255,20 @@ double qlcg_source_profile_value(const SourceProfile *p,double arc,double *grade
             slope=-((6*u2-6*u)*a->level+(3*u2-4*u+1)*span*a->slope+
                 (-6*u2+6*u)*b->level+(3*u2-2*u)*span*b->slope)/span;
         }
-        double ceiling=mix(a->level,b->level,u);
+        double ceiling=qlcg_mixd(a->level,b->level,u);
         if(value>ceiling) { value=ceiling; slope=drop/span; if(fall&&steps) *fall=slope>.08; }
         if(grade) *grade=fmax(0,slope);
-        return clamp(value,b->level,a->level);
+        return qlcg_clampd(value,b->level,a->level);
     }
     int lo=0,hi=p->count-1;
     while(hi-lo>1) { int m=(lo+hi)/2; if(p->arc[m]>arc) hi=m; else lo=m; }
-    double span=fmax(1e-6,p->arc[hi]-p->arc[lo]),u=clamp((arc-p->arc[lo])/span,0,1);
+    double span=fmax(1e-6,p->arc[hi]-p->arc[lo]),u=qlcg_clampd((arc-p->arc[lo])/span,0,1);
     double delta=p->level[lo]-p->level[hi],drop,slope;
     if(p->mode[lo]) {
         int steps=p->mode[lo]; double sum=0,derivative=0,run=p->run[lo]/steps;
         for(int k=0;k<steps;k++) {
-            double x=clamp((u*span-p->begin[lo]-run*k)/fmax(1e-6,run),0,1);
-            sum+=smooth(x); derivative+=6*x*(1-x)/fmax(1e-6,run);
+            double x=qlcg_clampd((u*span-p->begin[lo]-run*k)/fmax(1e-6,run),0,1);
+            sum+=qlcg_smooth01d(x); derivative+=6*x*(1-x)/fmax(1e-6,run);
         }
         drop=delta*(.08*u+.92*sum/steps); slope=delta*(.08/span+.92*derivative/steps);
         if(fall) *fall=slope>.08;
@@ -285,11 +278,11 @@ double qlcg_source_profile_value(const SourceProfile *p,double arc,double *grade
         drop=a-value;
         slope=-((6*u2-6*u)*a+(3*u2-4*u+1)*span*ta+(-6*u2+6*u)*b+(3*u2-2*u)*span*tb)/span;
     }
-    double value=p->level[lo]-clamp(drop,0,delta),end=p->level[p->count-1];
+    double value=p->level[lo]-qlcg_clampd(drop,0,delta),end=p->level[p->count-1];
     if(p->mouth>0) {
-        double x=clamp((arc-(p->arc[p->count-1]-p->mouth-p->transition))/p->transition,0,1);
-        slope=(1-smooth(x))*slope+(value-end)*6*x*(1-x)/p->transition;
-        value=mix(value,end,smooth(x));
+        double x=qlcg_clampd((arc-(p->arc[p->count-1]-p->mouth-p->transition))/p->transition,0,1);
+        slope=(1-qlcg_smooth01d(x))*slope+(value-end)*6*x*(1-x)/p->transition;
+        value=qlcg_mixd(value,end,qlcg_smooth01d(x));
         if(fall&&slope>.08&&value-end>1.5) *fall=1;
     }
     if(grade) *grade=fmax(0,slope);

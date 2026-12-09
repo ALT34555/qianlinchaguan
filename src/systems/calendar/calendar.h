@@ -1,7 +1,7 @@
 #ifndef QLCG_CALENDAR_H
 #define QLCG_CALENDAR_H
 
-#include "../../core/config.h"
+#include "core/config.h"
 
 /* 公历日期结构 */
 typedef struct {
@@ -64,7 +64,7 @@ typedef struct {
 } CalendarSnapshot;
 
 /* 历法时钟结构 */
-typedef struct {
+typedef struct CalendarClock {
     double       unix_ms;
     double       epoch_unix_ms;
     float        time_speed;

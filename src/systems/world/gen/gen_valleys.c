@@ -1,27 +1,25 @@
 /* 河谷：沿噪声谷线低洼处下切，同时给出摩擦系数 */
 #include "gen_valleys.h"
 #include "gen_noise.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-static float smooth01(float v) {
-    float t = qlcg_clampf(v, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
+typedef struct {
+    MacroWorld *world;
+    const float *original;
+} ValleyBatch;
 
-void qlcg_macro_valleys(MacroWorld *w) {
-    if (!w || !w->hydro_friction) return;
-    int n = w->cell_count;
-    float *original = (float *)malloc((size_t)n * sizeof(float));
-    if (!original) return;
-    memcpy(original, w->height, (size_t)n * sizeof(float));
+static void valley_rows(void *context, int first, int end) {
+    const ValleyBatch *batch=context;
+    MacroWorld *w=batch->world;
+    const float *original=batch->original;
     float scale = w->radius / 260000.0f;
     uint32_t s1 = w->opt.seed ^ 0x62d4a73bu;
     uint32_t s2 = w->opt.seed ^ 0x76616c32u;
 
-    for (int i = 0; i < n; i++) {
+    for (int i = first*w->columns; i < end*w->columns; i++) {
         float h = original[i];
         w->hydro_friction[i] = 1.0f;
         if (h <= 0.0f) continue;
@@ -37,12 +35,22 @@ void qlcg_macro_valleys(MacroWorld *w) {
             if (v < low) low = v;
             if (v > high) high = v;
         }
-        float gentle = 1.0f - smooth01((high - low - 80.0f) / 320.0f);
-        float inland = smooth01(h / 60.0f);
-        float mountain = 1.0f - smooth01((h - 900.0f) / 1300.0f);
+        float gentle = 1.0f - qlcg_smooth01f((high - low - 80.0f) / 320.0f);
+        float inland = qlcg_smooth01f(h / 60.0f);
+        float mountain = 1.0f - qlcg_smooth01f((h - 900.0f) / 1300.0f);
         float floor_h = fminf(h, fmaxf(1.0f, low + 0.25f));
         w->height[i] = fmaxf(floor_h, h - valley * 75.0f * gentle * inland * mountain);
         w->hydro_friction[i] = expf(sn * 1.5f - valley * 1.7f * gentle);
     }
+}
+
+void qlcg_macro_valleys(MacroWorld *w, const QlcgGenWorkers *workers) {
+    if (!w || !w->hydro_friction) return;
+    int n = w->cell_count;
+    float *original = (float *)malloc((size_t)n * sizeof(float));
+    if (!original) return;
+    memcpy(original, w->height, (size_t)n * sizeof(float));
+    ValleyBatch batch={w,original};
+    qlcg_gen_rows(workers,w->rows,valley_rows,&batch);
     free(original);
 }

@@ -1,9 +1,9 @@
 /* planet_meta */
 #include "planet_macro.h"
-#include "world_caves.h"
-#include "../../core/i18n.h"
+#include "systems/world/caves/world_caves.h"
+#include "core/i18n.h"
 #include "world_internal.h"
-#include "../../core/math_util.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
@@ -138,7 +138,7 @@ void qlcg_creator_set_civilization(WorldCreatorOptions *opt,int era,int depth) {
     uint16_t fraction=opt->civ_fraction;
     bool same=degree==opt->civ_degree && degree>0 && degree<9 && fraction<10000;
     qlcg_creator_set_degree(opt,degree,depth);
-    if (same && opt->initial_civ_limit<=QLCG_CIV_LEGACY_CONTINUOUS) opt->civ_fraction=fraction;
+    if (same && opt->initial_civ_limit==QLCG_CIV_CONTINUOUS) opt->civ_fraction=fraction;
 }
 
 void qlcg_creator_sync_civilization(WorldCreatorOptions *opt) {
@@ -146,7 +146,7 @@ void qlcg_creator_sync_civilization(WorldCreatorOptions *opt) {
     if (era<=QLCG_CIV_PRIMITIVE && opt->artificial_enabled!=(era!=QLCG_CIV_NONE))
         era=opt->artificial_enabled?QLCG_CIV_PRIMITIVE:QLCG_CIV_NONE;
     qlcg_creator_set_civilization(opt,era,depth);
-    if (opt->initial_civ_limit>QLCG_CIV_USE_HABITABILITY && era>QLCG_CIV_PRIMITIVE)
+    if (opt->initial_civ_limit>=0 && era>QLCG_CIV_PRIMITIVE)
         opt->polity_depth_max=(uint8_t)qlcg_clampi(depth,1,QLCG_POLITY_DEPTH_MAX);
 }
 

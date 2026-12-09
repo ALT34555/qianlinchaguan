@@ -4,14 +4,14 @@
 #include "core/binary.h"
 #include "core/config.h"
 #include "core/math_util.h"
-#include "../surface_frame.h"
+#include "systems/world/surface/surface_frame.h"
 /* 定稿河线与运行缓存解耦 */
 #include "hydrology_archive.h"
 #include "hydrology_fields.h"
-#include "../surface_detail.h"
+#include "systems/world/surface/surface_detail.h"
 #include "hydrology_sources.h"
-#include "../world_infinite.h"
-#include "../ice_runtime.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/ecology/ice_runtime.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -50,14 +50,12 @@ uint32_t qlcg_river_archive_terrain(const MacroWorld *w) {
     return w&&w->river_archive?w->river_archive->terrain_version:QLCG_TERRAIN_VERSION;
 }
 static unsigned bucket(int kind,int cell) { return ((uint32_t)cell*2654435761u+(uint32_t)kind*97u)&4095; }
-static int headwater_valid(uint32_t terrain,const unsigned char *data,size_t size,int cell) {
-    uint32_t version=0;if(size<4)return 0;memcpy(&version,data,4);
-    return terrain>=5&&(terrain>=8||version<=4)&&qlcg_headwater_validate(data,size,cell);
+static int headwater_valid(const unsigned char *data,size_t size,int cell) {
+    return size>=4&&qlcg_headwater_validate(data,size,cell);
+
 }
 static uint32_t checksum(const unsigned char *data,size_t size) {
-    uint32_t hash=2166136261u;
-    for(size_t i=0;i<size;i++) { hash^=data[i]; hash*=16777619u; }
-    return hash;
+    return qlcg_fnv1a_bytes(QLCG_FNV1A_OFFSET,data,size);
 }
 uint64_t qlcg_river_archive_next_id(MacroWorld *w) {
     if(!w->river_archive) w->river_archive=qlcg_river_archive_create(QLCG_TERRAIN_VERSION);
@@ -272,7 +270,7 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,MacroWorld *w,con
                 free(full);
             }
         } else {
-            if(kind==RIVER_RECORD_HEADWATER && !headwater_valid(terrain,rec,rsize,(int)cell)) { ok=false; break; }
+            if(kind==RIVER_RECORD_HEADWATER && !headwater_valid(rec,rsize,(int)cell)) { ok=false; break; }
             if(w) {
                 RiverBuffer b={(unsigned char *)rec,rsize,0,0,1,0}, ex={0};
                 ok=!qlcg_river_archive_get(staging,(int)kind,(int)cell,&ex) && qlcg_river_archive_put(staging,(int)kind,(int)cell,&b);
@@ -285,7 +283,7 @@ static bool archive_decode_body(const uint8_t *buf,size_t size,MacroWorld *w,con
         if(!staging->river_archive) {free(staging);free(fw);return false;}
         staging->river_archive->craft_sequence=sequence;
         staging->river_archive->terrain_version=terrain;
-        if(qlcg_river_archive_terrain(w)!=terrain) w->surface_revision++;
+
         qlcg_river_archive_free(w); w->river_archive=staging->river_archive; staging->river_archive=NULL;
     }
     if (staging) qlcg_river_archive_free(staging);

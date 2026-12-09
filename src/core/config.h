@@ -57,63 +57,10 @@
 #define QLCG_MIN_ATLAS_ZOOM    MIN_ATLAS_ZOOM
 #define QLCG_MAX_ATLAS_ZOOM    MAX_ATLAS_ZOOM
 
-/* 兼容枚举别名 */
-#define SCREEN_PLAY_MODE_SELECT SCREEN_CREATE_MODE
-#define SCREEN_MEMORIES_LOAD    SCREEN_SAVES
-#define RAIL_TAB_HOME           TAB_HOME
-#define RAIL_TAB_MEMORIES       TAB_SAVES
-#define RAIL_TAB_SETTINGS       TAB_SETTINGS
-
-/* 书签栏存 0..2 项索引，非上面的枚举值 */
+/* 书签栏存 0..2 项索引 */
 #define RAIL_IDX_HOME           0
 #define RAIL_IDX_SAVES          1
 #define RAIL_IDX_SETTINGS       2
-#define VIEW_MODE_ATLAS         VIEW_MODE_2D
-#define VIEW_MODE_TERRAIN       VIEW_MODE_3D
-#define CALENDAR_MODE_GREGORIAN CALENDAR_GREGORIAN
-#define CALENDAR_MODE_YUAN      CALENDAR_YUAN
-#define GRAPHICS_FLUENT         PRESET_SMOOTH
-#define GRAPHICS_EXTREME        PRESET_EXTREME
-#define CROSSHAIR_HIDDEN        CROSSHAIR_NONE
-#define PLANET_VIEW_EQUIRECT    PLANET_VIEW_PROJECTION
-
-#define LAYER_TERRITORIES       LAYER_CIVILIZATION
-#define LAYER_MERIDIAN          LAYER_BASELINE
-#define LAYER_CLOUDS            LAYER_RAIN
-#define LAYER_CONTOURS          LAYER_CONTOUR
-#define LAYER_ELEVATION         LAYER_HEIGHT
-
-#define FILTER_COMMUNITY_CENTER             FILTER_RIVER
-#define FILTER_CLAIMED          FILTER_WATER
-#define FILTER_PLAIN            FILTER_MOUNTAIN
-#define FILTER_HILL             FILTER_SNOW
-#define FILTER_PLATEAU          FILTER_FOREST
-#define FILTER_SHORE            6
-#define FILTER_LANDFORM         7
-#define FILTER_COUNT            8
-
-#define NAT_EVENT_DESERTIFY     NAT_EVENT_DESERTIFICATION
-#define NAT_EVENT_COLD_WAVE     NAT_EVENT_COLDWAVE
-
-#define ENG_TOOL_DEMOLISH       ENG_TOOL_DESTROY
-#define ENG_TOOL_AFFOREST       ENG_TOOL_FOREST
-#define ENG_TOOL_RIVER_DIVERT   ENG_TOOL_RIVER
-#define ENG_TOOL_RECLAIM_SEA    ENG_TOOL_RECLAIM
-#define ENG_TOOL_RAISE_MOUNT    5
-#define ENG_TOOL_DIG_LAKE       6
-#define ENG_TOOL_FLATTEN        7
-
-#define WATER_FORM_LOW_FLOW     WATER_FORM_LOW
-#define WATER_FORM_CUTOFF       WATER_FORM_DRY
-#define WATER_FORM_FLOOD        WATER_FORM_FLOODED
-#define WATER_FREEZE_THIN_ICE   WATER_FREEZE_PARTIAL
-#define WATER_FREEZE_THICK_ICE  WATER_FREEZE_FULL
-
-#define PLANT_STATE_LUSH        PLANT_STATE_NORMAL
-#define PLANT_STATE_FLOWER      PLANT_STATE_FLOWERING
-#define PLANT_STATE_AUTUMN      PLANT_STATE_FRUITING
-#define PLANT_STATE_DEAD        PLANT_STATE_WITHERED
-#define PLANT_STATE_SNOW        PLANT_STATE_PLANTED
 
 /* 主界面与场景枚举（对齐 base） */
 typedef enum {
@@ -123,7 +70,9 @@ typedef enum {
     SCREEN_SAVES          = 3,
     SCREEN_SETTINGS       = 4,
     SCREEN_IN_GAME        = 5,
+#ifdef QLCG_DEV_TOOLS
     SCREEN_SPRITE_TEST    = 6,
+#endif
 } ScreenState;
 
 /* 书签栏页签枚举 */
@@ -252,12 +201,15 @@ typedef enum {
 
 /* 舆图特定区块筛选器 */
 typedef enum {
-    FILTER_NONE     = 0,
-    FILTER_RIVER    = 1,
-    FILTER_WATER    = 2,
-    FILTER_MOUNTAIN = 3,
-    FILTER_SNOW     = 4,
-    FILTER_FOREST   = 5
+    FILTER_NONE             = 0,
+    FILTER_COMMUNITY_CENTER = 1,
+    FILTER_CLAIMED          = 2,
+    FILTER_PLAIN            = 3,
+    FILTER_HILL             = 4,
+    FILTER_PLATEAU          = 5,
+    FILTER_SHORE            = 6,
+    FILTER_LANDFORM         = 7,
+    FILTER_COUNT            = 8
 } AtlasQuickFilter;
 
 /* 自然事件类型 */
@@ -273,13 +225,16 @@ typedef enum {
 
 /* 自由自然工程工具 */
 typedef enum {
-    ENG_TOOL_NONE    = 0,
-    ENG_TOOL_DESTROY = 1,
-    ENG_TOOL_FOREST  = 2,
-    ENG_TOOL_RIVER   = 3,
-    ENG_TOOL_RECLAIM = 4,
-    ENG_TOOL_TUNNEL  = 8,
-    ENG_TOOL_COUNT   = 9
+    ENG_TOOL_NONE        = 0,
+    ENG_TOOL_DESTROY     = 1,
+    ENG_TOOL_FOREST      = 2,
+    ENG_TOOL_RIVER       = 3,
+    ENG_TOOL_RECLAIM     = 4,
+    ENG_TOOL_RAISE_MOUNT = 5,
+    ENG_TOOL_DIG_LAKE    = 6,
+    ENG_TOOL_FLATTEN     = 7,
+    ENG_TOOL_TUNNEL      = 8,
+    ENG_TOOL_COUNT       = 9
 } EngToolType;
 
 /* 水体四形态（对齐 base） */
@@ -333,5 +288,18 @@ typedef enum {
     LANDFORM_FJORD    = 5,
     LANDFORM_MANGROVE = 6
 } SpecialLandform;
+
+#ifndef QLCG_DOLL_CHAIR_HEIGHT
+#define QLCG_DOLL_CHAIR_HEIGHT .43f
+#endif
+#ifndef QLCG_LIFE_TEA_TABLE_M
+#define QLCG_LIFE_TEA_TABLE_M .72f
+#endif
+
+enum {
+    QLCG_CHUNK_DRY_FIELD=9510, QLCG_CHUNK_PADDY=9511,
+    QLCG_CHUNK_TERRACE=9512, QLCG_CHUNK_GARDEN=9513,
+    QLCG_CHUNK_FARM_FIRST=QLCG_CHUNK_DRY_FIELD, QLCG_CHUNK_FARM_LAST=9519
+};
 
 #endif /* QLCG_CONFIG_H */

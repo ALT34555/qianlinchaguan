@@ -3,7 +3,7 @@
 #include "systems/dolls/doll_life.h"
 #include "core/math_util.h"
 #include "systems/inventory/inventory.h"
-#include "systems/world/model/items/item_model.h"
+#include "systems/model/items/item_model.h"
 #include <math.h>
 #include <stddef.h>
 

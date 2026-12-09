@@ -3,7 +3,7 @@
 #include "ui/pages/game/army_ui.h"
 #include "core/dev_tools.h"
 #include "ui/pages/game/terrain_tunnel.h"
-#include "systems/world/climate_season.h"
+#include "systems/world/climate/climate_season.h"
 
 UiEditField *app_text_target(void) {
     static UiEditField f;
@@ -80,7 +80,7 @@ static bool app_text_key_edit(unsigned int vk) {
 
 bool app_want_mouse_lock(void) {
     return g_app.screen == SCREEN_IN_GAME
-        && g_app.view_mode == VIEW_MODE_TERRAIN
+        && g_app.view_mode == VIEW_MODE_3D
         && !g_app.inventory_ui.open && !game_doll_panel_open() && !game_build_open() && !game_civ_deficit_open()
         && !g_app.esc_paused
         && !g_app.settings_in_drawer
@@ -170,7 +170,8 @@ void app_input_key_down(unsigned key, bool repeat) {
                     if (!repeat) game_inventory_toggle();
                     return;
                 }
-                if (key == 'R' && (game_inventory_modal() || g_app.inventory_ui.selected)) {
+                if (key == 'R' && (game_inventory_modal() || g_app.inventory_ui.selected ||
+                                   g_app.inventory_ui.catalog_item)) {
                     if (!repeat) game_inventory_rotate();
                     return;
                 }
@@ -230,7 +231,7 @@ void app_input_key_down(unsigned key, bool repeat) {
                 else game_inventory_toggle();
                 return;
             }
-            if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN && !g_app.esc_paused) {
+            if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D && !g_app.esc_paused) {
                 bool main = app_action_match(ACT_MAIN_HAND, key);
                 bool off = app_action_match(ACT_OFF_HAND, key);
                 if (main || off) {
@@ -263,7 +264,7 @@ void app_input_key_down(unsigned key, bool repeat) {
                 app_toggle_world_view();
                 return;
             }
-            if (key == 'L' && g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_ATLAS &&
+            if (key == 'L' && g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_2D &&
                 g_app.world) {
                 g_app.atlas.layer_panel_open = !g_app.atlas.layer_panel_open;
                 return;

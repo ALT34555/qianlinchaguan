@@ -1,14 +1,45 @@
 #include "civ_content.h"
-#include "../world/model/model_json.h"
-#include "../world/model/plant_def.h"
-#include "../world/climate_zone.h"
-#include "../world/chunk_types.h"
-#include "../../platform/platform.h"
-#include "../../core/binary.h"
+#include "core/json_dom.h"
+#include "core/config.h"
+#include "platform/platform.h"
+#include "core/binary.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static const QlcgClimateZoneInfo ZONE_INFO[QLCG_ZONE_COUNT] = {
+    { "climate.zone.tropical_rainforest",  0, 0, 3, { 46, 110,  52 } },
+    { "climate.zone.tropical_monsoon",     0, 0, 4, { 64, 128,  54 } },
+    { "climate.zone.tropical_savanna",     0, 0, 2, {154, 158,  66 } },
+    { "climate.zone.tropical_desert",      0, 0, 0, {214, 178, 110 } },
+    { "climate.zone.subtropical_evergreen",1, 0, 3, { 74, 132,  64 } },
+    { "climate.zone.subtropical_monsoon",  1, 0, 4, { 86, 146,  70 } },
+    { "climate.zone.subtropical_deciduous",1, 2, 3, {128, 142,  72 } },
+    { "climate.zone.subtropical_steppe",   1, 2, 2, {176, 168,  88 } },
+    { "climate.zone.subtropical_desert",   1, 1, 0, {206, 176, 116 } },
+    { "climate.zone.temperate_rainforest", 2, 1, 3, { 58, 118,  82 } },
+    { "climate.zone.temperate_deciduous",  2, 2, 3, {104, 138,  76 } },
+    { "climate.zone.temperate_monsoon",    2, 2, 4, { 92, 136,  74 } },
+    { "climate.zone.temperate_steppe",     2, 2, 2, {178, 160,  86 } },
+    { "climate.zone.temperate_desert",     2, 2, 0, {196, 172, 124 } },
+    { "climate.zone.boreal_mixed",         2, 3, 3, { 72, 112,  96 } },
+    { "climate.zone.taiga",                3, 3, 3, { 56,  96,  88 } },
+    { "climate.zone.boreal_steppe",        3, 3, 2, {150, 142, 100 } },
+    { "climate.zone.tundra",               3, 4, 2, {128, 138, 124 } },
+    { "climate.zone.cold_desert",          3, 3, 0, {160, 156, 144 } },
+    { "climate.zone.ice_cap",              4, 4, 1, {226, 236, 244 } }
+};
+
+const char *qlcg_climate_zone_key(int zone) {
+    if (zone < 0 || zone >= QLCG_ZONE_COUNT) return "climate.zone.unknown";
+    return ZONE_INFO[zone].key;
+}
+
+const QlcgClimateZoneInfo *qlcg_climate_zone_info(int zone) {
+    if (zone < 0 || zone >= QLCG_ZONE_COUNT) return NULL;
+    return &ZONE_INFO[zone];
+}
 
 typedef struct {
     QlcgFarmlandType farms[QLCG_FARMLAND_TYPES];
@@ -18,7 +49,9 @@ typedef struct {
 } CivCatalog;
 static CivCatalog *catalog;
 static bool attempted;
+static bool (*plant_exists_cb)(const char *id);
 static const QlcgCivRange temp_range={-100,100},amp_range={0,100},wet_range={0,1},rain_range={0,20000};
+void qlcg_civ_content_set_plant_exists(bool (*fn)(const char *id)) { plant_exists_cb=fn; }
 
 static int order(const void *a,const void *b) { return strcmp(a,b); }
 static bool identifier(const char *s) {
@@ -73,7 +106,7 @@ static bool farmland(CivCatalog *c,const JsVal *o) {
     c->farms[c->nf++]=t;return true;
 }
 static bool crop_plant_exists(const char *id,JsVal **nong_cache) {
-    if(qlcg_pd_species_by_id(id))return true;
+    if(plant_exists_cb && plant_exists_cb(id))return true;
     if(!*nong_cache)*nong_cache=qlcg_js_load("content/data/world/plants/nong.json",NULL);
     const JsVal *list=qlcg_js_get(*nong_cache,"plants");
     if(!list||list->type!=JS_ARR)return false;
@@ -226,11 +259,9 @@ int qlcg_climate_type_match(float mean,float amp,float wet,float rain,float mons
     }
     return best;
 }
-const QlcgCropType *qlcg_crop_type_select(const MacroWorld *w,int cell,const char *role){
-    ensure();if(!catalog||!w||!role||cell<0||cell>=w->cell_count)return NULL;
-    const QlcgClimateType *climate=qlcg_climate_type_cell(w,cell);const QlcgCropType *best=NULL;
-    if(!climate)return NULL;
-    float mean=w->temperature?w->temperature[cell]:15,amp=w->season_amp?fabsf(w->season_amp[cell]):0,wet=w->moisture?w->moisture[cell]:.5f;
+const QlcgCropType *qlcg_crop_type_select_for(const QlcgClimateType *climate,float mean,float amp,float wet,const char *role){
+    ensure();if(!catalog||!climate||!role)return NULL;
+    const QlcgCropType *best=NULL;
     for(int i=0;i<catalog->nc;i++){
         const QlcgCropType *t=catalog->crops+i;
         if(!t->selectable||strcmp(t->role,role)||!contains(t->mean_temp,mean)||!contains(t->amplitude,amp)||!contains(t->moisture,wet)||

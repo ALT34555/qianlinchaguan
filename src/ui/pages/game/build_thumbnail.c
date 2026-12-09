@@ -1,9 +1,9 @@
 #include "build_internal.h"
 #include "core/math_util.h"
 #include "terrain3d/terrain_shader_common.h"
-#include "systems/world/model/buildings/flag_model.h"
-#include "systems/world/model/plant_material.h"
-#include "systems/world/model/rocks/rock_material.h"
+#include "systems/model/buildings/flag_model.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/rocks/rock_material.h"
 #include <float.h>
 #include <math.h>
 #include <stdlib.h>

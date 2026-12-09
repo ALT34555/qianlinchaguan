@@ -1,5 +1,6 @@
-#include "systems/world/cave_water.h"
-#include "systems/world/world_road.h"
+#include "systems/world/caves/cave_water.h"
+#include "systems/world/road/world_road.h"
+#include "systems/world/world_coords.h"
 #include "terrain_surface_draw.h"
 #include "terrain_render_passes.h"
 #include "terrain_camera.h"
@@ -11,14 +12,15 @@
 #include "terrain_visual.h"
 #include "core/dev_tools.h"
 #include "sky_climate.h"
-#include "../systems/world/gen/gen_cover.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/world_caves.h"
+#include "systems/world/gen/gen_cover.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/ecology/decoration_collision.h"
+#include "systems/world/caves/world_caves.h"
 #include "terrain_visibility.h"
 #include "terrain_metrics.h"
 #include "water_reflection.h"
-#include "../core/math_util.h"
-#include "../core/measurements.h"
+#include "core/math_util.h"
+#include "core/measurements.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -33,14 +35,13 @@ static TerrainEditArea terrain_edit_area(const TerrainRenderer *tr,const RegionD
     area.x0=area.x1=(double)reg->center_x+tr->hover_lx;
     area.z0=area.z1=(double)reg->center_z+tr->hover_lz;
     area.radius=tr->brush_radius;
-    if (tr->eng_tool==ENG_TOOL_RIVER_DIVERT) {
+    if (tr->eng_tool==ENG_TOOL_RIVER) {
         area.radius=tr->river_width_m*1.4f;
         if (!tr->river_pt_count) return area;
         area.x0=(double)reg->center_x+tr->river_pts_x[0];
         area.z0=(double)reg->center_z+tr->river_pts_z[0];
         double dx=area.x1-area.x0;
-        if (!qlcg_world_flat(world) && world->circumference>0.0f)
-            dx=remainder(dx,world->circumference);
+        dx=qlcg_world_dx_d(world,dx);
         if (tr->river_width_m<=16.0f && tr->river_depth_m<=64.0f &&
             fabsf(tr->river_meander)<=1.0f && hypot(dx,area.z1-area.z0)<=128.0) {
             area.shape=TERRAIN_EDIT_CHANNEL;
@@ -186,6 +187,27 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     if (cave_view && !w->spirit_walk && !tr->build_camera) {
         float clearance = qlcg_cave_air_at(reg, tr->frame_camera[0] + shake_x, camera_y + shake_y, tr->frame_camera[2]);
         near_plane = qlcg_clampf(clearance * .20f, .025f, near_plane);
+    } else if (!cave_view && !underwater) {
+        /* 高机位抬升近裁剪面 */
+        float ground_h = qlcg_region_height_at(reg, tr->frame_camera[0], tr->frame_camera[2]);
+        float clearance = isfinite(ground_h) ? camera_y - ground_h : 0.0f;
+        if (tr->build_camera) {
+            near_plane = qlcg_clampf(clearance * .10f, .35f, 2.5f);
+        } else if (w->spirit_walk) {
+            if (clearance > 3.0f) near_plane = qlcg_clampf(clearance * .08f, .15f, 2.5f);
+        } else if (tr->flying && !tr->external_camera && !tr->reflection_pass && clearance > 3.0f) {
+            bool tight = qlcg_region_blocked(reg, tr->frame_camera[0], camera_y - .45f, tr->frame_camera[2], 1.2f, .80f) ||
+                         qlcg_settlement_blocked(reg, tr->frame_camera[0], camera_y - .45f, tr->frame_camera[2], 1.2f, .80f);
+            near_plane = tight ? .20f : qlcg_clampf(clearance * .05f, .20f, .65f);
+        } else if (tr->external_camera && !tr->reflection_pass) {
+            float arm = hypotf(hypotf(tr->frame_camera[0] - tr->x, tr->frame_camera[1] - tr->y),
+                               tr->frame_camera[2] - tr->z);
+            if (arm >= 2.0f && clearance > 1.5f) {
+                bool tight = qlcg_region_blocked(reg, tr->frame_camera[0], camera_y - .45f, tr->frame_camera[2], .90f, .45f) ||
+                             qlcg_settlement_blocked(reg, tr->frame_camera[0], camera_y - .45f, tr->frame_camera[2], .90f, .45f);
+                near_plane = tight ? .26f : qlcg_clampf(fminf(arm * .22f, clearance * .12f), .26f, .55f);
+            }
+        }
     }
     float proj[16], view[16], mvp[16];
     qlcg_mat4_perspective(proj, fov_rad, aspect, near_plane, (st->radius+2)*CHUNK_SIZE*1.5f);
@@ -222,6 +244,9 @@ void qlcg_terrain_render(TerrainRenderer *tr, const RegionData *reg, const Macro
     TerrainVisualFrame visual;
     qlcg_visual_begin(tr,reg,s,&sky,wp,cam_pos,mvp,fog_near,fog_far,
         (st->radius+2)*CHUNK_SIZE*1.5f,w->sim_time,underwater,&visual);
+    memcpy(visual.rel_vp, relative_mvp, sizeof(relative_mvp));
+    visual.has_rel_vp = true;
+    qlcg_visual_set_clip_near(tr, &visual, tr->build_ortho > 0 ? 0.15f : near_plane);
     if(tr->build_room_cell) {
         qlcg_profile_begin(QL_GPU_PROPS);
         glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDisable(GL_BLEND);

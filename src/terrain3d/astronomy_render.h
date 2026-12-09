@@ -1,9 +1,9 @@
 #ifndef QLCG_ASTRONOMY_RENDER_H
 #define QLCG_ASTRONOMY_RENDER_H
 #include "gl_loader.h"
-#include "../systems/world/astronomy.h"
+#include "systems/world/astronomy/astronomy.h"
 #include "sky_climate.h"
-#include "../systems/world/astronomy_events.h"
+#include "systems/world/astronomy/astronomy_events.h"
 typedef struct {
     AstraCatalog *catalog;
     GLuint texture, vao, vbo, moving_vao, moving_vbo, program;

@@ -3,7 +3,7 @@
 #include "terrain_visual.h"
 bool qlcg_terrain_dolls_near(const TerrainRenderer *tr,float reach);
 #define QLCG_DOLL_INTERACT_REACH 20.0f
-#include "../systems/dolls/doll_dialogue.h"
+#include "systems/dolls/doll_dialogue.h"
 void qlcg_terrain_dolls_draw(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *world,const TerrainVisualFrame *frame);
 bool qlcg_terrain_avatar_hand_pose(TerrainRenderer *tr,const RegionData *reg,const MacroWorld *w,
     const GameSettings *s,double now,float main_wrist[3],float *scale);

@@ -1,8 +1,8 @@
 #include "terrain_caves.h"
-#include "../systems/world/world_caves.h"
-#include "../systems/world/cave_works_internal.h"
-#include "../systems/world/model/rocks/cliffs/cliff_rock.h"
-#include "../core/math_util.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/caves/cave_works.h"
+#include "systems/model/rocks/cliffs/cliff_rock.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

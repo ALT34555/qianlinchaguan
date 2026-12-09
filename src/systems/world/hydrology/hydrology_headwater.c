@@ -1,10 +1,10 @@
 #include "hydrology_headwater.h"
-#include "../surface_detail.h"
-#include "../surface_internal.h"
+#include "systems/world/surface/surface_detail.h"
 #include "hydrology_archive.h"
 #include "hydrology_fields.h"
 #include "hydrology_river.h"
-#include "../gen/gen_noise.h"
+#include "systems/world/gen/gen_noise.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 
@@ -12,9 +12,6 @@ static const char *NAMES[HEAD_KIND_COUNT]={
     "山坳涵泉","岩壁裂隙泉","砾堆渗流源","沙丘脚泉","湿地漫泉","阶潭悬泉","积雪岩隙源","高寒雪谷源"
 };
 static const struct { double melt_start,melt_peak,melt_fade,melt_end,snow_start,snow_end; } ART={-1,2,7,15,-2,8};
-static double clamp(double x,double a,double b) { return fmax(a,fmin(b,x)); }
-static double smooth(double x) { x=clamp(x,0,1);return x*x*(3-2*x); }
-static double mix(double a,double b,double t) { return a+(b-a)*t; }
 const char *qlcg_headwater_name(int kind) { return NAMES[kind>=0&&kind<HEAD_KIND_COUNT?kind:0]; }
 
 static int record(HeadwaterPlan *p,RiverBuffer *b) {
@@ -71,7 +68,7 @@ void qlcg_headwater_compact(const MacroWorld *w,int cell) {
 
 int qlcg_headwater_build(const MacroWorld *w,int cell,HeadwaterPlan *p) {
     const MacroCellPlan *macro=qlcg_macro_cell_plan(w,cell);
-    if(!macro||!macro->head||qlcg_river_archive_terrain(w)<5)return 0;
+    if(!macro||!macro->head)return 0;
     RiverBuffer stored={0};
     if(qlcg_river_archive_get(w,RIVER_RECORD_HEADWATER,cell,&stored))
         return record(p,&stored)&&stored.at==stored.size&&p->cell==cell;
@@ -99,17 +96,17 @@ static double mountain_height(const HeadwaterPlan *p,double u,double v,double r,
     double fold=qlcg_base_noise_d(x*4.3,z*4.3,0,p->seed^0x6c616e64u);
     z+=s->warp*.65*fold;
     double grain=qlcg_base_noise_d(x*10.1,z*10.1,0,p->seed^0x73686170u);
-    *edge=1-smooth((r-.65)/(.28+.05*broad+.02*fold));
+    *edge=1-qlcg_smooth01d((r-.65)/(.28+.05*broad+.02*fold));
     double mass=0,peak=0;
     for(int k=0;k<3;k++) {
         const double *a=s->peaks[k];double dx=x-a[0],dz=z-a[1];
         double lobe=a[2]*exp(-(dx*dx+dz*dz)/a[3]);
         mass+=lobe;peak=fmax(peak,lobe);
     }
-    double ridge=1-fabs(fold),back=1-smooth((u+.02)/.58);
+    double ridge=1-fabs(fold),back=1-qlcg_smooth01d((u+.02)/.58);
     mass=(peak*.70+mass*.28+s->ridge*ridge*ridge)*back;
-    if(s->family==2)mass=smooth(mass/.95)*.95;
-    mass=(mass+.16*(1-smooth(r)))*(1+.20*grain+.18*broad);
+    if(s->family==2)mass=qlcg_smooth01d(mass/.95)*.95;
+    mass=(mass+.16*(1-qlcg_smooth01d(r)))*(1+.20*grain+.18*broad);
     return p->rise*(1-exp(-mass*1.5))*(*edge);
 }
 double qlcg_headwater_height(const MacroWorld *w,double wx,double wz,double base) {
@@ -126,7 +123,7 @@ double qlcg_headwater_height(const MacroWorld *w,double wx,double wz,double base
     if(p->design==2)return qlcg_headwater_region_height(p,q.x,q.z,base);
     double dx=q.x-p->x,dz=q.z-p->z;
     double u=(dx*p->dx+dz*p->dz)/p->radius,v=(-dx*p->dz+dz*p->dx)/p->radius;
-    double r=hypot(u,v),edge=1-smooth((r-.65)/.35);if(edge<=0)return base;
+    double r=hypot(u,v),edge=1-qlcg_smooth01d((r-.65)/.35);if(edge<=0)return base;
     double hill=0;
     if(p->design)hill=mountain_height(p,u,v,r,&edge);
     else {
@@ -136,37 +133,37 @@ double qlcg_headwater_height(const MacroWorld *w,double wx,double wz,double base
     double back=exp(-((u+.42)*(u+.42)/.065+v*v/.38));
     double shoulders=exp(-((fabs(v)-.43-p->skew*u)*(fabs(v)-.43-p->skew*u)/.035+u*u/.65));
     shoulders*=1+p->skew*(v>=0?1:-1)*2;
-    double outlet=smooth((u+.05)/.25)*(1-smooth((fabs(v)-.08)/.18));
+    double outlet=qlcg_smooth01d((u+.05)/.25)*(1-qlcg_smooth01d((fabs(v)-.08)/.18));
     hill=p->rise*(back+shoulders*.68)*(1+n*.3)*edge*(1-outlet);
-    if(p->kind==HEAD_CLIFF)hill=p->rise*smooth((back+shoulders*.5-.15)/.6)*edge*(1-outlet);
+    if(p->kind==HEAD_CLIFF)hill=p->rise*qlcg_smooth01d((back+shoulders*.5-.15)/.6)*edge*(1-outlet);
     if(p->kind==HEAD_GRAVEL)hill=p->rise*(back*.55+shoulders*.8)*(1+n*.6)*edge*(1-outlet);
     if(p->kind==HEAD_SAND)hill=p->rise*(.5+.5*sin(v*6+u*2+p->phase+n))*edge*(1-outlet);
-    if(p->kind==HEAD_MARSH)hill=p->rise*(.22*back+.3*shoulders+.4*smooth((n-.1)/.5))*edge*(1-outlet);
+    if(p->kind==HEAD_MARSH)hill=p->rise*(.22*back+.3*shoulders+.4*qlcg_smooth01d((n-.1)/.5))*edge*(1-outlet);
     if(p->kind==HEAD_ALPINE)hill=p->rise*(back*.8+shoulders)*(1+n*.22)*edge*(1-outlet);
     if(p->kind==HEAD_SNOW)hill=p->rise*(back*.8+shoulders*.55)*(1+n*.4)*edge*(1-outlet);
-    if(p->springs)hill=p->rise*(back*.85+shoulders*.7+.28*(1-smooth(r)))*(1+n*.24)*edge*(1-outlet);
+    if(p->springs)hill=p->rise*(back*.85+shoulders*.7+.28*(1-qlcg_smooth01d(r)))*(1+n*.24)*edge*(1-outlet);
     hill=fmin(p->rise,hill);
     }
-    double distance=hypot(p->x,p->z),t=distance>1?clamp(((q.x-p->x)*(-p->x)+(q.z-p->z)*(-p->z))/(distance*distance),0,1):0;
+    double distance=hypot(p->x,p->z),t=distance>1?qlcg_clampd(((q.x-p->x)*(-p->x)+(q.z-p->z)*(-p->z))/(distance*distance),0,1):0;
     double cx=p->x*(1-t),cz=p->z*(1-t),across=hypot(q.x-cx,q.z-cz);
-    double corridor=1-smooth((across-fmax(10,p->pool_radius))/(p->radius*(p->design?.08:.16)));
-    double level=mix(p->source_level,p->outlet_level,t);
+    double corridor=1-qlcg_smooth01d((across-fmax(10,p->pool_radius))/(p->radius*(p->design?.08:.16)));
+    double level=qlcg_mixd(p->source_level,p->outlet_level,t);
     if(p->kind==HEAD_STEPS) {
         double step=t*3,part=step-floor(step);
-        level=mix(p->source_level,p->outlet_level,(floor(step)+smooth((part-.78)/.22))/3);
+        level=qlcg_mixd(p->source_level,p->outlet_level,(floor(step)+qlcg_smooth01d((part-.78)/.22))/3);
     }
     double floor=level+.65;
     double height=base+hill;
-    if(p->springs)height=mix(height,fmax(height,p->source_level+.8+hill),edge);
-    double lift=fmax(0,p->source_level+.65-p->source_ground)*(1-smooth(r/.4));
+    if(p->springs)height=qlcg_mixd(height,fmax(height,p->source_level+.8+hill),edge);
+    double lift=fmax(0,p->source_level+.65-p->source_ground)*(1-qlcg_smooth01d(r/.4));
     if(!p->design)height+=lift;
-    return mix(height,floor,corridor*edge);
+    return qlcg_mixd(height,floor,corridor*edge);
 }
 
 float qlcg_headwater_activity(const HeadwaterPlan *p,float temperature) {
     if(!p||p->kind<HEAD_SNOW)return 1;
-    return (float)(smooth((temperature-ART.melt_start)/(ART.melt_peak-ART.melt_start))*
-        (1-smooth((temperature-ART.melt_fade)/(ART.melt_end-ART.melt_fade))));
+    return (float)(qlcg_smooth01d((temperature-ART.melt_start)/(ART.melt_peak-ART.melt_start))*
+        (1-qlcg_smooth01d((temperature-ART.melt_fade)/(ART.melt_end-ART.melt_fade))));
 }
 void qlcg_headwater_color(const HeadwaterPlan *p,double x,double z,float temperature,uint8_t color[3]) {
     if(!p)return;
@@ -175,18 +172,18 @@ void qlcg_headwater_color(const HeadwaterPlan *p,double x,double z,float tempera
     if(r>=1)return;
     double u=(dx*p->dx+dz*p->dz)/p->radius,v=(-dx*p->dz+dz*p->dx)/p->radius;
     double noise=qlcg_base_noise_d(u*9,v*9,0,p->seed^0x736e6f77u);
-    double wet=(1-smooth(r/.55))*p->moisture*.35;
-    double snow=p->kind>=HEAD_SNOW?(1-smooth((temperature-ART.snow_start)/(ART.snow_end-ART.snow_start)))*
-        smooth((noise+.3-u*.8)/.8)*(1-smooth((r-.6)/.4))*(.65+.35*p->moisture):0;
+    double wet=(1-qlcg_smooth01d(r/.55))*p->moisture*.35;
+    double snow=p->kind>=HEAD_SNOW?(1-qlcg_smooth01d((temperature-ART.snow_start)/(ART.snow_end-ART.snow_start)))*
+        qlcg_smooth01d((noise+.3-u*.8)/.8)*(1-qlcg_smooth01d((r-.6)/.4))*(.65+.35*p->moisture):0;
     static const double white[3]={226,235,237},moss[3]={81,104,74},stone[3]={116,123,125};
-    double rock=(p->kind==HEAD_CLIFF||p->kind>=HEAD_SNOW)?(1-smooth((r-.65)/.35))*.9:0;
-    for(int k=0;k<3;k++)color[k]=(uint8_t)clamp(mix(mix(mix(color[k],stone[k],rock),moss[k],wet),white[k],snow),0,255);
+    double rock=(p->kind==HEAD_CLIFF||p->kind>=HEAD_SNOW)?(1-qlcg_smooth01d((r-.65)/.35))*.9:0;
+    for(int k=0;k<3;k++)color[k]=(uint8_t)qlcg_clampd(qlcg_mixd(qlcg_mixd(qlcg_mixd(color[k],stone[k],rock),moss[k],wet),white[k],snow),0,255);
 }
 int qlcg_headwater_excludes(const MacroWorld *w,double wx,double wz,double radius) {
     int cell=qlcg_world_cell_at_wxz(w,(float)wx,(float)wz);
     const HeadwaterPlan *p=qlcg_headwater_plan(w,cell);if(!p)return 0;
     SurfacePoint q;if(!local_point(w,p,wx,wz,hypot(p->x,p->z)+radius+8,&q))return 0;
     double length=p->x*p->x+p->z*p->z;
-    double t=length>1?clamp(((q.x-p->x)*(-p->x)+(q.z-p->z)*(-p->z))/length,0,1):0;
+    double t=length>1?qlcg_clampd(((q.x-p->x)*(-p->x)+(q.z-p->z)*(-p->z))/length,0,1):0;
     return hypot(q.x-p->x*(1-t),q.z-p->z*(1-t))<radius+8;
 }

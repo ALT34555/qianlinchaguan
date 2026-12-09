@@ -1,0 +1,2 @@
+{{"house_1009_room_1_const","房屋工地",&upland_site_meshes[2],{8,0,8},{-2.643,0,-2.643},{2.643,1.2,2.642},upland_site_extension_0_s,2,upland_site_extension_2_d,1,"house_1009","house_1009_room_1_const",QLCG_BUILDING_ROOM,&upland_sites_collision,14,0,upland_site_extension_2_materials,3,15},5140,250,348},
+{{"house_1009_yard_1_const","庭院工地",&upland_site_meshes[3],{8,0,8},{-2.643,0,-2.643},{2.643,1.2,2.642},NULL,0,upland_site_extension_2_d,1,"house_1009","house_1009_yard_1_const",QLCG_BUILDING_YARD,&upland_sites_collision,14,0,upland_site_extension_2_materials,3,15},5140,250,348},

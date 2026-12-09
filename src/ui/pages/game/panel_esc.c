@@ -205,7 +205,7 @@ void game_esc_menu(UiContext *ui) {
     y += btn_h + gap;
 
     /* 「回到舆图」只在 3D 视图出现（对齐 base） */
-    if (g_app.view_mode == VIEW_MODE_TERRAIN) {
+    if (g_app.view_mode == VIEW_MODE_3D) {
         if (g_app.world && g_app.world->opt.play_mode==PLAY_MODE_LEISURE) {
             if (ui_btn(ui,ix,y,iw,btn_h,tr("tunnel.title"),BTN_GHOST,false,btn_px,false)) {
                 game_tunnel_begin();ui_pointer_consume(ui);

@@ -41,10 +41,8 @@ bool qlcg_doll_social_take_turn(QlcgDollLifeResident *r,int32_t day) {
     return true;
 }
 
-int qlcg_doll_social_score(QlcgDollDeed deed,const QlcgDollLifeResident *r,
-                           const QlcgDollLifeResident *target,QlcgDollLevels known) {
-    uint8_t personality[DOLL_TEMPORAL_COUNT];
-    if (!qlcg_doll_temporal_unpack(qlcg_doll_resident_personality(r).temporal,personality)) return 0;
+static int score_with_personality(QlcgDollDeed deed,const QlcgDollLifeResident *r,
+                                  const QlcgDollLifeResident *target,QlcgDollLevels known,const uint8_t *personality) {
     int impulse=personality[0],caution=9-personality[2],adventure=personality[3],social=personality[5];
     switch (deed) {
         case DOLL_SHARE_FOOD:
@@ -58,6 +56,13 @@ int qlcg_doll_social_score(QlcgDollDeed deed,const QlcgDollLifeResident *r,
         default:
             return 0;
     }
+}
+
+int qlcg_doll_social_score(QlcgDollDeed deed,const QlcgDollLifeResident *r,
+                           const QlcgDollLifeResident *target,QlcgDollLevels known) {
+    uint8_t personality[DOLL_TEMPORAL_COUNT];
+    if (!qlcg_doll_temporal_unpack(qlcg_doll_resident_personality(r).temporal,personality)) return 0;
+    return score_with_personality(deed,r,target,known,personality);
 }
 
 typedef struct {
@@ -76,6 +81,8 @@ typedef struct {
     int32_t day;
     float x,z;
     unsigned food;
+    bool food_checked;
+    uint8_t personality[DOLL_TEMPORAL_COUNT];
     InventoryPosition food_source;
     SocialChoice choice;
 } SocialEncounter;
@@ -101,22 +108,37 @@ static void score_candidate(SocialEncounter *enc,MacroWorld *home,int faction,Ql
     float distance=dx*dx+dz*dz;
     if (distance>SOCIAL_REACH*SOCIAL_REACH) return;
     const QlcgDollLifeResident *r=enc->actor;
+    bool can_share=r->satiety>=650 && target->satiety<=DOLL_SOCIAL_HUNGRY;
+    bool steal=r->satiety<=350;
+    bool can_aid=r->role!=DOLL_ROLE_PRIEST && r->will>=630 && target->will<=DOLL_SOCIAL_HUNGRY;
+    bool can_provoke=r->will<=720 && distance<=PROVOCATION_REACH*PROVOCATION_REACH &&
+        !target->battle_opponent.id && !target->combat.quiet && target->task!=DOLL_LIFE_REST && qlcg_doll_adult(target);
+    if (!can_share && !steal && !can_aid && !can_provoke) return;
+    bool at_war=(can_share || can_aid || can_provoke) &&
+        qlcg_doll_reputation_at_war(enc->place,enc->home,enc->faction,home,faction);
+    bool share=!at_war && can_share;
+    bool aid=!at_war && can_aid;
+    bool provoke=!at_war && can_provoke;
+    if (!share && !steal && !aid && !provoke) return;
+    if ((share || steal) && !enc->food_checked) {
+        enc->food=qlcg_doll_food_supplies(&r->inventory,&enc->food_source);
+        enc->food_checked=true;
+    }
+    InventoryPosition stolen={0};
+    bool available[DOLL_DEED_COUNT]={
+        share && enc->food>=2,
+        steal && !enc->food && qlcg_doll_food_supplies(qlcg_doll_social_inventory(home,target),&stolen),
+        aid,
+        provoke
+    };
+    if (!available[0] && !available[1] && !available[2] && !available[3]) return;
     QlcgDollRef ref=qlcg_doll_ref(home,faction,target->id);
     QlcgDollLevels known=qlcg_doll_reputation_visible(enc->ref,ref,target,false)?qlcg_doll_levels(target):(QlcgDollLevels){0};
-    InventoryPosition stolen={0};
-    bool at_war=qlcg_doll_reputation_at_war(enc->place,enc->home,enc->faction,home,faction);
-    bool available[DOLL_DEED_COUNT]={
-        !at_war && r->satiety>=650 && target->satiety<=DOLL_SOCIAL_HUNGRY && enc->food>=2,
-        r->satiety<=350 && !enc->food && qlcg_doll_food_supplies(qlcg_doll_social_inventory(home,target),&stolen),
-        !at_war && r->role!=DOLL_ROLE_PRIEST && r->will>=630 && target->will<=DOLL_SOCIAL_HUNGRY,
-        !at_war && r->will<=720 && distance<=PROVOCATION_REACH*PROVOCATION_REACH &&
-            !target->battle_opponent.id && !target->combat.quiet && target->task!=DOLL_LIFE_REST && qlcg_doll_adult(target)
-    };
     uint32_t seed=r->id^qlcg_hash_u32(target->id)^qlcg_hash_u32((uint32_t)enc->day);
     for (unsigned i=0;i<DOLL_DEED_COUNT;i++) {
         if (!available[i]) continue;
         int roll=(int)(qlcg_hash_u32(seed^(i+1)*0x9e3779b9u)%100u);
-        int score=qlcg_doll_social_score((QlcgDollDeed)i,r,target,known)-roll;
+        int score=score_with_personality((QlcgDollDeed)i,r,target,known,enc->personality)-roll;
         if (score<=enc->choice.score) continue;
         enc->choice=(SocialChoice){home,target,faction,score,(QlcgDollDeed)i,i==DOLL_STEAL_FOOD?stolen:enc->food_source};
     }
@@ -167,12 +189,12 @@ void qlcg_doll_social_step(MacroWorld *place,MacroWorld *home,int faction,QlcgDo
                          .faction=faction,.day=day};
     if (!position(place,home,faction,r,&enc.x,&enc.z)) return;
     r->social_check_minute=check;
-    enc.food=qlcg_doll_food_supplies(&r->inventory,&enc.food_source);
+    if (!qlcg_doll_temporal_unpack(qlcg_doll_resident_personality(r).temporal,enc.personality)) return;
     score_ref(&enc,place->active_host);
     const QlcgDollLifeCamp *camp=qlcg_doll_life_camp_at(home,faction);
-    for (int i=0;camp && i<QLCG_LIFE_RESIDENTS;i++) {
-        if (camp->active_slots&(1u<<i))
-            score_candidate(&enc,home,faction,(QlcgDollLifeResident *)(camp->residents+i));
+    if (camp) {
+        for (uint32_t slots=camp->active_slots;slots;slots&=slots-1)
+            score_candidate(&enc,home,faction,(QlcgDollLifeResident *)(camp->residents+qlcg_ctz32(slots)));
     }
     size_t start=count?qlcg_hash_u32(r->id^(uint32_t)check)%count:0;
     for (size_t i=0;i<count && i<SOCIAL_NEARBY_LIMIT;i++)

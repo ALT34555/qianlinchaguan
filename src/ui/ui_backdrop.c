@@ -1,6 +1,6 @@
 /* 背景磨砂：降采样1/4，两趟可分离高斯 */
 #include "ui_core.h"
-#include "../terrain3d/gl_loader.h"
+#include "terrain3d/gl_loader.h"
 #include <stdio.h>
 #include <string.h>
 

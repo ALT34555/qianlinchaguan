@@ -1,0 +1,2 @@
+{{"house_1007_room_1_const","靛檐折廊·单层立架工地",&site_meshes[24],{8,0,8},{-4,0,-4},{4,2.842015,4},site_extension_24_s,2,site_extension_24_d,1,"house_1007","house_1007_room_1_const",QLCG_BUILDING_ROOM,&house_1007_construction_collision,81,0,site_extension_24_materials,15,1},851140,2448,3672},
+{{"house_1007_yard_1_const","紫石折廊院落整平工地",&site_meshes[25],{8,0,8},{-3.945,0,-3.945},{3.945,1.113532,3.945},NULL,0,site_extension_25_d,1,"house_1007","house_1007_yard_1_const",QLCG_BUILDING_YARD,&house_1007_construction_collision,32,0,site_extension_25_materials,24,82},887860,2050,2340},

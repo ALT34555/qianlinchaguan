@@ -15,7 +15,8 @@ typedef struct {
     const GameSettings *settings;
     SkyClimate sky;
     WeatherProfile weather;
-    float camera[3], vp[16], fog[2], clip_far, time;
+    float camera[3], vp[16], rel_vp[16], fog[2], clip_near, clip_far, time;
+    bool has_rel_vp;
     float grass_wind;
     int width, height;
     GLint output,viewport[4];
@@ -29,6 +30,7 @@ void qlcg_visual_begin(TerrainRenderer *tr, const RegionData *reg,
     const GameSettings *s, const SkyClimate *sky, const WeatherProfile *weather,
     const float *camera, const float *vp, float fog_near, float fog_far,
     float clip_far, float time, bool underwater, TerrainVisualFrame *frame);
+void qlcg_visual_set_clip_near(TerrainRenderer *tr, TerrainVisualFrame *frame, float clip_near);
 GLuint qlcg_visual_target(const TerrainRenderer *tr,const TerrainVisualFrame *frame,GLint viewport[4]);
 void qlcg_visual_resume(TerrainRenderer *tr, const TerrainVisualFrame *frame);
 GLuint qlcg_visual_program(const TerrainRenderer *tr, GLuint native, TerrainVisualPass pass);

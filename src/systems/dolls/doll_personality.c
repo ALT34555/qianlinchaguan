@@ -1,5 +1,5 @@
 #include "doll_personality.h"
-#include "../world/model/model_json.h"
+#include "core/json_dom.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdio.h>

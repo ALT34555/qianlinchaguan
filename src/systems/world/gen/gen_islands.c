@@ -1,17 +1,8 @@
 /* 宏观取岛：深海连片格按概率抬升并登记 */
 #include "gen_islands.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
-
-static float rand01(uint32_t *s) {
-    uint32_t t = (*s += 0x6D2B79F5u);
-    t = (t ^ (t >> 15)) * (t | 1u);
-    uint32_t a = t ^ (t >> 7);
-    uint32_t b = a * (t | 61u);
-    t = t ^ (t + b);
-    return (float)((double)(t ^ (t >> 14)) / 4294967296.0);
-}
 
 /* 登记一条岛记录，供岛岸目录使用 */
 static int record_island(MacroWorld *w, int cell, float base_h, float peak, float probability) {
@@ -46,8 +37,8 @@ int qlcg_raise_macro_islands(MacroWorld *w) {
         if (!eligible) continue;
         float probability = (w->boundary[cell] == 1) ? 0.03f : (near_collision ? 0.004f : 0.0f);
         if (probability <= 0.0f) continue;
-        if (rand01(&seed) >= probability) continue;
-        float peak = 32.0f + rand01(&seed) * 128.0f;
+        if (qlcg_mulberry32_f(&seed) >= probability) continue;
+        float peak = 32.0f + qlcg_mulberry32_f(&seed) * 128.0f;
         w->height[cell] = peak;
         record_island(w, cell, base_h, peak, probability);
         count++;

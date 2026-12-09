@@ -33,6 +33,7 @@ static const char *GRASS_VS =
     "uniform vec2      uGroundAnchor;\n"
     "uniform float     uGroundSpan;\n"
     "out vec3  vPos;\n"
+    "out vec3  vRelPos;\n"
     "out vec3  vRootCol;\n"
     "out vec3  vTipCol;\n"
     "out float vH;\n"
@@ -114,12 +115,15 @@ static const char *GRASS_VS =
     "  }\n"
     "  vH = h;\n"
     "  vPos = world;\n"
-    "  gl_Position = uMVP * vec4(world - uCamPos, 1.0);\n"
+    "  vec3 rel = world - uCamPos;\n"
+    "  vRelPos = rel;\n"
+    "  gl_Position = uMVP * vec4(rel, 1.0);\n"
     "}\n";
 
 static const char *GRASS_FS =
     "#version 330 core\n"
     "in vec3  vPos;\n"
+    "in vec3  vRelPos;\n"
     "in vec3  vRootCol;\n"
     "in vec3  vTipCol;\n"
     QLCG_FACET_NORMAL
@@ -150,7 +154,7 @@ static const char *GRASS_FS =
     "  return color * ((0.82 + 0.18 * high / (0.18 + high)) / max(peak, 0.82));\n"
     "}\n"
     "void main(){\n"
-    "    vec3 N=qlcgFacetNormal(vPos);\n"
+    "    vec3 N=qlcgFacetNormal(vRelPos);\n"
     "    int zoneMaterial=qlcgBuildMaterial(vPos.xz);\n"
     "    if(zoneMaterial==0)discard;\n"
     "    if(zoneMaterial<7){frag=vec4(qlcgBuildClay(zoneMaterial,N,uSunDir),1.0);return;}\n"

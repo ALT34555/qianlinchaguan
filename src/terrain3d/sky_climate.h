@@ -2,10 +2,10 @@
 #ifndef QLCG_SKY_CLIMATE_H
 #define QLCG_SKY_CLIMATE_H
 
-#include "../core/config.h"
-#include "../systems/world/astronomy.h"
-#include "../systems/calendar/calendar.h"
-#include "../systems/world/chunk_types.h"
+#include "core/config.h"
+#include "systems/world/astronomy/astronomy.h"
+#include "systems/calendar/calendar.h"
+#include "systems/world/chunk_types.h"
 
 typedef struct {
     float sun_dir[3], moon_dir[3];

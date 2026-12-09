@@ -24,7 +24,7 @@ void hud_reserve_top(UiContext *ui, float h);
 
 /* 顶栏高（未显为 0），供避让 */
 float game_top_bar_height(UiContext *ui);
-UiRect game_left_hud_bounds(UiContext *ui);
+UiRect game_left_hud_bounds(UiContext *ui, int columns);
 UiRect game_character_status_bounds(UiContext *ui);
 float game_character_chat_top(UiContext *ui);
 UiRect game_chat_bounds(UiContext *ui, float *opacity);

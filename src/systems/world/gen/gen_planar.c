@@ -1,7 +1,7 @@
 #include "gen_tectonics.h"
 #include "gen_plates.h"
 #include "gen_noise.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +28,79 @@ static float crust(const PlanePlate *p,float x,float z,float t,uint32_t seed) {
     return 1-distance+warp;
 }
 
-void qlcg_gen_planar(MacroWorld *w) {
+typedef struct {
+    MacroWorld *world;
+    const PlanePlate *plates;
+    const DriftProfile *drift;
+    int count,major;
+} PlanarGeneration;
+
+static void planar_warp_rows(void *context,int first,int end) {
+    MacroWorld *w=((const PlanarGeneration *)context)->world;
+    uint32_t seed=w->opt.seed;
+    /* 扩散前暂存固定扰动坐标。 */
+    float *warp_x=w->uplift,*warp_z=w->rift;
+    for(int i=first*w->columns;i<end*w->columns;i++) {
+        float x=w->points[i*3],z=w->points[i*3+2];
+        warp_x[i]=x+.035f*noise(x,z,5,seed);
+        warp_z[i]=z+.035f*noise(x,z,5,seed^311u);
+    }
+}
+
+static void planar_plate_rows(void *context,int first,int end) {
+    const PlanarGeneration *batch=context;
+    MacroWorld *w=batch->world;
+    int count=batch->count;
+    const float *warp_x=w->uplift,*warp_z=w->rift;
+    for(int i=first*w->columns;i<end*w->columns;i++) {
+        float wx=warp_x[i],wz=warp_z[i];
+        float best=1e9f;int id=0;
+        for(int k=0;k<count;k++) {
+            float dx=wx-w->plates[k].center[0],dz=wz-w->plates[k].center[2];
+            float score=dx*dx+dz*dz;
+            if(score<best) { best=score;id=k; }
+        }
+        w->plate_id[i]=(uint16_t)id;
+    }
+}
+
+static void planar_height_rows(void *context,int first,int end) {
+    const PlanarGeneration *batch=context;
+    MacroWorld *w=batch->world;
+    uint32_t seed=w->opt.seed;
+    const PlanePlate *plate=batch->plates;
+    const DriftProfile *drift=batch->drift;
+    int count=batch->count,major=batch->major;
+    bool home=!w->opt.plane_x && !w->opt.plane_z;
+    float broad=home?0:qlcg_clampf((w->opt.land_ratio-.35f)/.15f,0,1);
+    float shape=2+6*qlcg_clampf((w->opt.land_ratio-.65f)/.15f,0,1);
+    for(int i=first*w->columns;i<end*w->columns;i++) {
+        float x=w->points[i*3],z=w->points[i*3+2],density=-10;
+        for(int k=0;k<count;k++) {
+            float value=crust(&plate[k],x,z,drift->span,seed+(uint32_t)k*171u);
+            density=fmaxf(density,value-(k>=major?.15f:0));
+        }
+        if(broad>0) {
+            float xx=x+.025f*noise(x,z,3,seed^0x62617331u);
+            float zz=z+.025f*noise(x,z,3,seed^0x62617332u);
+            float basin=powf(powf(fabsf(xx),shape)+powf(fabsf(zz),shape),1/shape)/.94f;
+            float crust=1-basin+.018f*noise(x,z,5,seed^0x62617365u);
+            density+=(crust-density)*broad;
+        }
+        float continental=qlcg_clampf((density+.12f)*2,0,1);
+        continental+=(qlcg_clampf(density*8,0,1)-continental)*broad;
+        float ridge=1-fabsf(noise(x,z,19,seed^871u));ridge*=ridge;
+        float h=density*1500+noise(x,z,11,seed^0x62617931u)*180*(1-broad+broad*continental);
+        float mountains=w->opt.terrain_recipe==TERRAIN_MOUNTAINS?1.65f:1;
+        float valleys=w->opt.terrain_recipe==TERRAIN_RIFT?1.6f:1;
+        h+=continental*(w->uplift[i]*drift->uplift_scale*ridge*mountains-w->rift[i]*drift->rift_depth*valleys);
+        if(w->opt.terrain_recipe==TERRAIN_ARCHIPELAGO)
+            h+=continental*noise(x,z,14,seed^0x61726368u)*420;
+        w->height[i]=h;w->basin[i]=qlcg_clampf(w->rift[i],0,1);
+    }
+}
+
+bool qlcg_gen_planar(MacroWorld *w,const QlcgGenWorkers *workers) {
     uint32_t seed=w->opt.seed,rng=seed^0x706c616eu;
     int major=2+(int)(qlcg_hash_u32(seed^0x6d616a72u)%4);
     int minor=2+(int)(qlcg_hash_u32(seed^0x6d696e72u)%4);
@@ -56,15 +128,10 @@ void qlcg_gen_planar(MacroWorld *w) {
         out->radius=p->a;out->kind=out->is_minor;out->oceanic=out->is_minor;
     }
     float *memory=calloc((size_t)n*3,sizeof(float));
-    if(!memory) return;
+    if(!memory) return false;
     float *up=memory,*rift=up+n,*shear=rift+n;
-    /* 扩散前暂存固定扰动坐标。 */
-    float *warp_x=w->uplift,*warp_z=w->rift;
-    for(int i=0;i<n;i++) {
-        float x=w->points[i*3],z=w->points[i*3+2];
-        warp_x[i]=x+.035f*noise(x,z,5,seed);
-        warp_z[i]=z+.035f*noise(x,z,5,seed^311u);
-    }
+    PlanarGeneration batch={w,plate,&drift,count,major};
+    qlcg_gen_rows(workers,w->rows,planar_warp_rows,&batch);
     int steps=(int)roundf(drift.steps);
     for(int step=1;step<=steps;step++) {
         float t=drift.span*step/steps;
@@ -72,16 +139,7 @@ void qlcg_gen_planar(MacroWorld *w) {
             w->plates[k].center[0]=plate[k].x+plate[k].vx*t;
             w->plates[k].center[2]=plate[k].z+plate[k].vz*t;
         }
-        for(int i=0;i<n;i++) {
-            float wx=warp_x[i],wz=warp_z[i];
-            float best=1e9f;int id=0;
-            for(int k=0;k<count;k++) {
-                float dx=wx-w->plates[k].center[0],dz=wz-w->plates[k].center[2];
-                float score=dx*dx+dz*dz;
-                if(score<best) { best=score;id=k; }
-            }
-            w->plate_id[i]=(uint16_t)id;
-        }
+        qlcg_gen_rows(workers,w->rows,planar_plate_rows,&batch);
         float pair_dx[MAX_PLATES][MAX_PLATES],pair_dz[MAX_PLATES][MAX_PLATES];
         float pair_push[MAX_PLATES][MAX_PLATES],pair_slide[MAX_PLATES][MAX_PLATES];
         for(int a=0;a<count;a++) for(int b=0;b<count;b++) {
@@ -109,35 +167,10 @@ void qlcg_gen_planar(MacroWorld *w) {
         }
     }
     float belt=w->circumference*drift.belt_width*.12f;
-    qlcg_spread_tectonic(w,up,belt,w->uplift);
-    qlcg_spread_tectonic(w,rift,belt*.6f,w->rift);
-    qlcg_spread_tectonic(w,shear,belt*.4f,w->shear);
-    bool home=!w->opt.plane_x && !w->opt.plane_z;
-    float broad=home?0:qlcg_clampf((w->opt.land_ratio-.35f)/.15f,0,1);
-    float shape=2+6*qlcg_clampf((w->opt.land_ratio-.65f)/.15f,0,1);
-    for(int i=0;i<n;i++) {
-        float x=w->points[i*3],z=w->points[i*3+2],density=-10;
-        for(int k=0;k<count;k++) {
-            float value=crust(&plate[k],x,z,drift.span,seed+(uint32_t)k*171u);
-            density=fmaxf(density,value-(k>=major?.15f:0));
-        }
-        if(broad>0) {
-            float xx=x+.025f*noise(x,z,3,seed^0x62617331u);
-            float zz=z+.025f*noise(x,z,3,seed^0x62617332u);
-            float basin=powf(powf(fabsf(xx),shape)+powf(fabsf(zz),shape),1/shape)/.94f;
-            float crust=1-basin+.018f*noise(x,z,5,seed^0x62617365u);
-            density+=(crust-density)*broad;
-        }
-        float continental=qlcg_clampf((density+.12f)*2,0,1);
-        continental+=(qlcg_clampf(density*8,0,1)-continental)*broad;
-        float ridge=1-fabsf(noise(x,z,19,seed^871u));ridge*=ridge;
-        float h=density*1500+noise(x,z,11,seed^0x62617931u)*180*(1-broad+broad*continental);
-        float mountains=w->opt.terrain_recipe==TERRAIN_MOUNTAINS?1.65f:1;
-        float valleys=w->opt.terrain_recipe==TERRAIN_RIFT?1.6f:1;
-        h+=continental*(w->uplift[i]*drift.uplift_scale*ridge*mountains-w->rift[i]*drift.rift_depth*valleys);
-        if(w->opt.terrain_recipe==TERRAIN_ARCHIPELAGO)
-            h+=continental*noise(x,z,14,seed^0x61726368u)*420;
-        w->height[i]=h;w->basin[i]=qlcg_clampf(w->rift[i],0,1);
-    }
+    bool ok=qlcg_spread_tectonic(w,up,belt,w->uplift) &&
+            qlcg_spread_tectonic(w,rift,belt*.6f,w->rift) &&
+            qlcg_spread_tectonic(w,shear,belt*.4f,w->shear);
+    if (ok) qlcg_gen_rows(workers,w->rows,planar_height_rows,&batch);
     free(memory);
+    return ok;
 }

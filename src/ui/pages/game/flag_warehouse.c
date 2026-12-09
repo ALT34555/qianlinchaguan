@@ -1,7 +1,7 @@
 #include "build_internal.h"
 #include "hud_layout.h"
 #include "ui/ui_scroll.h"
-#include "systems/world/faction_naming.h"
+#include "systems/civilization/faction_naming.h"
 #include "systems/world/world_infinite.h"
 #include "app/app_doll_control.h"
 #include <math.h>

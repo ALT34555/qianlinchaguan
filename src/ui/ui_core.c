@@ -1,7 +1,7 @@
 #include "ui_core.h"
 #include "ui_inventory_art.h"
 #include "ui_sprite.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include "platform/ui_backend.h"
 #include <stdlib.h>

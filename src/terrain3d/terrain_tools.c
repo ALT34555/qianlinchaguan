@@ -1,17 +1,17 @@
 #include "terrain_tools.h"
 #include "terrain_dolls.h"
-#include "../systems/dolls/doll_life.h"
-#include "../core/math_util.h"
-#include "../systems/inventory/inventory.h"
-#include "../systems/world/world_delta.h"
-#include "../systems/world/cave_sites.h"
-#include "../systems/world/cave_ore.h"
-#include "../systems/world/cave_deposits.h"
-#include "../systems/world/world_lot.h"
-#include "../systems/world/world_prop_edit.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/decoration_collision.h"
-#include "../systems/world/model/plant_material.h"
+#include "systems/dolls/doll_life.h"
+#include "core/math_util.h"
+#include "systems/inventory/inventory.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/caves/cave_ore.h"
+#include "systems/world/caves/cave_deposits.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/contract/world_prop_edit.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/ecology/decoration_collision.h"
+#include "systems/model/plants/plant_material.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -409,7 +409,7 @@ const char *qlcg_terrain_tool_use(TerrainRenderer *tr, RegionData *reg, MacroWor
         *work=(TerrainToolWork){0};
         return "doll.cannotWork";
     }
-    if((item==INV_ITEM_PICKAXE || item==INV_ITEM_SOIL) && w->opt.cave_generation>=QLCG_CAVES_WATER){
+    if((item==INV_ITEM_PICKAXE || item==INV_ITEM_SOIL) && w->opt.cave_generation){
         found=qlcg_terrain_bed_target(tr,reg,w,tool_reach(item),&hit);checked=true;
     }
     if (!(checked?found:qlcg_terrain_tool_target(tr,reg,w,tool_reach(item),&hit))) {

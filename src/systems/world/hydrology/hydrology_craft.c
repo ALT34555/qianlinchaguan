@@ -1,8 +1,8 @@
 /* 绘线整理与单向纵剖面 */
 #include "hydrology_edit.h"
 #include "hydrology_profile.h"
-#include "../surface_detail.h"
-#include "../surface_internal.h"
+#include "systems/world/surface/surface_detail.h"
+#include "systems/world/surface/surface_sample.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,14 +1,15 @@
 /* 舆图细节瓦片：分级 LOD、槽位图集与逐帧预算烘焙 */
 #include "atlas_tiles.h"
-#include "../core/frame_workers.h"
-#include "../core/math_util.h"
-#include "../systems/world/gen/gen_palette.h"
-#include "../terrain3d/ground_detail.h"
-#include "../systems/world/gen/gen_cover.h"
-#include "../systems/world/surface_internal.h"
-#include "../systems/world/hydrology/hydrology_sources.h"
-#include "../systems/world/surface_coast.h"
-#include "../systems/world/surface_worker.h"
+#include "core/frame_workers.h"
+#include "core/math_util.h"
+#include "systems/world/gen/gen_palette.h"
+#include "terrain3d/ground_detail.h"
+#include "systems/world/gen/gen_cover.h"
+#include "systems/world/surface/surface_sample.h"
+#include "systems/world/world_coords.h"
+#include "systems/world/hydrology/hydrology_sources.h"
+#include "systems/world/surface/surface_coast.h"
+#include "systems/world/surface/surface_worker.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -505,7 +506,7 @@ static void tile_collect_visible(struct AtlasTileCache *tc,const AtlasRenderer *
             float cx = ((float)ixr + 0.5f) * span - w->circumference * 0.5f;
             float cz = ((float)iy + 0.5f) * span - (qlcg_world_depth(w)*.5);
             float dx = cx - ar->cam_wx;
-            if(!qlcg_world_flat(w)) dx -= w->circumference * floorf(dx / w->circumference + 0.5f);
+            dx = qlcg_world_dx_f(w, dx);
             float dz = cz - ar->cam_wz;
             float d2 = dx * dx + dz * dz;
             int pos = tc->vis_count;
@@ -529,7 +530,10 @@ bool qlcg_atlas_tiles_update(AtlasRenderer *ar,
                              double budget_ms) {
     if (!ar || !w) return false;
     struct AtlasTileCache *tc = ar->tiles;
-    bool enabled = (ar->planet_view != PLANET_VIEW_GLOBE) && !ar->sat_mode && !ar->tiles_off;
+    bool enabled = (ar->planet_view != PLANET_VIEW_GLOBE) && !ar->sat_mode;
+#if defined(QLCG_DEV_TOOLS) || defined(QLCG_TEST_HOOKS)
+    if (ar->tiles_off) enabled = false;
+#endif
     int level = enabled ? tile_pick_level(ar, w, tc ? tc->level : 0, vp_w, vp_h) : 0;
     if (!tc) {
         if (!level) return false;

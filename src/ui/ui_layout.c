@@ -2,8 +2,8 @@
 #include "ui_layout.h"
 #include "ui_sprite.h"
 #include "ui_widgets.h"
-#include "../core/math_util.h"
-#include "../core/i18n.h"
+#include "core/math_util.h"
+#include "core/i18n.h"
 #include <string.h>
 #include <stdio.h>
 

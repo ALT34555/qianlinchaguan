@@ -18,7 +18,7 @@ void app_apply_font(void) {
     }
     const UiModFont *f = ui_font_mod_find(&g_app.mod_fonts, id);
     if (!f) {
-        printf("[Font] 字体 id 未找到：%s（可用 %d 个）\n", id, g_app.mod_fonts.count);
+        QLCG_DEV_TRACE("[Font] 字体 id 未找到：%s（可用 %d 个）\n", id, g_app.mod_fonts.count);
         return;
     }
     ui_set_font_family(&g_app.ui, f->family, f->family, L"Consolas");
@@ -182,7 +182,7 @@ void app_apply_ui_palette(void) {
 void app_sync_hud_daynight(void) {
     int ov = -1;
     if (g_app.screen == SCREEN_IN_GAME && g_app.settings.theme == THEME_AUTO &&
-        g_app.view_mode == VIEW_MODE_TERRAIN) {
+        g_app.view_mode == VIEW_MODE_3D) {
         int hour = g_app.snap.gregorian.hour;
         ov = (hour >= QLCG_DAY_HOUR_START && hour < QLCG_DAY_HOUR_END) ? 0 : 1;
     }

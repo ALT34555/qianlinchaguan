@@ -2,10 +2,10 @@
 #include "app/app_doll_control.h"
 #include "history_view.h"
 #include "army_ui.h"
-#include "systems/world/world_governance.h"
+#include "systems/civilization/world_governance.h"
 #include "systems/dolls/doll_affordance.h"
-#include "systems/dolls/doll_caravan.h"
-#include "systems/world/faction_naming.h"
+#include "systems/operations/ops_caravan.h"
+#include "systems/civilization/faction_naming.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

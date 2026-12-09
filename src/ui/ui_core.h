@@ -1,8 +1,8 @@
 #ifndef QLCG_UI_CORE_H
 #define QLCG_UI_CORE_H
 
-#include "../core/config.h"
-#include "../terrain3d/gl_loader.h"
+#include "core/config.h"
+#include "terrain3d/gl_loader.h"
 #include "ui_theme.h"
 #include "ui_input.h"
 #include <stddef.h>

@@ -65,6 +65,7 @@ bool inventory_has_equipped(const Inventory *inv, InventoryItem item);
 InventoryItem inventory_at(const Inventory *inv, InventoryPosition *position);
 bool inventory_validate(const Inventory *inv);
 bool inventory_add(Inventory *inv, InventoryItem item);
+bool inventory_add_at(Inventory *inv, InventoryItem item, InventoryPosition to, bool rotated);
 unsigned inventory_add_count(Inventory *inv, InventoryItem item, unsigned count);
 unsigned inventory_add_worn(Inventory *inv, InventoryItem item, unsigned count, uint16_t wear);
 unsigned inventory_take_stack(Inventory *inv, InventoryPosition position, unsigned max_count,

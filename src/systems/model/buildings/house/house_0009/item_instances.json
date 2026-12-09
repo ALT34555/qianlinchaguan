@@ -1,0 +1,17 @@
+{
+  "house_0009_room_1_hearth": [["item_decorating_upland0roof_1",-0.001196,0.144681,0.025249,0]],
+  "house_0009_room_1_sleep": [],
+  "house_0009_room_1_kitchen": [],
+  "house_0009_room_1_cache": [],
+  "house_0009_room_1_craft": [],
+  "house_0009_yard_1_spring": [["item_decorating_upland0spring_1",0.888764,0,-0.319211,0,0.98,0.98,0.98]],
+  "house_0009_yard_1_hearth": [],
+  "house_0009_yard_1_perch": [],
+  "house_0009_yard_1_drying": [],
+  "house_0009_yard_1_herbs": [],
+  "house_0009_yard_1_grove": [],
+  "house_0009_door_1_mat": [["item_decorating_upland0curtain_1",0.004961,0,0.0335,0]],
+  "house_0009_door_1_slats": [["item_decorating_upland0curtain_1",0.004961,0,0.0335,0]],
+  "house_0009_room_1_const": [],
+  "house_0009_yard_1_const": []
+}

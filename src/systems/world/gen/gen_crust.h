@@ -2,7 +2,7 @@
 #ifndef QLCG_GEN_CRUST_H
 #define QLCG_GEN_CRUST_H
 
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
 
 #define QLCG_CRUST_MAX 16
 
@@ -28,7 +28,7 @@ float qlcg_crust_score(const CrustField *cf, float px, float py, float pz,
 
 /* 反推板块漂移后的大陆度 0..1 */
 float qlcg_crust_continental_xyz(const CrustField *cf, float px, float py, float pz,
-                                 const TectonicPlate *plate, float fraction);
+                                 const float axis[3], float c, float s);
 
 /* 球面点所属大陆核序号 */
 int   qlcg_crust_core(const CrustField *cf, float px, float py, float pz);

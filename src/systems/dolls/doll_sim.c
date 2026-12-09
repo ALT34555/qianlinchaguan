@@ -1,15 +1,15 @@
-#include "../world/world_lot.h"
+#include "systems/world/settlement/world_lot.h"
 #include "doll_sim.h"
 #include "core/math_util.h"
-#include "../calendar/jd_astronomy.h"
-#include "../calendar/calendar.h"
-#include "../calendar/lunar_calendar.h"
-#include "../world/world_settlement.h"
-#include "../world/model/buildings/building_model.h"
-#include "../world/world_civ_economy.h"
-#include "../world/world_farm_work.h"
-#include "../world/world_culture.h"
-#include "../world/model/doll_standing_motion.h"
+#include "systems/calendar/jd_astronomy.h"
+#include "systems/calendar/calendar.h"
+#include "systems/calendar/lunar_calendar.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/model/buildings/building_model.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/settlement/world_farm_work.h"
+#include "systems/civilization/world_culture.h"
+#include "systems/model/dolls/doll_standing_motion.h"
 #include <math.h>
 #include <string.h>
 
@@ -47,37 +47,43 @@ QlcgDollDayKind qlcg_doll_camp_day_kind(const QlcgDollCamp *camp,double unix_ms,
     int jdn;
     if (qlcg_unix_day_jdn(day,&jdn)) {
         static int cached_jdn=INT32_MIN,month,date;
-        if (jdn!=cached_jdn) {
+        static double cached_day=NAN;
+        static QlcgDollDayKind cached_weekly=DOLL_DAY_NORMAL;
+        if (jdn!=cached_jdn || day!=cached_day) {
             int year;
             qlcg_jdn_to_gregorian(jdn,&year,&month,&date);
+            cached_weekly=weekly_day_kind(day);
             cached_jdn=jdn;
+            cached_day=day;
         }
         if (month==camp->culture->observances.month && date==camp->culture->observances.day)
             return DOLL_DAY_FESTIVAL;
+        return cached_weekly;
     }
     return weekly_day_kind(day);
 }
 
-uint32_t qlcg_doll_resident_id(const TerritoryFaction *f,int slot) {
-    uint32_t h=2166136261u;
-    for(int i=0;i<16&&f->uid[i];i++)h=(h^(unsigned char)f->uid[i])*16777619u;
-    if(h<=12 || h==(uint32_t)(slot+1)) h^=0x80000000u;
-    return (h^(uint32_t)(slot+1))*16777619u;
-}
-
-void qlcg_doll_prepare_camp(const MacroWorld *w,const TerritoryFaction *f,QlcgDollCamp *camp) {
-    *camp=(QlcgDollCamp){.faction=f,.culture=qlcg_culture_for_faction(w,f),.has_world=w!=NULL,.campfire={.8f,.8f}};
-    if(!f||!f->active)return;
-    camp->yaw=qlcg_settlement_yaw(f);
-    camp->cosine=cosf(camp->yaw);camp->sine=sinf(camp->yaw);
+void qlcg_doll_refresh_camp(const MacroWorld *w,const TerritoryFaction *f,QlcgDollCamp *camp) {
+    camp->culture=qlcg_culture_for_faction(w,f);
     const QlcgConstructionCrew *crew=qlcg_civ_construction_crew(w,f);
+    camp->builder_slots=crew?crew->slots:0;
     if (crew) {
-        camp->builder_slots=crew->slots;
         for (int i=0;i<QLCG_CIV_POP_MAX;i++) if (crew->slots&(1u<<i)) {
             camp->worksites[i][0]=crew->workers[i].x;camp->worksites[i][1]=crew->workers[i].z;
             camp->worksites[i][2]=crew->workers[i].yaw;
         }
     }
+    camp->plot_count=w?qlcg_civ_farms(w,f,camp->plots,QLCG_CIV_FARMS):0;
+}
+
+void qlcg_doll_prepare_camp(const MacroWorld *w,const TerritoryFaction *f,QlcgDollCamp *camp) {
+    *camp=(QlcgDollCamp){.faction=f,.has_world=w!=NULL,.campfire={.8f,.8f}};
+    if (!f || !f->active) {
+        camp->culture=qlcg_culture_for_faction(w,f);
+        return;
+    }
+    camp->yaw=qlcg_settlement_yaw(f);
+    camp->cosine=cosf(camp->yaw);camp->sine=sinf(camp->yaw);
     camp->part_count=qlcg_settlement_layout(f,camp->parts);
     const QlcgLot *flag=qlcg_lot_local(w,f->cx,f->cz);
     if (flag && flag->flag_phase) {
@@ -112,25 +118,48 @@ void qlcg_doll_prepare_camp(const MacroWorld *w,const TerritoryFaction *f,QlcgDo
         camp->campfire[0]=fire.x*camp->cosine+fire.z*camp->sine-QLCG_SETTLEMENT_PLAZA_X;
         camp->campfire[1]=-fire.x*camp->sine+fire.z*camp->cosine;
     }
-    if(w)camp->plot_count=qlcg_civ_farms(w,f,camp->plots,QLCG_CIV_FARMS);
+    qlcg_doll_refresh_camp(w,f,camp);
 }
 
 unsigned qlcg_doll_profession_degree(const TerritoryFaction *f) {
     return f?(unsigned)qlcg_clampi(f->governance.unlocked?f->governance.unlocked:f->era,1,4):1;
 }
 
-const QlcgDollType *qlcg_doll_settlement_type(const TerritoryFaction *f,int role,uint32_t id) {
-    unsigned degree=qlcg_doll_profession_degree(f);
-    int grade=f?qlcg_clampi(f->level,0,9)/2:0;
-    if (f && id && id==f->leader_id) {
-        const QlcgDollType *office=qlcg_doll_profession(DOLL_PROFESSION_OFFICE,degree,-1,9-f->depth,id);
+static const QlcgDollType *settlement_type(bool has_faction,unsigned degree,int role,int grade,int leader_depth,uint32_t id) {
+    if (leader_depth>=0) {
+        const QlcgDollType *office=qlcg_doll_profession(DOLL_PROFESSION_OFFICE,degree,-1,9-leader_depth,id);
         if (office) return office;
     }
-    if (f && id && (qlcg_hash_u32(id^0xc2b2ae35u)%5)==0) {
+    if (has_faction && id && (qlcg_hash_u32(id^0xc2b2ae35u)%5)==0) {
         const QlcgDollType *office=qlcg_doll_profession(DOLL_PROFESSION_OFFICE,degree,role,grade+1,id);
         if (office && office->degree==degree && office->grade<=grade+1) return office;
     }
     return qlcg_doll_profession(DOLL_PROFESSION_RESIDENT,degree,role,grade,id);
+}
+
+const QlcgDollType *qlcg_doll_settlement_type(const TerritoryFaction *f,int role,uint32_t id) {
+    enum { TYPE_CACHE_SIZE=1024 };
+    typedef struct {
+        uint64_t revision;
+        const QlcgDollType *type;
+        uint32_t id;
+        int role;
+        int16_t leader_depth;
+        uint8_t degree,grade;
+        bool has_faction;
+    } TypeCacheEntry;
+    static _Thread_local TypeCacheEntry cache[TYPE_CACHE_SIZE];
+    unsigned degree=qlcg_doll_profession_degree(f);
+    int grade=f?qlcg_clampi(f->level,0,9)/2:0;
+    int leader_depth=f && id && id==f->leader_id?f->depth:-1;
+    uint64_t revision=qlcg_doll_types_revision();
+    TypeCacheEntry *entry=cache+(qlcg_hash_u32(id)&(TYPE_CACHE_SIZE-1));
+    if (entry->revision==revision && entry->id==id && entry->role==role && entry->degree==degree &&
+        entry->grade==grade && entry->leader_depth==leader_depth && entry->has_faction==(f!=NULL)) return entry->type;
+    const QlcgDollType *type=settlement_type(f!=NULL,degree,role,grade,leader_depth,id);
+    *entry=(TypeCacheEntry){.revision=revision,.type=type,.id=id,.role=role,.leader_depth=(int16_t)leader_depth,
+        .degree=(uint8_t)degree,.grade=(uint8_t)grade,.has_faction=f!=NULL};
+    return type;
 }
 
 bool qlcg_doll_expedition_pose(const MacroWorld *w,const TerritoryFaction *f,const QlcgDollType *type,

@@ -1,12 +1,9 @@
 #ifndef QLCG_CHUNK_TYPES_H
 #define QLCG_CHUNK_TYPES_H
 
-#include "../../core/config.h"
+#include "core/config.h"
 enum {
-    QLCG_CHUNK_OWNED=9000, QLCG_CHUNK_COMMUNITY_CENTER=9001, QLCG_CHUNK_PRIVATE_RESIDENCE=9301,
-    QLCG_CHUNK_DRY_FIELD=9510, QLCG_CHUNK_PADDY=9511,
-    QLCG_CHUNK_TERRACE=9512, QLCG_CHUNK_GARDEN=9513,
-    QLCG_CHUNK_FARM_FIRST=QLCG_CHUNK_DRY_FIELD, QLCG_CHUNK_FARM_LAST=9519
+    QLCG_CHUNK_OWNED=9000, QLCG_CHUNK_COMMUNITY_CENTER=9001, QLCG_CHUNK_PRIVATE_RESIDENCE=9301
 };
 
 static inline bool qlcg_chunk_is_farm(int id) {
@@ -14,7 +11,7 @@ static inline bool qlcg_chunk_is_farm(int id) {
 }
 
 /* 区块类型定义（对齐 ChunkTypes */
-typedef struct {
+typedef struct ChunkTypeDef {
     int         id;
     const char *code;
     const char *key;
@@ -29,7 +26,7 @@ typedef struct {
 } ChunkTypeDef;
 
 /* 25 种天气配置定义（对齐 Weathe */
-typedef struct {
+typedef struct WeatherProfile {
     int         id;
     const char *code;
     const char *name;

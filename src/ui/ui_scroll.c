@@ -1,7 +1,7 @@
 /* 通用滚动区：裁剪 + 滚轮 + 指示条 */
 #include "ui_scroll.h"
 #include "ui_widgets.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 
 static UiScrollSlot g_slots[UI_SCROLL_SLOTS];
 

@@ -4,7 +4,7 @@
 #include <math.h>
 
 static bool available(void) {
-    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_TERRAIN &&
+    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_3D &&
            g_app.region && g_app.world && g_app.world->opt.play_mode==PLAY_MODE_LEISURE;
 }
 bool game_tunnel_editing(void) {

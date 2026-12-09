@@ -1,5 +1,5 @@
 /* 图层状态、默认值与兼容修复 */
-#include "../systems/world/planet_macro.h"
+#include "systems/world/planet_macro.h"
 #include <math.h>
 #include <string.h>
 

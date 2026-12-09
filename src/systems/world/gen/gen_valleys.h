@@ -2,9 +2,10 @@
 #ifndef QLCG_GEN_VALLEYS_H
 #define QLCG_GEN_VALLEYS_H
 
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
+#include "gen_workers.h"
 
 /* 下切河谷并写入水力摩擦系数 */
-void qlcg_macro_valleys(MacroWorld *w);
+void qlcg_macro_valleys(MacroWorld *w, const QlcgGenWorkers *workers);
 
 #endif

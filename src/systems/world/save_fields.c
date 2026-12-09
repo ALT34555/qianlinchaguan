@@ -1,105 +1,8 @@
 #include "save_fields.h"
-#include "world_caves.h"
-#include "../../core/i18n.h"
+#include "systems/world/caves/world_caves.h"
+#include "core/i18n.h"
 #include <string.h>
-_Static_assert(QLCG_SETTINGS_PREFIX_BINDS==11 && LAYER_ID_COUNT==15 && QLCG_MAX_LOCALES==16,"storage schema counts");
-
-static void settings_locale_fields(QlCodec *io, char *code, size_t capacity) {
-    if (!io->reading && memchr(code, '\0', capacity)) qlcg_i18n_migrate_code(code);
-    qlcg_io_string(io,code,capacity);
-    if (io->reading && io->ok) qlcg_i18n_migrate_code(code);
-}
-
-void qlcg_fields_profile(QlCodec *io, PlayerProfile *s) {
-    qlcg_io_string(io,s->name,256);
-    s->height_cm=(int)qlcg_io_i32(io,(int32_t)s->height_cm);
-    s->main_color=(uint32_t)qlcg_io_uint(io,(uint64_t)s->main_color,4);
-    s->trim_color=(uint32_t)qlcg_io_uint(io,(uint64_t)s->trim_color,4);
-}
-
-void qlcg_fields_bind(QlCodec *io, QlBind *s) {
-    s->key=(uint16_t)qlcg_io_uint(io,(uint64_t)s->key,2);
-    s->mods=(uint8_t)qlcg_io_uint(io,(uint64_t)s->mods,1);
-    s->mouse=(int8_t)qlcg_io_uint(io,(uint64_t)s->mouse,1);
-    s->pad=(int8_t)qlcg_io_uint(io,(uint64_t)s->pad,1);
-    s->touch=(int8_t)qlcg_io_uint(io,(uint64_t)s->touch,1);
-}
-
-void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
-    qlcg_fields_profile(io,&s->profile);
-    qlcg_io_string(io,s->ren_ming,256);
-    s->measurement_system=(MeasurementSystem)qlcg_io_i32(io,(int32_t)s->measurement_system);
-    s->theme=(ThemeMode)qlcg_io_i32(io,(int32_t)s->theme);
-    s->show_top_bar=qlcg_io_bool(io,s->show_top_bar);
-    s->crosshair=(CrosshairStyle)qlcg_io_i32(io,(int32_t)s->crosshair);
-    s->profile_palette_to_ui=qlcg_io_bool(io,s->profile_palette_to_ui);
-    s->ui_scale=qlcg_io_f32(io,s->ui_scale);
-    s->graphics_preset=(GraphicsPreset)qlcg_io_i32(io,(int32_t)s->graphics_preset);
-    s->fov=(int)qlcg_io_i32(io,(int32_t)s->fov);
-    s->render_distance=(int)qlcg_io_i32(io,(int32_t)s->render_distance);
-    s->vegetation_distance=(int)qlcg_io_i32(io,(int32_t)s->vegetation_distance);
-    s->vegetation_form=(VegetationForm)qlcg_io_i32(io,(int32_t)s->vegetation_form);
-    s->dense_vegetation=(int)qlcg_io_i32(io,(int32_t)s->dense_vegetation);
-    s->frame_rate=(int)qlcg_io_i32(io,(int32_t)s->frame_rate);
-    s->antialias=qlcg_io_bool(io,s->antialias);
-    s->water_reflections=qlcg_io_bool(io,s->water_reflections);
-    s->water_waves=qlcg_io_bool(io,s->water_waves);
-    s->particles=qlcg_io_bool(io,s->particles);
-    s->weather_atmosphere=qlcg_io_bool(io,s->weather_atmosphere);
-    s->decorative_clouds=qlcg_io_bool(io,s->decorative_clouds);
-    s->natural_physics=qlcg_io_bool(io,s->natural_physics);
-    s->status_feedback=qlcg_io_bool(io,s->status_feedback);
-    s->view_mode=(ViewMode)qlcg_io_i32(io,(int32_t)s->view_mode);
-    s->safe_x=qlcg_io_f32(io,s->safe_x);
-    s->safe_y=qlcg_io_f32(io,s->safe_y);
-    s->text_scale=qlcg_io_f32(io,s->text_scale);
-    s->reduce_motion=qlcg_io_bool(io,s->reduce_motion);
-    s->binds_magic=(uint32_t)qlcg_io_uint(io,(uint64_t)s->binds_magic,4);
-    for (int i=0;i<QLCG_SETTINGS_PREFIX_BINDS;i++) {
-        qlcg_fields_bind(io,&s->binds[i]);
-    }
-    s->interface_main_color=(uint32_t)qlcg_io_uint(io,(uint64_t)s->interface_main_color,4);
-    s->interface_trim_color=(uint32_t)qlcg_io_uint(io,(uint64_t)s->interface_trim_color,4);
-    qlcg_io_string(io,s->font_id,96);
-    s->mirror_reflections=qlcg_io_bool(io,s->mirror_reflections);
-    qlcg_io_string(io,s->resolution,16);
-    settings_locale_fields(io,s->locale,sizeof(s->locale));
-    s->touch_controls=qlcg_io_bool(io,s->touch_controls);
-    s->joystick_style=(int)qlcg_io_i32(io,(int32_t)s->joystick_style);
-    s->touch_opacity=qlcg_io_f32(io,s->touch_opacity);
-    s->hidpi_scale=qlcg_io_f32(io,s->hidpi_scale);
-    for (int i=0;i<QLCG_MOVE_LAYOUT_COUNT;i++) {
-        for (int j=0;j<3;j++) {
-            s->touch_layout[i][j]=qlcg_io_f32(io,s->touch_layout[i][j]);
-        }
-    }
-    s->invert_look_x=qlcg_io_bool(io,s->invert_look_x);
-    s->invert_look_y=qlcg_io_bool(io,s->invert_look_y);
-    s->water_mist=qlcg_io_bool(io,s->water_mist);
-    s->enhanced_lighting=qlcg_io_bool(io,s->enhanced_lighting);
-    s->scroll_style=qlcg_io_bool(io,s->scroll_style);
-    s->scroll_palette=(int)qlcg_io_i32(io,s->scroll_palette);
-    s->scroll_pigment=qlcg_io_f32(io,s->scroll_pigment);
-    s->scroll_ink=qlcg_io_f32(io,s->scroll_ink);
-    s->scroll_line_width=qlcg_io_f32(io,s->scroll_line_width);
-    int mode=qlcg_io_i32(io,s->window_mode);
-    s->window_mode=mode>=WINDOW_DECORATED && mode<=WINDOW_FULLSCREEN ? (WindowMode)mode : WINDOW_DECORATED;
-    for (int i=0;i<QLCG_ACTION_LAYOUT_COUNT;i++)
-        for (int j=0;j<3;j++)
-            s->touch_action_layout[i][j]=qlcg_io_f32(io,s->touch_action_layout[i][j]);
-    int camera=qlcg_io_i32(io,s->camera_view),status=qlcg_io_i32(io,s->character_status);
-    s->camera_view=camera>=CAMERA_FIRST_PERSON && camera<=CAMERA_THIRD_PERSON ? (CameraView)camera : CAMERA_FIRST_PERSON;
-    s->character_status=status>=CHAR_STATUS_DETAILED && status<=CHAR_STATUS_HIDDEN ? (CharacterStatusMode)status : CHAR_STATUS_DETAILED;
-    s->click_indicator=qlcg_io_bool(io,s->click_indicator);
-    for (int i=QLCG_SETTINGS_PREFIX_BINDS;i<ACT_COUNT;i++) qlcg_fields_bind(io,&s->binds[i]);
-    s->aim_highlight=qlcg_io_bool(io,s->aim_highlight);
-    s->damage_numbers=qlcg_io_bool(io,s->damage_numbers);
-    s->gameplay_hints=qlcg_io_bool(io,s->gameplay_hints);
-    s->shadow_distance=qlcg_io_i32(io,s->shadow_distance);
-    s->plant_detail_distance=qlcg_io_i32(io,s->plant_detail_distance);
-    s->ambient_wind=qlcg_io_bool(io,s->ambient_wind);
-    s->ambient_grass=qlcg_io_bool(io,s->ambient_grass);
-}
+_Static_assert(LAYER_ID_COUNT==15 && QLCG_MAX_LOCALES==16,"storage schema counts");
 
 void qlcg_fields_options(QlCodec *io, WorldCreatorOptions *s) {
     qlcg_io_string(io,s->world_name,240);
@@ -153,7 +56,7 @@ void qlcg_fields_civilization(QlCodec *io,WorldCreatorOptions *s) {
     s->civ_era=(uint8_t)qlcg_io_uint(io,s->civ_era,1);
     uint8_t depth=(uint8_t)qlcg_io_uint(io,s->polity_depth_max,1);
     s->civ_degree=(uint8_t)qlcg_io_uint(io,s->civ_degree,1);
-    int limit=s->initial_civ_limit>QLCG_CIV_USE_HABITABILITY && s->civ_era>QLCG_CIV_PRIMITIVE?
+    int limit=s->initial_civ_limit>=0 && s->civ_era>QLCG_CIV_PRIMITIVE?
               QLCG_POLITY_DEPTH_MAX:qlcg_civ_depth_limit(s->civ_degree);
     if (s->civ_degree>QLCG_CIV_DEGREE_MAX || s->civ_era!=qlcg_civ_degree_era(s->civ_degree) ||
         depth>limit || (s->civ_degree && !depth)) io->ok=false;
@@ -244,7 +147,7 @@ void qlcg_fields_slot(QlCodec *io, SaveSlotInfo *s) {
     qlcg_fields_options(io,&s->opt);
     s->opt.initial_doll=qlcg_io_bool(io,s->opt.initial_doll);
     s->opt.cave_generation=(uint8_t)qlcg_io_uint(io,s->opt.cave_generation,1);
-    if(s->opt.cave_generation>QLCG_CAVES_LANDFORMS) io->ok=false;
+    if(s->opt.cave_generation != QLCG_CAVES_NONE && s->opt.cave_generation != QLCG_CAVES_LANDFORMS) io->ok=false;
     qlcg_fields_atlas(io,&s->atlas_display);
     s->mystery_time_speed=qlcg_io_f32(io,s->mystery_time_speed);
     s->mystery_menu_auto_pause=qlcg_io_bool(io,s->mystery_menu_auto_pause);

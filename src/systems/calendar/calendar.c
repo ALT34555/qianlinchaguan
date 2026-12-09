@@ -2,8 +2,8 @@
 #include "jd_astronomy.h"
 #include "lunar_calendar.h"
 #include "gan_zhi.h"
-#include "../../core/i18n.h"
-#include "../../core/math_util.h"
+#include "core/i18n.h"
+#include "core/math_util.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

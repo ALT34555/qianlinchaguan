@@ -3,10 +3,13 @@
 #include "terrain_tools.h"
 #include "terrain_farms.h"
 #include "terrain_roads.h"
-#include "systems/world/world_delta.h"
-#include "systems/world/world_caves.h"
-#include "systems/world/cave_water.h"
-#include "../systems/world/world_farm_surface.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/world/caves/world_caves.h"
+#include "systems/world/caves/cave_water.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/model/buildings/building_model.h"
+#include "systems/world/settlement/world_farm_surface.h"
 #include "terrain_types.h"
 #include "paint_surface.h"
 #include "terrain_visibility.h"
@@ -15,7 +18,7 @@
 #include "terrain_caves.h"
 #include "terrain_props.h"
 #include "terrain_water_mesh.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -105,6 +108,11 @@ static void reserve_terrain(TerrainRenderer *tr, const RegionStream *st) {
     tr->terrain_capacity = capacity;
 }
 
+enum { TERRAIN_SLAB_MAX = 64 };
+typedef struct {
+    float x, z, c, s, half_x, half_z, base, dx, dz;
+} TerrainSlabPad;
+
 struct TerrainMeshJob {
     TerrainChunkGPU pending;
     TerrainVert tv[(CHUNK_CELLS+1)*(CHUNK_CELLS+1)];
@@ -115,6 +123,9 @@ struct TerrainMeshJob {
     bool has_cutout;
     TerrainCliffSite sites[4];
     ChunkWaterMesh water;
+    TerrainSlabPad slabs[TERRAIN_SLAB_MAX];
+    int slab_count;
+    uint32_t lot_sig, territory_rev;
     int slot,row;
     enum { MESH_SURFACE, MESH_ROCK, MESH_CAVE, MESH_WATER, MESH_UPLOAD } phase;
     int material_cursor;
@@ -125,6 +136,49 @@ struct TerrainMeshJob {
     uint32_t revision,ice_revision;
     double ox,oz,anchor_x,anchor_z;
 };
+static uint32_t chunk_slab_signature(const MacroWorld *world, int cx, int cz) {
+    uint32_t h = QLCG_FNV1A_OFFSET;
+    if (!world || !world->opt.artificial_enabled) return h;
+    const QlcgLot *lot = qlcg_lot_scene_at(world, cx, cz);
+    const TerritoryFaction *f = qlcg_settlement_chunk(world, cx, cz);
+    if (lot) {
+        h = qlcg_fnv1a_u32(h, (uint32_t)lot->type);
+        h = qlcg_fnv1a_u32(h, lot->revision);
+        h = qlcg_fnv1a_u32(h, lot->work_revision);
+        h = qlcg_fnv1a_u32(h, (uint32_t)lot->count);
+        h = qlcg_fnv1a_u32(h, lot->seed);
+    }
+    return qlcg_fnv1a_u32(h, f ? 1u : 0u);
+}
+static void collect_chunk_slabs(const MacroWorld *world, const RegionData *reg, struct TerrainMeshJob *job) {
+    job->slab_count = 0;
+    job->lot_sig = chunk_slab_signature(world, reg->center_cx, reg->center_cz);
+    job->territory_rev = world ? world->territory_revision : 0;
+    if (!world || !world->opt.artificial_enabled) return;
+    const QlcgLot *lot = qlcg_lot_scene_at(world, reg->center_cx, reg->center_cz);
+    const TerritoryFaction *f = qlcg_settlement_chunk(world, reg->center_cx, reg->center_cz);
+    if (!lot && !f) return;
+    qlcg_lot_models_init();
+    QlcgSettlementPart generated[QLCG_SETTLEMENT_PARTS];
+    const QlcgSettlementPart *parts = lot ? lot->parts : generated;
+    int count = lot ? lot->count : qlcg_settlement_layout(f, generated);
+    for (int i = 0; i < count && job->slab_count < TERRAIN_SLAB_MAX; i++) {
+        if (parts[i].parent >= 0 || parts[i].work_left > 0) continue;
+        QlcgSettlementPart p;
+        if (!qlcg_lot_scene_part(parts, i, &p)) continue;
+        const QlcgBuildingModel *m = qlcg_lot_model(p.model);
+        if (!m || (m->kind != QLCG_BUILDING_ROOM && m->kind != QLCG_BUILDING_YARD) ||
+            m->grounding || m->plot_size[0] < 2.0f || m->plot_size[2] < 2.0f || m->bounds_min[1] > 0.05f) continue;
+        float base, dx, dz;
+        if (!qlcg_settlement_part_base(reg, parts + i, &base, &dx, &dz) || !isfinite(base)) continue;
+        job->slabs[job->slab_count++] = (TerrainSlabPad){
+            .x = p.x, .z = p.z, .c = cosf(p.yaw), .s = sinf(p.yaw),
+            .half_x = m->plot_size[0] * .5f * p.scale + .05f,
+            .half_z = m->plot_size[2] * .5f * p.scale + .05f,
+            .base = base + p.y, .dx = dx, .dz = dz
+        };
+    }
+}
 static void mesh_job_free(TerrainRenderer *tr) {
     if(tr->mesh_job){free(tr->mesh_job->cliffs.vertices);free(tr->mesh_job->caves.vertices);free(tr->mesh_job);tr->mesh_job=NULL;}
 }
@@ -159,7 +213,21 @@ static void build_surface_row(TerrainRenderer *tr, const RegionData *reg, struct
         float lx = x*reg->step - CHUNK_SIZE*0.5f;
         float lz = z*reg->step - CHUNK_SIZE*0.5f;
         float h = reg->heights[src];
-        tv[dst] = (TerrainVert){(float)(job->ox+lx), h, (float)(job->oz+lz),
+        float render_h = h;
+        /* 仅下压块内顶面防院落穿模 */
+        if (job->slab_count > 0 && x > 0 && x < CHUNK_CELLS && z > 0 && z < CHUNK_CELLS &&
+            (reg->water_form == WATER_FORM_DRY || h >= reg->water_levels[src] - .02f)) {
+            for (int si = 0; si < job->slab_count; si++) {
+                const TerrainSlabPad *pad = job->slabs + si;
+                float rx = lx - pad->x, rz = lz - pad->z;
+                float ux = rx * pad->c + rz * pad->s, uz = -rx * pad->s + rz * pad->c;
+                if (fabsf(ux) <= pad->half_x && fabsf(uz) <= pad->half_z) {
+                    float plane = pad->base + rx * pad->dx + rz * pad->dz;
+                    if (h <= plane + 1.2f) render_h = fminf(render_h, plane - .04f);
+                }
+            }
+        }
+        tv[dst] = (TerrainVert){(float)(job->ox+lx), render_h, (float)(job->oz+lz),
             reg->colors[src*3]/255.0f,reg->colors[src*3+1]/255.0f,reg->colors[src*3+2]/255.0f};
         int substrate=qlcg_chd_material(tr->bound_stream->world,reg->center_x+lx,reg->center_z+lz);
         qlcg_paint_surface_blend(tv+dst,reg,src,tr->plant_season,job->materials);
@@ -169,14 +237,15 @@ static void build_surface_row(TerrainRenderer *tr, const RegionData *reg, struct
             else if(substrate==3) tv[dst].paint[3]=255;
             else if(substrate==4) tv[dst].paint[1]=255;
         }
-        qlcg_farm_surface_sample(&job->farm,lx,lz,h,reg->water_form==WATER_FORM_CUTOFF?-1e9f:reg->water_levels[src],tv[dst].farm);
-        if(job->roads && (reg->water_form==WATER_FORM_CUTOFF || h>=reg->water_levels[src]-.03f)) {
+        qlcg_farm_surface_sample(&job->farm,lx,lz,h,reg->water_form==WATER_FORM_DRY?-1e9f:reg->water_levels[src],tv[dst].farm);
+        if(job->roads) {
             const MacroWorld *world=tr->bound_stream->world;
             RoadSurface s=qlcg_road_surface(world,reg->center_cx,reg->center_cz,reg->center_x+lx,reg->center_z+lz);
             float *road=tv[dst].road;road[2]=-8;
             if(s.edge>=0) {
                 const RoadEdge *e=world->roads->edges+s.edge;
-                road[0]=s.u;road[1]=s.v;road[2]=s.clearance;road[3]=(float)(1+4*e->tier+e->style);
+                bool dry=reg->water_form==WATER_FORM_DRY || h>=reg->water_levels[src]-.03f;
+                road[0]=s.u;road[1]=s.v;road[2]=dry?s.clearance:-8;road[3]=(float)(1+4*e->tier+e->style);
             }
         } else tv[dst].road[2]=-8;
         if(substrate==6 && !tv[dst].farm[0]) {
@@ -199,6 +268,8 @@ static void include_vertex(TerrainBounds *bounds, const TerrainVert *v) {
 static void finish_rock_bounds(struct TerrainMeshJob *job, const RegionData *reg) {
     TerrainChunkGPU *gpu = &job->pending;
     qlcg_chunk_bounds(gpu,reg,job->ox,job->oz);
+    if (job->slab_count) for (int i = 0; i < (CHUNK_CELLS+1)*(CHUNK_CELLS+1); i++)
+        gpu->bounds.min[1] = fminf(gpu->bounds.min[1], job->tv[i].y);
     if (job->has_cutout || job->caves.count || job->cliffs.count) gpu->cliff_detail=true;
     for (int i=0;i<job->cliffs.count;i++) {
         job->cliffs.vertices[i].paint[2]=255;
@@ -236,6 +307,8 @@ static void upload_chunk_geometry(TerrainRenderer *tr, const RegionData *reg, st
     qlcg_water_mesh_upload(gpu,&job->water);
     gpu->ice_rev = reg->ice_revision;
     gpu->revision = reg->mesh_revision;
+    gpu->lot_sig = job->lot_sig;
+    gpu->territory_rev = job->territory_rev;
     gpu->paint_dirty = false;
 }
 
@@ -244,6 +317,7 @@ static bool mesh_job_step(TerrainRenderer *tr, const RegionData *reg) {
     if(job->material_cursor==0) {
         qlcg_farm_surface_at(&job->farm,tr->bound_stream->world,reg->center_cx,reg->center_cz);
         job->roads=qlcg_road_chunk_used(tr->bound_stream->world,reg->center_cx,reg->center_cz);
+        collect_chunk_slabs(tr->bound_stream->world,reg,job);
     }
     if(job->material_cursor<9) {
         int i=job->material_cursor++;
@@ -343,7 +417,7 @@ void qlcg_terrain_upload_region(TerrainRenderer *tr, const RegionData *reg, cons
     if (!qlcg_terrain_ensure_gpu(tr) || !tr->chunks) return;
     bool use_sprites=s->vegetation_form!=VEG_FORM_SIMPLE;
     if (use_sprites!=tr->sprite_atlas_requested) {
-        if (use_sprites) qlcg_prop_sprites_init(&tr->sprites,qlcg_dev_sprite_dir("src/systems/world/model"));
+        if (use_sprites) qlcg_prop_sprites_init(&tr->sprites,qlcg_dev_sprite_dir("content/assets/sprites"));
         else qlcg_prop_sprites_free(&tr->sprites);
         tr->sprite_atlas_requested=use_sprites;
     }
@@ -421,6 +495,14 @@ void qlcg_terrain_upload_region(TerrainRenderer *tr, const RegionData *reg, cons
         }
         bool defer_cave = defer_caves(tr,reg,d,underground);
         g->cave_visible=!defer_cave;
+        if (st->world && g->terrain_ready && g->territory_rev != st->world->territory_revision) {
+            uint32_t sig = chunk_slab_signature(st->world, d->center_cx, d->center_cz);
+            g->territory_rev = st->world->territory_revision;
+            if (sig != g->lot_sig) {
+                if (tr->mesh_job && tr->mesh_job->slot == slot) mesh_job_free(tr);
+                g->paint_dirty = true;
+            }
+        }
         if (g->paint_dirty || g->revision != d->mesh_revision || !g->terrain_ready ||
             (g->cave_deferred && !defer_cave)) {
             bool background=tr->preparing;
@@ -444,7 +526,7 @@ void qlcg_terrain_upload_region(TerrainRenderer *tr, const RegionData *reg, cons
 
 void qlcg_terrain_stream_update(TerrainRenderer *tr, RegionData *reg, const GameSettings *s) {
     if (!reg || !reg->stream) return;
-    double aspect=qlcg_metrics.height>0?(double)qlcg_metrics.width/qlcg_metrics.height:1.77;
+    double aspect=tr->viewport_h>0?(double)tr->viewport_w/tr->viewport_h:1.77;
     qlcg_region_stream_view(reg->stream,tr->yaw,(float)atan(tan(s->fov*QLCG_PI/360)*aspect));
     double ts=qlcg_time_ms();
     qlcg_region_stream_update(reg,tr->x,tr->z,tr->plant_season,s,tr->preparing?fmax(0,(tr->prepare_deadline-ts)*.5):1.5);

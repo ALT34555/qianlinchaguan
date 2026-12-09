@@ -1,12 +1,12 @@
 /* 远景贴图：四季图集与内容 UV */
 #include "prop_sprites.h"
-#include "../systems/world/model/plant_forms.h"
+#include "systems/model/plants/plant_forms.h"
 #include "core/png_image.h"
 #include "core/math_util.h"
-#include "../systems/world/model/plant_material.h"
-#include "../systems/world/model/plant_def.h"
-#include "../systems/world/model/rocks/rock_material.h"
-#include "../systems/world/model/rocks/rock_def.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/plants/plant_def.h"
+#include "systems/model/rocks/rock_material.h"
+#include "systems/model/rocks/rock_def.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

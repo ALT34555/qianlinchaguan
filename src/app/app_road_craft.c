@@ -1,7 +1,7 @@
 #include "app_state.h"
 #include "app_doll_control.h"
 #include "platform/keys.h"
-#include "systems/world/world_civ_economy.h"
+#include "systems/civilization/world_civ_economy.h"
 #include <ctype.h>
 
 static void reset_path(RoadCraft *c) {c->count=0;c->owner=NULL;c->paying=false;c->has_hover=false;}
@@ -29,11 +29,11 @@ void app_road_command(const char *arg) {
     c->active=true;c->tier=tier;c->style=style;
     g_app.river_craft=(RiverCraft){0};g_app.atlas.eng_tool=g_app.terrain.eng_tool=ENG_TOOL_NONE;
     g_app.atlas.dragging=false;g_app.atlas.river_Release_pending=false;
-    g_app.view_mode=VIEW_MODE_ATLAS;g_app.atlas.planet_view=PLANET_VIEW_PROJECTION;g_app.esc_paused=false;
+    g_app.view_mode=VIEW_MODE_2D;g_app.atlas.planet_view=PLANET_VIEW_PROJECTION;g_app.esc_paused=false;
 }
 static bool editing(void) {
     return g_app.road_craft.active && g_app.screen==SCREEN_IN_GAME && g_app.world &&
-        g_app.world->opt.play_mode==PLAY_MODE_LEISURE && g_app.view_mode==VIEW_MODE_ATLAS;
+        g_app.world->opt.play_mode==PLAY_MODE_LEISURE && g_app.view_mode==VIEW_MODE_2D;
 }
 static void commit(RoadCraft *c) {
     if(c->owner && c->count>=2 && qlcg_road_edit(c->owner,c->points,c->count,(int)c->tier,(int)c->style)) reset_path(c);

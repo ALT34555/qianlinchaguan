@@ -1,35 +1,35 @@
-#include "world_town.h"
-#include "world_road.h"
-#include "world_lot.h"
+#include "systems/world/settlement/world_town.h"
+#include "systems/world/road/world_road.h"
+#include "systems/world/settlement/world_lot.h"
 #include "world_internal.h"
-#include "hydrology/hydrology_river.h"
+#include "systems/world/hydrology/hydrology_river.h"
 #include "save_portable.h"
-#include "world_water_claims.h"
-#include "world_polity.h"
-#include "world_governance.h"
+#include "systems/world/water/world_water_claims.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/civilization/world_governance.h"
 #include "systems/inventory/inventory_save.h"
-#include "cave_works.h"
-#include "cave_sites.h"
-#include "cave_deposits.h"
-#include "cave_water.h"
-#include "surface_internal.h"
-#include "world_ice_save.h"
-#include "world_precip_save.h"
-#include "astronomy_events.h"
-#include "hydrology/hydrology_archive.h"
+#include "systems/world/caves/cave_works.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/caves/cave_deposits.h"
+#include "systems/world/caves/cave_water.h"
+#include "systems/world/infra/eng_deltas.h"
+#include "systems/world/ecology/world_ice_save.h"
+#include "systems/world/climate/world_precip_save.h"
+#include "systems/world/astronomy/astronomy_events.h"
+#include "systems/world/hydrology/hydrology_archive.h"
 #include "world_infinite.h"
-#include "hydrology/hydrology_sources.h"
-#include "world_civ_economy.h"
-#include "world_claims.h"
-#include "world_culture.h"
-#include "faction_naming.h"
-#include "world_delta.h"
-#include "local_terrain_edits.h"
-#include "event_state.h"
-#include "../dolls/doll_life_save.h"
-#include "../dolls/doll_army.h"
-#include "../dolls/doll_family.h"
-#include "world_chronicle.h"
+#include "systems/world/hydrology/hydrology_sources.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/settlement/world_claims.h"
+#include "systems/civilization/world_culture.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/world/surface/world_delta.h"
+#include "systems/world/surface/local_terrain_edits.h"
+#include "systems/world/events/event_state.h"
+#include "systems/world/contract/world_doll_hooks.h"
+
+
+#include "systems/civilization/world_chronicle.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -76,7 +76,7 @@ bool qlcg_portable_header_read(FILE *file, SaveSlotInfo *slot, long limit) {
     bool ok=io.ok && io.bytes==(uint64_t)sz && options_valid(&slot->opt) && slot->delta_count>=0 && slot->delta_count<=MAX_MACRO_DELTAS;
     free(buf);
     if (!ok) return false;
-    slot->valid=true; slot->save_version=QLCG_SAVE_VERSION;
+    slot->valid=true;
     slot->disk_version=ver;
     qlcg_normalize_atlas_display(&slot->atlas_display);
     return true;
@@ -111,7 +111,7 @@ static bool deltas_read_mem(const uint8_t *buf,size_t sz,MacroWorld *world,const
         qlcg_fields_delta(&io,&d);
         bool macro=qlcg_io_bool(&io,false);
         if (macro && (d.type<=ENG_TOOL_NONE || d.type>=ENG_TOOL_TUNNEL || d.radius<=0 ||
-                      (d.type==ENG_TOOL_RIVER_DIVERT && d.width_m<=0))) io.ok=false;
+                      (d.type==ENG_TOOL_RIVER && d.width_m<=0))) io.ok=false;
         if (!macro && !qlcg_local_edit_read(&io,opt,dates,i)) io.ok=false;
         if (records) { records[i]=d; origins[i]=macro?QLCG_DELTA_MACRO:QLCG_DELTA_LOCAL; }
     }
@@ -532,9 +532,11 @@ static bool bundle_write(FILE *file, const MacroWorld *world, bool planes, QlcgS
         inventory_rules_fields(&io,&rules);
         if (!io.ok || !qlcg_section_finish(file,start)) return false;
     }
-    return qlcg_doll_life_write(file,world) && qlcg_lot_write(file,world) &&
+    const QlcgWorldDollHooks *hooks=qlcg_world_doll_hooks();
+    return hooks && hooks->life_write && hooks->armies_write &&
+        hooks->life_write(file,world) && qlcg_lot_write(file,world) &&
         qlcg_water_claims_write(file,world) && (!planes || qlcg_chronicle_write(file,world)) &&
-        qlcg_governance_write(file,world) && qlcg_armies_write(file,world) && qlcg_event_state_write(file,world);
+        qlcg_governance_write(file,world) && hooks->armies_write(file,world) && qlcg_event_state_write(file,world);
 }
 static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions *opt, int deltas, long limit, bool planes) {
     char owners[MAX_FACTIONS][17]={{0}};
@@ -571,9 +573,11 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
     if(!qlcg_cave_works_read(file,limit,world)) return false;
     if(!qlcg_cave_water_read(file,limit,world)) return false;
     if(!qlcg_cave_deposits_read(file,limit,world))return false;
-    if(!qlcg_civ_economy_read(file,limit,world) ||
+    const QlcgWorldDollHooks *hooks=qlcg_world_doll_hooks();
+    if(!hooks || !hooks->life_read || !hooks->armies_read ||
+       !qlcg_civ_economy_read(file,limit,world) ||
        !qlcg_chd_read(file,limit,world) || (planes && !inventory_read(file,limit,world)) ||
-       !qlcg_doll_life_read(file,limit,world,owners)) return false;
+       !hooks->life_read(file,limit,world,owners)) return false;
     long lot_start,lot_end;
     uint32_t lot_version;
     if (world) {
@@ -585,7 +589,7 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
     if (!qlcg_water_claims_read(file,limit,world,opt,owners)) return false;
     if (planes && !qlcg_chronicle_read(file,limit,world,opt)) return false;
     if (!qlcg_governance_read(file,limit,world,owners) ||
-        !qlcg_armies_read(file,limit,world,opt,owners)) return false;
+        !hooks->armies_read(file,limit,world,opt,owners)) return false;
     {
         int cells=opt->columns*(opt->map_mode==WORLD_MAP_INFINITE?opt->columns:opt->columns/2);
         if(!qlcg_event_state_read(file,limit,world,cells)) return false;
@@ -595,7 +599,7 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
         if (!qlcg_polity_jurisdictions(world)) return false;
         if (fseek(file,lot_start,SEEK_SET) || !qlcg_lot_read_payload(file,lot_end,world) ||
             !qlcg_lot_restore_founding_sites(world) ||
-            fseek(file,limit,SEEK_SET) || !qlcg_armies_restore(world)) return false;
+            fseek(file,limit,SEEK_SET) || !hooks->armies_restore || !hooks->armies_restore(world)) return false;
     }
     if (world && world->opt.artificial_enabled) {
         for (int i=0;i<world->faction_count;i++) {
@@ -605,7 +609,7 @@ static bool bundle_read(FILE *file, MacroWorld *world, const WorldCreatorOptions
         }
         if (world->life_clock_ready) qlcg_community_centers_advance(world,world->life_minute/1440.);
     }
-    return !world || !planes || qlcg_doll_family_reindex(world,true);
+    return !world || !planes || (hooks->family_reindex && hooks->family_reindex(world,true));
 }
 bool qlcg_portable_body_write_shared(FILE *file, const MacroWorld *world, QlcgSaveShares *shares) {
     return bundle_write(file,world,true,shares);

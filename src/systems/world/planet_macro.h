@@ -1,18 +1,20 @@
 #ifndef QLCG_PLANET_MACRO_H
 #define QLCG_PLANET_MACRO_H
 
-#include "../../core/config.h"
-#include "../../core/i18n.h"
-#include "decoration_collision.h"
-#include "../../core/game_settings.h"
-#include "../calendar/calendar.h"
-#include "../inventory/inventory.h"
+#include "core/config.h"
+#include "core/i18n.h"
+#include "core/math_util.h"
+#include "systems/world/ecology/decoration_collision.h"
+#include "core/game_settings.h"
+#include "systems/calendar/calendar.h"
+#include "systems/inventory/inventory.h"
 #include "chunk_types.h"
-#include "ice_model.h"
-#include "world_surface_dirty.h"
-#include "model/buildings/building_appearance.h"
-#include "culture_data.h"
-#include "../dolls/doll_roles.h"
+#include "systems/world/ecology/ice_model.h"
+#include "systems/world/surface/world_surface_dirty.h"
+#include "systems/model/buildings/building_appearance.h"
+#include "systems/world/data/culture_data.h"
+#include "systems/world/contract/world_role_types.h"
+#include <string.h>
 typedef enum { WORLD_MAP_PLANET, WORLD_MAP_INFINITE } WorldMapMode;
 
 typedef enum {
@@ -41,8 +43,7 @@ typedef enum {
 } QlcgCivEra;
 
 enum { QLCG_CIV_DEGREE_MAX = 9, QLCG_POLITY_DEPTH_MAX = 9, QLCG_CIV_MIN_ROOTS = 3,
-       QLCG_CIV_INITIAL_MAX = MAX_FACTIONS - 16, QLCG_CIV_USE_DENSITY = -1,
-       QLCG_CIV_LEGACY_HABITAT = -2, QLCG_CIV_USE_HABITABILITY = -3, QLCG_CIV_USE_DEGREE_DENSITY = -4, QLCG_CIV_USE_SITE_AREA = -5, QLCG_CIV_LEGACY_CONTINUOUS = -6, QLCG_CIV_CONTINUOUS = -7 };
+       QLCG_CIV_INITIAL_MAX = MAX_FACTIONS - 16, QLCG_CIV_CONTINUOUS = -1 };
 
 enum { CIV_WATER_NONE, CIV_WATER_RIVER, CIV_WATER_SOURCE, CIV_WATER_LAKE };
 
@@ -62,7 +63,7 @@ typedef struct {
 } QlcgCivGeneration;
 enum { QLCG_HISTORY_NONE, QLCG_HISTORY_MYTH, QLCG_HISTORY_WRITTEN };
 
-typedef struct {
+typedef struct WorldCreatorOptions {
     char               world_name[240];
     char               ren_ming[256];
     int                height_cm;
@@ -193,6 +194,16 @@ typedef struct {
     QlcgGovernanceProfile governance;
 } TerritoryFaction;
 
+static inline uint32_t qlcg_doll_resident_id(const TerritoryFaction *f,int slot) {
+    uint32_t h=qlcg_fnv1a_str_n(QLCG_FNV1A_OFFSET,f->uid,16);
+    if(h<=12 || h==(uint32_t)(slot+1)) h^=0x80000000u;
+    return qlcg_fnv1a_u32(h,(uint32_t)(slot+1));
+}
+
+static inline int32_t qlcg_doll_game_day(int64_t minute) {
+    return (int32_t)(minute/1440-(minute%1440<0));
+}
+
 /* 活跃自然灾害事件实体 */
 typedef struct {
     bool             active;
@@ -295,6 +306,11 @@ typedef struct {
     uint16_t faction_hint;
 } QlcgDollRef;
 
+static inline bool qlcg_doll_ref_equal(const QlcgDollRef *a,const QlcgDollRef *b) {
+    return a->id && a->id==b->id && a->plane_x==b->plane_x && a->plane_z==b->plane_z &&
+           !strncmp(a->camp_uid,b->camp_uid,sizeof(a->camp_uid));
+}
+
 typedef struct MacroWorld {
     WorldCreatorOptions opt;
     Inventory           inventory;
@@ -302,7 +318,7 @@ typedef struct MacroWorld {
     QlcgDollRef saved_host;
     QlcgDollRef active_host;
     uint64_t doll_contact_order,doll_importance_revision;
-    bool doll_tiered;
+
     struct QlcgPolityTie *polity_ties;
     size_t polity_tie_count;
     struct QlcgChronicle *chronicle;
@@ -481,7 +497,6 @@ typedef struct MacroWorld {
     bool                spirit_walk;
     IceTime             ice_time;
     bool                ice_time_valid;
-    int                 ice_forced_season;   /* -1 正常，0..3 调试强制 */
 
     /* 每日降水场 */
     struct PrecipField *precip;
@@ -742,7 +757,7 @@ typedef struct {    bool                valid;
     float               mystery_time_speed;
     bool                mystery_menu_auto_pause;
     int                 delta_count;
-    uint32_t            save_version;   /* 当前槽体版本 */
+
     uint32_t            disk_version;   /* 磁盘上的头布局版本 */
 } SaveSlotInfo;
 

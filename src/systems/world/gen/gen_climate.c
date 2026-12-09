@@ -1,18 +1,16 @@
 /* 球面气候、两季热输送与粗网格降水 */
 #include "gen_climate.h"
-#include "../world_infinite.h"
+#include "core/math_util.h"
+#include "systems/world/world_infinite.h"
 #include <stdlib.h>
 #include <math.h>
 
 static const double PI = 3.14159265358979323846;
-static double clampd(double v, double a, double b) { return fmax(a, fmin(b, v)); }
-static double mix(double a, double b, double t) { return a+(b-a)*t; }
-static double smooth(double t) { t=clampd(t,0,1); return t*t*(3-2*t); }
 static double gauss(double v, double m, double s) { double z=(v-m)/s; return exp(-z*z); }
 
 void qlcg_gen_climate_wind(const WorldCreatorOptions *o, double lat_rad,
                            double *east, double *south) {
-    double lat=clampd(lat_rad,-PI/2,PI/2),deg=fabs(lat)*180/PI;
+    double lat=qlcg_clampd(lat_rad,-PI/2,PI/2),deg=fabs(lat)*180/PI;
     double zonal=o->prograde?1.0:-1.0,scale=fmax(.25,cos(lat));
     int mode=o->monsoon_direction;
     if (mode>=0 && mode<360) {
@@ -45,14 +43,14 @@ static int index_at(int cols, int rows, int x, int y) {
 }
 
 static double sample4(const float *v, int i00, int i10, int i01, int i11, double tx, double ty) {
-    return mix(mix(v[i00], v[i10], tx), mix(v[i01], v[i11], tx), ty);
+    return qlcg_mixd(qlcg_mixd(v[i00], v[i10], tx), qlcg_mixd(v[i01], v[i11], tx), ty);
 }
 
 static double read_at(int cols, int rows, const float *v, double x, double y) {
     int ix=(int)floor(x), iy=(int)floor(y);
     double tx=x-ix, ty=y-iy;
-    return mix(mix(v[index_at(cols,rows,ix,iy)],v[index_at(cols,rows,ix+1,iy)],tx),
-               mix(v[index_at(cols,rows,ix,iy+1)],v[index_at(cols,rows,ix+1,iy+1)],tx),ty);
+    return qlcg_mixd(qlcg_mixd(v[index_at(cols,rows,ix,iy)],v[index_at(cols,rows,ix+1,iy)],tx),
+               qlcg_mixd(v[index_at(cols,rows,ix,iy+1)],v[index_at(cols,rows,ix+1,iy+1)],tx),ty);
 }
 
 typedef struct {
@@ -63,7 +61,7 @@ typedef struct {
 /* 黄赤交角对季节振幅的倍率 */
 static double tilt_amp_scale(const WorldCreatorOptions *o) {
     double deg = o ? o->axial_tilt_deg : 23.5;
-    deg = clampd(deg, 0.0, 60.0);
+    deg = qlcg_clampd(deg, 0.0, 60.0);
     if (deg < 1e-6) return 0.0;
     return sin(deg * PI / 180.0) / sin(23.5 * PI / 180.0);
 }
@@ -79,21 +77,24 @@ static int thermal(int cols, int rows, const WorldCreatorOptions *o, const float
     float *weights=next+n,*passage=weights+n*4;
     for (int y=0;y<rows;y++) {
         double lat=PI/2-(y+.5)*PI/rows;
+        float row_temp=(float)(o->pole_temp+(o->equator_temp-o->pole_temp)*pow(cos(lat),1.4));
+        double row_season=pow(fabs(sin(lat)),.7);
         for (int x=0;x<cols;x++) {
             int i=y*cols+x;
-            base[i]=(float)(o->pole_temp+(o->equator_temp-o->pole_temp)*pow(cos(lat),1.4));
-            amplitude[i]=(float)((5+12*(double)fraction[i])*pow(fabs(sin(lat)),.7)*amp_scale);
             if(o->map_mode==WORLD_MAP_INFINITE) {
                 base[i]=qlcg_infinite_climate_base(o,x,y,cols,rows);
                 amplitude[i]=(float)((4+8*fraction[i])*amp_scale*qlcg_infinite_climate_weight(x,y,cols,rows));
+            } else {
+                base[i]=row_temp;
+                amplitude[i]=(float)((5+12*(double)fraction[i])*row_season*amp_scale);
             }
         }
     }
     for (int phase=-1;phase<=1;phase+=2) {
         for (int y=0;y<rows;y++) for (int x=0;x<cols;x++) {
             int i=y*cols+x,k=i*4,hemisphere=y<rows/2?1:-1,winter=phase*hemisphere<0;
-            double dx=clampd(f->wind_e[i]*(winter?.3:.8),-1.3,1.3);
-            double dy=clampd(f->wind_s[i]*.3+hemisphere*(winter?.95:-.35),-1.3,1.3);
+            double dx=qlcg_clampd(f->wind_e[i]*(winter?.3:.8),-1.3,1.3);
+            double dy=qlcg_clampd(f->wind_s[i]*.3+hemisphere*(winter?.95:-.35),-1.3,1.3);
             double sx=x-dx,sy=y-dy,tx=sx-floor(sx),ty=sy-floor(sy);
             int ix=(int)floor(sx),iy=(int)floor(sy);
             up[k]=index_at(cols,rows,ix,iy); up[k+1]=index_at(cols,rows,ix+1,iy);
@@ -116,7 +117,7 @@ static int thermal(int cols, int rows, const WorldCreatorOptions *o, const float
         }
         for (int i=0;i<n;i++) f->heat[i]=(float)(f->heat[i]+((double)air[i]-base[i])*.5);
     }
-    for (int i=0;i<n;i++) f->heat[i]=(float)clampd(f->heat[i],-6,6);
+    for (int i=0;i<n;i++) f->heat[i]=(float)qlcg_clampd(f->heat[i],-6,6);
     for (int i=0;i<n;i++) f->season_amp[i]=amplitude[i];
     free(mem); free(up); return 1;
 }
@@ -134,14 +135,19 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
     f->season_amp=f->heat+n; f->monsoon_amp=f->season_amp+n;
     float *land=mem,*barrier=land+n,*grad_e=barrier+n,*grad_s=grad_e+n;
     float *lift=grad_s+n,*lee=lift+n,*vapor=lee+n,*next=vapor+n,*weights=next+n,*frac=weights+4*n;
-    for (int y=0;y<rows;y++) for (int x=0;x<cols;x++) {
-        int i=y*cols+x; double lat=PI/2-(y+.5)*PI/rows;
-        f->temperature[i]=(float)(o->pole_temp+(o->equator_temp-o->pole_temp)*pow(cos(lat),1.4)-fmax(0,height[i])*.0065);
-        if(o->map_mode==WORLD_MAP_INFINITE)
-            f->temperature[i]=qlcg_infinite_climate_base(o,x,y,cols,rows)-fmaxf(0,height[i])*.0065f*qlcg_infinite_climate_weight(x,y,cols,rows);
-        land[i]=fmaxf(0,height[i]);
-        barrier[i]=peaks?(float)(land[i]+((double)peaks[i]-land[i])*.65):land[i];
-        frac[i]=fraction?fraction[i]:(height[i]>0?1.0f:0.0f);
+    for (int y=0;y<rows;y++) {
+        double lat=PI/2-(y+.5)*PI/rows;
+        double row_temp=o->pole_temp+(o->equator_temp-o->pole_temp)*pow(cos(lat),1.4);
+        for (int x=0;x<cols;x++) {
+            int i=y*cols+x;
+            if(o->map_mode==WORLD_MAP_INFINITE)
+                f->temperature[i]=qlcg_infinite_climate_base(o,x,y,cols,rows)-fmaxf(0,height[i])*.0065f*qlcg_infinite_climate_weight(x,y,cols,rows);
+            else
+                f->temperature[i]=(float)(row_temp-fmax(0,height[i])*.0065);
+            land[i]=fmaxf(0,height[i]);
+            barrier[i]=peaks?(float)(land[i]+((double)peaks[i]-land[i])*.65):land[i];
+            frac[i]=fraction?fraction[i]:(height[i]>0?1.0f:0.0f);
+        }
     }
     for (int y=0;y<rows;y++) for (int x=0;x<cols;x++) {
         int i=y*cols+x;
@@ -153,6 +159,8 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         double lat=PI/2-(y+.5)*PI/rows,deg=fabs(lat)*180/PI;
         double ax,ay;
         qlcg_gen_climate_wind(o,lat,&ax,&ay);
+        double speed=hypot(ax,ay);
+        if (!speed) speed=1;
         double monsoon=gauss(deg,18,13)*.6;
         for (int x=0;x<cols;x++) {
             int i=y*cols+x;
@@ -161,14 +169,14 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
                 ahead=fmax(ahead,read_at(cols,rows,barrier,x+ax*k,y+ay*k)-land[i]);
                 behind=fmax(behind,read_at(cols,rows,barrier,x-ax*k,y-ay*k)-land[i]);
             }
-            double blocked=smooth((ahead-150)/650),shadow=smooth(behind/650);
-            double tx=-grad_s[i],ty=grad_e[i],tl=hypot(tx,ty),speed=hypot(ax,ay);
-            if (!tl) tl=1; if (!speed) speed=1;
+            double blocked=qlcg_smooth01d((ahead-150)/650),shadow=qlcg_smooth01d(behind/650);
+            double tx=-grad_s[i],ty=grad_e[i],tl=hypot(tx,ty);
+            if (!tl) tl=1;
             double sign=ax*tx+ay*ty>=0?1:-1;
             f->wind_e[i]=(float)(ax*(1-.6*blocked)+tx/tl*sign*.7*blocked*speed);
             f->wind_s[i]=(float)(ay*(1-.6*blocked)+ty/tl*sign*.7*blocked*speed);
             double land_frac=fraction?fraction[i]:(height[i]>0?1.0:0.0);
-            f->monsoon_amp[i]=(float)clampd(monsoon*(.45+.35*blocked+.20*land_frac)*
+            f->monsoon_amp[i]=(float)qlcg_clampd(monsoon*(.45+.35*blocked+.20*land_frac)*
                                             (1-.35*shadow)*amp_scale,0,1);
             double v=ax*grad_e[i]+ay*grad_s[i];
             lift[i]=(float)(fmax(0,v)*(1+.8*blocked)/1700);
@@ -176,10 +184,12 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         }
     }
     if (!thermal(cols,rows,o,land,peaks?peaks:land,frac,f)) { free(mem); free(up); free(f->memory); f->memory=NULL; return 0; }
+    float *ocean_vapor=grad_e;
     for (int i=0;i<n;i++) {
         double weight=o->map_mode==WORLD_MAP_INFINITE?qlcg_infinite_climate_weight(i%cols,i/cols,cols,rows):1;
         f->temperature[i]=(float)((double)f->temperature[i]+f->heat[i]*weight);
-        f->evaporation[i]=(float)clampd(650+(f->temperature[i]-5.0)*28,80,1900);
+        f->evaporation[i]=(float)qlcg_clampd(650+(f->temperature[i]-5.0)*28,80,1900);
+        if (height[i]<=0) ocean_vapor[i]=(float)(.65+.35*qlcg_clampd((f->temperature[i]+15.0)/45,0,1));
     }
     for (int y=0;y<rows;y++) for (int x=0;x<cols;x++) {
         int i=y*cols+x,k=i*4;
@@ -191,7 +201,7 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         weights[k+2]=(float)((1-tx)*ty); weights[k+3]=(float)(tx*ty);
         vapor[i]=height[i]<=0?1.0f:0.0f;
     }
-    int passes=(int)clampd(cols/4,24,96); double decay=exp(-.005*128/cols);
+    int passes=(int)qlcg_clampd(cols/4,24,96); double decay=exp(-.005*128/cols);
     double row_base[128];
     for (int y=0;y<rows;y++) {
         double deg=fabs(PI/2-(y+.5)*PI/rows)*180/PI;
@@ -203,10 +213,13 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
             for (int x=0;x<cols;x++) {
                 int i=y*cols+x,k=i*4;
                 double source=0; for (int d=0;d<4;d++) source+=(double)vapor[up[k+d]]*weights[k+d];
-                double rate=source*clampd(base+(double)lift[i]-lee[i],0,.75);
+                double rate=source*qlcg_clampd(base+(double)lift[i]-lee[i],0,.75);
                 f->rainfall[i]=(float)(f->rainfall[i]+rate);
-                double recycled=fmax(0,source-rate)*decay+.03*clampd(f->evaporation[i]/1200.0,0,1)*clampd(source*.8+.2,.2,1);
-                next[i]=(float)(height[i]<=0?.65+.35*clampd((f->temperature[i]+15.0)/45,0,1):clampd(recycled-.06*f->shadow[i],0,1));
+                if (height[i]<=0) next[i]=ocean_vapor[i];
+                else {
+                    double recycled=fmax(0,source-rate)*decay+.03*qlcg_clampd(f->evaporation[i]/1200.0,0,1)*qlcg_clampd(source*.8+.2,.2,1);
+                    next[i]=(float)qlcg_clampd(recycled-.06*f->shadow[i],0,1);
+                }
             }
         }
         float *tmp=vapor; vapor=next; next=tmp;
@@ -216,7 +229,7 @@ static int climate_base(int cols, int rows, const WorldCreatorOptions *o, const 
         double g22=.35+.8*gauss(deg,22,22);
         for (int x=0;x<cols;x++) {
             int i=y*cols+x;
-            double conv=.08*clampd(f->evaporation[i]/1200.0,0,1)*clampd(vapor[i]*1.5,.35,1)*g22;
+            double conv=.08*qlcg_clampd(f->evaporation[i]/1200.0,0,1)*qlcg_clampd(vapor[i]*1.5,.35,1)*g22;
             f->rainfall[i]=(float)((f->rainfall[i]/(double)passes+conv)*18000*(cols/128.0)*o->precipitation);
         }
     }
@@ -248,6 +261,12 @@ void qlcg_gen_climate(MacroWorld *w) {
         }
     }
     if (!climate_base(c,coarse_rows,&w->opt,coarse?coarse:w->height,peaks,fraction,&f)) { free(mem); return; }
+    int cn=c*coarse_rows;
+    double *wind_speed=coarse?malloc((size_t)cn*sizeof(*wind_speed)):NULL;
+    if (wind_speed) for (int i=0;i<cn;i++) {
+        double speed=hypot(f.wind_e[i],f.wind_s[i]);
+        wind_speed[i]=speed?speed:1;
+    }
     w->season_amp=(float*)calloc((size_t)n,sizeof(float));
     w->monsoon_amp=(float*)calloc((size_t)n,sizeof(float));
     double scale=cols/(double)c;
@@ -270,14 +289,15 @@ void qlcg_gen_climate(MacroWorld *w) {
                 int i00=index_at(c,coarse_rows,ix,iy),i10=index_at(c,coarse_rows,ix+1,iy);
                 int i01=index_at(c,coarse_rows,ix,iy+1),i11=index_at(c,coarse_rows,ix+1,iy+1);
                 int near=index_at(c,coarse_rows,nx,ny);
-                double we=f.wind_e[near],ws=f.wind_s[near],speed=hypot(we,ws); if (!speed) speed=1;
+                double we=f.wind_e[near],ws=f.wind_s[near];
+                double speed=wind_speed?wind_speed[near]:hypot(we,ws); if (!speed) speed=1;
                 double east=fmax(0,w->height[index_at(cols,rows,x+2,y)])-fmax(0,w->height[index_at(cols,rows,x-2,y)]);
                 double south=fmax(0,w->height[index_at(cols,rows,x,y+2)])-fmax(0,w->height[index_at(cols,rows,x,y-2)]);
                 double slope=(we*east+ws*south)*.25/speed;
-                double fine=clampd(1+slope/220*(slope>0?1.25:1.15*(.5+.5*f.shadow[near])),.2,3);
+                double fine=qlcg_clampd(1+slope/220*(slope>0?1.25:1.15*(.5+.5*f.shadow[near])),.2,3);
                 w->rainfall[i]=(float)(sample4(f.rainfall,i00,i10,i01,i11,tx,ty)*fine);
                 w->temperature[i]=(float)(base-fmax(0,w->height[i])*.0065+sample4(f.heat,i00,i10,i01,i11,tx,ty));
-                w->evaporation[i]=(float)clampd(650+(w->temperature[i]-5.0)*28,80,1900);
+                w->evaporation[i]=(float)qlcg_clampd(650+(w->temperature[i]-5.0)*28,80,1900);
                 if (w->season_amp) w->season_amp[i]=(float)sample4(f.season_amp,i00,i10,i01,i11,tx,ty);
                 if (w->monsoon_amp) w->monsoon_amp[i]=(float)sample4(f.monsoon_amp,i00,i10,i01,i11,tx,ty);
             }
@@ -288,7 +308,7 @@ void qlcg_gen_climate(MacroWorld *w) {
     double mean=total/area,factor=mean>0?985.5*w->opt.precipitation/mean:0;
     for (int i=0;i<n;i++) {
         w->rainfall[i]=(float)(w->rainfall[i]*factor);
-        w->moisture[i]=(float)(clampd(w->rainfall[i]/fmax(150,w->evaporation[i]),0,2)/2);
+        w->moisture[i]=(float)(qlcg_clampd(w->rainfall[i]/fmax(150,w->evaporation[i]),0,2)/2);
     }
-    free(f.memory); free(mem);
+    free(wind_speed); free(f.memory); free(mem);
 }

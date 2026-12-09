@@ -48,8 +48,10 @@ void app_render_frame(float dt) {
     was_in_settings = in_settings;
     if ((int)g_app.screen != last_screen) {
         if ((last_screen == SCREEN_IN_GAME && g_app.screen == SCREEN_START_HOME) ||
-            (last_screen == SCREEN_WORLD_CREATOR && g_app.screen != SCREEN_IN_GAME))
+            (last_screen == SCREEN_WORLD_CREATOR && g_app.screen != SCREEN_IN_GAME)) {
+            app_creator_job_cancel_and_join();
             app_release_world();
+        }
         last_screen = (int)g_app.screen;
         ui_page_enter(&g_app.ui);
     }
@@ -61,7 +63,7 @@ void app_render_frame(float dt) {
         return;
     }
 
-    bool terrain_view = g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN && g_app.region;
+    bool terrain_view = g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D && g_app.region;
     if (!terrain_view) app_lowres_release();
     if (!terrain_view || game_build_open()) qlcg_terrain_tools_cancel(&g_app.terrain);
 
@@ -78,7 +80,7 @@ void app_render_frame(float dt) {
     /* 状态反馈：自动 001 只在 3D 前进受阻时出现 */
     {
         int auto_fx = SFX_NONE;
-        if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN &&
+        if (g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D &&
             g_app.region && !g_app.esc_paused && !g_app.chat_open &&
             g_app.settings.status_feedback && g_app.terrain.blocked_forward)
             auto_fx = SFX_001;
@@ -112,7 +114,7 @@ void app_render_frame(float dt) {
     g_app.ui.toast_blocked = app_toast_over_ui(&g_app.ui);
     /* 触屏控件仅游戏内显示，重算后同步虚拟动作 */
     {
-        bool touch_on = g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_TERRAIN
+        bool touch_on = g_app.screen == SCREEN_IN_GAME && g_app.view_mode == VIEW_MODE_3D
                         && !g_app.esc_paused && !g_app.settings_in_drawer && !g_app.chat_open
                         && !game_inventory_modal() && !game_doll_panel_open() && !game_build_open() && !g_app.touch_layout_edit
                         && g_app.settings.touch_controls;
@@ -130,12 +132,14 @@ void app_render_frame(float dt) {
     bool toasts_drawn = false;
     switch (g_app.screen) {
         case SCREEN_START_HOME:       render_screen_home(&g_app.ui, dt);       break;
-        case SCREEN_PLAY_MODE_SELECT: render_screen_play_mode_select(&g_app.ui); break;
+        case SCREEN_CREATE_MODE: render_screen_play_mode_select(&g_app.ui); break;
         case SCREEN_WORLD_CREATOR:    render_screen_world_creator(&g_app.ui);  break;
-        case SCREEN_MEMORIES_LOAD:    render_screen_memories(&g_app.ui);       break;
+        case SCREEN_SAVES:    render_screen_memories(&g_app.ui);       break;
         case SCREEN_SETTINGS:         render_screen_settings(&g_app.ui);       break;
         case SCREEN_IN_GAME:          toasts_drawn = render_screen_in_game(&g_app.ui); break;
+#ifdef QLCG_DEV_TOOLS
         case SCREEN_SPRITE_TEST:      qlcg_dev_render_sprites(&g_app.ui);        break;
+#endif
         default: break;
     }
 

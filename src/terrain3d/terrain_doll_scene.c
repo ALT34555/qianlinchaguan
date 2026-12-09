@@ -1,25 +1,26 @@
-#include "systems/world/world_lot.h"
+#include "systems/world/settlement/world_lot.h"
+#include "systems/world/world_coords.h"
 #include "systems/world/world_infinite.h"
-#include "../systems/world/model/buildings/building_model.h"
+#include "systems/model/buildings/building_model.h"
 #include "terrain_doll_scene.h"
 #include "terrain_settlement.h"
-#include "../systems/dolls/doll_sim.h"
-#include "../systems/dolls/doll_life.h"
-#include "../systems/dolls/doll_watch.h"
-#include "../systems/dolls/doll_caravan.h"
-#include "../systems/world/world_civ_economy.h"
-#include "../systems/world/world_farm_surface.h"
-#include "../systems/world/world_settlement.h"
-#include "../systems/world/model/doll_model.h"
-#include "../systems/world/faction_naming.h"
-#include "../systems/world/world_culture.h"
-#include "../systems/calendar/calendar.h"
-#include "../core/math_util.h"
-#include "../core/i18n.h"
+#include "systems/dolls/doll_sim.h"
+#include "systems/dolls/doll_life.h"
+#include "systems/dolls/doll_watch.h"
+#include "systems/operations/ops_caravan.h"
+#include "systems/civilization/world_civ_economy.h"
+#include "systems/world/settlement/world_farm_surface.h"
+#include "systems/world/settlement/world_settlement.h"
+#include "systems/model/dolls/doll_model.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_culture.h"
+#include "systems/calendar/calendar.h"
+#include "core/math_util.h"
+#include "core/i18n.h"
 #include "ui/ui_input.h"
 #include <math.h>
 #include "terrain_visibility.h"
-#include "systems/world/world_caves.h"
+#include "systems/world/caves/world_caves.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,7 +46,7 @@ static void watch_field(const MacroWorld *owner,const QlcgDollCamp *camp,const D
     for(int i=0;i<camp->plot_count;i++) {
         QlcgFarmPlot plot=camp->plots[i];
         float dx=(float)((int64_t)plot.cx-f->cx)*CHUNK_SIZE;
-        if(!qlcg_world_flat(owner)&&owner->circumference>0) dx=remainderf(dx,owner->circumference);
+        dx=qlcg_world_dx_f(owner,dx);
         plot.x+=dx;plot.z+=(float)((int64_t)plot.cz-f->cz)*CHUNK_SIZE;
         QlcgFarmSurface surface;
         if(!qlcg_farm_surface_plot(&surface,&plot)) continue;
@@ -82,11 +83,12 @@ static void move_watch(DollMotion *motion,QlcgDollSample *sample,const MacroWorl
         if(!model) continue;
         if(model->kind==QLCG_BUILDING_ROOM) {
             float half=3.85f*p->scale+.4f;
-            c.obstacles[c.obstacle_count++]=(QlcgWatchObstacle){p->x,p->z,half,half};
+            c.obstacles[c.obstacle_count++]=(QlcgWatchObstacle){p->x,p->z,half,half,.cos_yaw=1.f};
         } else if(model->kind==QLCG_BUILDING_YARD) {
             float center[2],half[2];
             if(qlcg_settlement_yard_footprint(p,center,half))
-                c.obstacles[c.obstacle_count++]=(QlcgWatchObstacle){center[0],center[1],half[0]+.4f,half[1]+.4f};
+                c.obstacles[c.obstacle_count++]=(QlcgWatchObstacle){
+                    center[0],center[1],half[0]+.4f,half[1]+.4f,.cos_yaw=1.f};
         }
     }
     QlcgDollWatch previous=motion->watch;
@@ -104,7 +106,7 @@ static void move_watch(DollMotion *motion,QlcgDollSample *sample,const MacroWorl
         }
     }
     motion->field_contact=sample->state==DOLL_STATE_PROTECT&&(motion->field_contact||
-        hypotf(px-sample->x,pz-sample->z)<4||hypotf(c.field_x-sample->x,c.field_z-sample->z)<.6f);
+        qlcg_dist_within(px-sample->x,pz-sample->z,4.f,false)||qlcg_dist_within(c.field_x-sample->x,c.field_z-sample->z,.6f,false));
 }
 
 static void follow_pose(DollMotion *motion,QlcgDollSample *sample,float dt) {
@@ -308,11 +310,15 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         int offset=qlcg_world_flat(owner)?0:qlcg_timezone_offset_min(f->wx,owner->circumference);
         const QlcgDollLifeCamp *life=qlcg_doll_life_camp(owner,f);
         const QlcgDollCamp *camp=camp_layout(d,owner,f,life,slot,serial);
+        QlcgDollDayKind day_kind=DOLL_DAY_NORMAL;
+        bool day_ready=false;
         if (camp->builder_slots) visible_limit=live_view ? DOLL_VISIBLE_CAP : 32;
+        uint32_t active_slots=life?life->active_slots:0;
+        if (life && !active_slots) continue;
         int residents=life?QLCG_LIFE_RESIDENTS:qlcg_civ_npc_count(owner,f)-f->additional_residents;
-        uint8_t jobs[DOLL_SETTLEMENT_JOBS];memcpy(jobs,f->occupations,sizeof(jobs));
-        for(int j=0;j<residents;j++) {
-            if (life && !(life->active_slots&(1u<<j))) continue;
+        uint8_t jobs[DOLL_SETTLEMENT_JOBS];if (!life) memcpy(jobs,f->occupations,sizeof(jobs));
+        for(int j=0;life?active_slots!=0:j<residents;life?(void)(active_slots&=active_slots-1):(void)++j) {
+            if (life) j=(int)qlcg_ctz32(active_slots);
             DollActor actor={0};actor.faction=f;
             DollMotion *state=motion->residents+j;
             const QlcgDollLifeResident *resident=life?life->residents+j:NULL;
@@ -340,7 +346,8 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                 state->tea_with_host=false;
                 continue;
             }
-            bool sampled=resident?qlcg_doll_life_sample(camp,resident,tr->weather_unix_ms,offset,&actor.sample):
+            if (resident && !day_ready) { day_kind=qlcg_doll_camp_day_kind(camp,tr->weather_unix_ms,offset); day_ready=true; }
+            bool sampled=resident?qlcg_doll_life_sample_for_day(camp->faction,resident,day_kind,&actor.sample):
                 qlcg_doll_sample_resident(camp,j,qlcg_doll_job_role(job),id,tr->weather_unix_ms,offset,&actor.sample);
             if(!sampled||(actor.sample.indoor&&!cave_feet)) {
                 state->valid=false;continue;
@@ -351,7 +358,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             if(resident && !resident->combat.unconscious) {
                 actor.seated=resident->task==DOLL_LIFE_TEA && !resident->moving &&
                     (resident->seat_slot>=0 || (resident->target==DOLL_LIFE_CHAIR &&
-                     life->chair_owner==resident->id && hypotf(resident->x-life->chair_x,resident->z-life->chair_z)<.08f));
+                     life->chair_owner==resident->id && qlcg_dist_within(resident->x-life->chair_x,resident->z-life->chair_z,.08f,false)));
                 if(resident->task==DOLL_LIFE_TEA&&resident->target==DOLL_LIFE_TEA_TABLE&&!resident->moving)
                     actor.sample.state=DOLL_STATE_WATCH;
                 if (!cave_feet && (resident->tier_ready?resident->movement_tier>=DOLL_TIER_T5:
@@ -437,6 +444,12 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         }
     }
     int radius=qlcg_world_flat(w)?1:0;
+    const MacroWorld *exp_home=NULL;
+    const TerritoryFaction *exp_faction=NULL;
+    const QlcgCulture *exp_culture=NULL;
+    int exp_offset=0;
+    QlcgDollDayKind exp_day_kind=DOLL_DAY_NORMAL;
+    bool exp_day_ready=false;
     for (int dz=-radius;dz<=radius;dz++) for (int dx=-radius;dx<=radius;dx++) {
         if ((int64_t)w->opt.plane_x+dx>INT32_MAX || (int64_t)w->opt.plane_x+dx<INT32_MIN ||
             (int64_t)w->opt.plane_z+dz>INT32_MAX || (int64_t)w->opt.plane_z+dz<INT32_MIN) continue;
@@ -458,7 +471,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             }
             double stride=radius?w->circumference+(double)w->circumference/w->columns:0;
             actor.x=(float)(r->wx+dx*stride-reg->center_x);actor.z=(float)(r->wz+dz*stride-reg->center_z);
-            if (!radius && w->circumference>0) actor.x=tr->x+remainderf(actor.x-tr->x,w->circumference);
+            actor.x=qlcg_world_wrap_near_f(w,actor.x,tr->x);
             float lx=actor.x-tr->x,lz=actor.z-tr->z;
             actor.distance=lx*lx+lz*lz;
             if (actor.distance>max_d2) continue;
@@ -481,7 +494,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             else if (caravan && qlcg_caravan_camp_pose(home,camp,r,type,tr->weather_unix_ms,&pose)) {
                 float wx=(camp->caravan.cx+.5f)*CHUNK_SIZE+pose.x;
                 float wz=(camp->caravan.cz+.5f)*CHUNK_SIZE+pose.z;
-                actor.x+=!radius&&w->circumference>0?remainderf(wx-r->wx,w->circumference):wx-r->wx;
+                actor.x+=qlcg_world_dx_f(w,wx-r->wx);
                 actor.z+=wz-r->wz;
                 actor.sample.state=pose.state;actor.sample.yaw=pose.yaw;actor.sample.moving=pose.moving;
                 actor.sample.motion=pose.motion;
@@ -519,9 +532,19 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             if(expedition && !r->combat.unconscious && actor.distance<=65*65) {
                 QlcgDollConversation *talk=caravan_dialogue(d,&actor,same_scene);
                 if(!tr->dolls_paused) {
-                    const QlcgCulture *culture=qlcg_culture_for_faction(home,actor.faction);
+                    if (exp_home!=home || exp_faction!=actor.faction) {
+                        exp_home=home;exp_faction=actor.faction;
+                        exp_culture=qlcg_culture_for_faction(home,actor.faction);
+                        exp_day_ready=false;
+                    }
+                    const QlcgCulture *culture=exp_culture;
                     int offset=radius||home->circumference<=0?0:qlcg_timezone_offset_min(r->wx,home->circumference);
-                    actor.sample.day_kind=qlcg_doll_camp_day_kind(&(QlcgDollCamp){.culture=culture},tr->weather_unix_ms,offset);
+                    if (!exp_day_ready || exp_offset!=offset) {
+                        exp_offset=offset;
+                        exp_day_kind=qlcg_doll_camp_day_kind(&(QlcgDollCamp){.culture=culture},tr->weather_unix_ms,offset);
+                        exp_day_ready=true;
+                    }
+                    actor.sample.day_kind=exp_day_kind;
                     queue_dialogue(d,&actor,culture,talk,false,dialogue_dt);
                 }
             }
@@ -539,8 +562,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
         if (!c || !qlcg_civ_territory_at(w,c->center_cx,c->center_cz,&t) || !t.faction->additional_residents) continue;
         const TerritoryFaction *f=t.faction;
         int hx=t.cx-f->town_cx,hz=t.cz-f->town_cz;
-        if (!qlcg_world_flat(t.owner) && t.owner->equator_chunks>0)
-            hx=(int)remainder((double)hx,t.owner->equator_chunks);
+        hx=qlcg_world_chunk_dx_i(t.owner,hx);
         if (hx<INT8_MIN || hx>INT8_MAX || hz<INT8_MIN || hz>INT8_MAX) continue;
         float ox=(float)((int64_t)c->center_cx-reg->center_cx)*CHUNK_SIZE;
         float oz=(float)((int64_t)c->center_cz-reg->center_cz)*CHUNK_SIZE;
@@ -618,7 +640,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
             if (actor.tier>=DOLL_TIER_T4 && !actor.unconscious && !pose.work.active)
                 pose.state=pose.moving?DOLL_STATE_WALK:DOLL_STATE_IDLE;
             qlcg_doll_render_work_pose(&pose,d->real_seconds,actor.work_blend,d->poses[d->count]);
-            if (w->doll_tiered && actor.tier==DOLL_TIER_T0 && !pose.moving && !actor.unconscious &&
+            if (actor.tier==DOLL_TIER_T0 && !pose.moving && !actor.unconscious &&
                 !pose.work.active && pose.state!=DOLL_STATE_SLEEP && actor.distance<=32*32) {
                 float toward=atan2f(tr->x-actor.x,tr->z-actor.z);
                 float turn=remainderf(toward-pose.yaw,QLCG_TAU);

@@ -1,8 +1,9 @@
 #include "atlas_tiles.h"
-#include "systems/world/cave_sites_internal.h"
-#include "systems/world/cave_ore.h"
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_sites.h"
+#include "systems/world/caves/cave_ore.h"
+#include "systems/world/caves/cave_water.h"
 #include "systems/world/world_infinite.h"
+#include "systems/world/world_coords.h"
 #include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
@@ -157,8 +158,9 @@ static void known_cave(Map *m,AtlasCaves *c,CaveDiscovery key) {
 }
 static void survival(Map *m,const double b[4]) {
     const MacroWorld *w=m->world;
-    const CaveDiscoveries *d=w->cave_discoveries;
-    if(!d || !d->count) return;
+    int count=0;
+    const CaveDiscovery *records=qlcg_cave_discoveries(w,&count);
+    if(!records || !count) return;
     AtlasCaves *c=cache(m->ar,w);
     uint32_t surface=qlcg_world_terrain_revision(w),water=qlcg_cave_water_topology(w);
     if(c && !c->known) {
@@ -173,14 +175,11 @@ static void survival(Map *m,const double b[4]) {
         c->surface=surface;c->delta=w->delta_version;c->water=water;c->deposits=w->cave_deposit_revision;
         c->nx=0;
     }
-    for(int j=0;j<d->count;j++) {
-        CaveDiscovery key=d->records[j];
+    for(int j=0;j<count;j++) {
+        CaveDiscovery key=records[j];
         if(!(key.flags&m->layers)) continue;
         double x=(key.x+.5)*CHUNK_SIZE,z=(key.z+.5)*CHUNK_SIZE;
-        if(!qlcg_world_flat(w)) {
-            double mid=(b[0]+b[2])*.5;
-            x=mid+remainder(x-mid,w->circumference);
-        }
+        x=qlcg_world_wrap_near_d(w,x,(b[0]+b[2])*.5);
         double pad=key.kind==CAVE_KIND_CIV_TUNNEL?528:180;
         if(x+pad<b[0] || x-pad>b[2] || z+pad<b[1] || z-pad>b[3]) continue;
         if(c && c->known) known_cave(m,c,key);

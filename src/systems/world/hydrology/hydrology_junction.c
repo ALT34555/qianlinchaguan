@@ -1,5 +1,6 @@
 #include "hydrology_junction.h"
-#include "../gen/gen_noise.h"
+#include "systems/world/gen/gen_noise.h"
+#include "core/math_util.h"
 #include <math.h>
 
 typedef struct { double x,z,axis_x,axis_z,along,across,gain; } JunctionFeature;
@@ -9,10 +10,6 @@ static uint32_t hash(uint32_t x) {
     x=(x^(x>>16))*0x7feb352du;
     x=(x^(x>>15))*0x846ca68bu;
     return x^(x>>16);
-}
-static double smooth(double x) {
-    double t=fmax(0,fmin(x,1));
-    return t*t*(3-2*t);
 }
 
 void qlcg_junction_configure(RiverJunction *plan,uint32_t seed,double x,double z) {
@@ -68,5 +65,5 @@ void qlcg_junction_relief(const RiverJunction *plan,double x,double z,JunctionRe
 }
 
 double qlcg_junction_weight(const RiverJunction *plan,double distance) {
-    return 1-smooth((distance/plan->radius-.53)/.47);
+    return 1-qlcg_smooth01d((distance/plan->radius-.53)/.47);
 }

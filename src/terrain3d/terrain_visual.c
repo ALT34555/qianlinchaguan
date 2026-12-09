@@ -1,16 +1,15 @@
 /* 画卷与增强光影 */
-#include "terrain_visual.h"
-#include "systems/world/world_lot.h"
+#include "terrain_visual_internal.h"
+#include "systems/world/settlement/world_lot.h"
 #include "terrain_shaders.h"
 #include "paint_shaders.h"
-#include "paint_clouds.h"
 #include "terrain_surface_draw.h"
 #include "terrain_settlement.h"
 #include "terrain_prop_batches.h"
 #include "terrain_visibility.h"
 #include "terrain_metrics.h"
 #include "core/math_util.h"
-#include "systems/world/model/plant_material.h"
+#include "systems/model/plants/plant_material.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,27 +19,15 @@
 #define SHADOW_SIZE 2048
 #define TERRAIN_SHADOW_SIZE 1024
 #define TERRAIN_SHADOW_UNIT 14
-#define SHADOW_NEAR_HALF 14.0f
+#define SHADOW_NEAR_HALF 10.0f
 #define PLANT_SHADOW_SIZE 1024
 
-enum {
-    PU_PAINTPALETTE, PU_PAINTPAPER, PU_PAINTSKY, PU_PAINTSNOW, PU_PAINTSNOWFAR, PU_PAINTFOG,
-    PU_VP, PU_EYE, PU_VIEWPORT, PU_FOGRANGE, PU_PALETTE, PU_PIGMENT, PU_INK, PU_BASEY,
-    PU_SNOWAMT, PU_WET, PU_HAZE, PU_DUST, PU_SKYTINT, PU_DAYLIGHT, PU_DETAIL,
-    PU_TIME, PU_UNDERWATER, PU_WATERFOG,
-    PU_BOUNDARY, PU_BOUNDARYORIGIN, PU_BOUNDARYSIZE, PU_BOUNDARYGUARD, PU_COUNT
-};
-typedef struct { GLuint program;GLint location[PU_COUNT]; } PaintBindings;
 static const char *paint_uniform_names[PU_COUNT]={
     "uPaintPalette","uPaintPaper","uPaintSky","uPaintSnow","uPaintSnowFar","uPaintFog",
     "uVP","uEye","uViewport","uFogRange","uPalette","uPigment","uInk","uBaseY",
     "uSnowAmt","uWet","uHaze","uDust","uSkyTint","uDaylight","uDetail",
     "uTime","uUnderwater","uWaterFog",
     "uBoundary","uBoundaryOrigin","uBoundarySize","uBoundaryGuard"
-};
-enum {
-    PE_TEX, PE_DEPTH, PE_TERRAIN, PE_PROJECTION, PE_PALETTE, PE_TEXEL, PE_CLIPRANGE,
-    PE_EDGERANGE, PE_STRENGTH, PE_WASH, PE_LINEWIDTH, PE_INK, PE_INKDEEP, PE_COUNT
 };
 static const char *paint_edge_names[PE_COUNT]={
     "uTex","uDepth","uTerrain","uProjection","uPalette","uTexel","uClipRange",
@@ -65,68 +52,6 @@ static void paint_vec3(const PaintBindings *b,int name,const float *value) {
 static void paint_matrix(const PaintBindings *b,int name,const float *value) {
     GLint location=b->location[name];if(location>=0)glUniformMatrix4fv(location,1,GL_FALSE,value);
 }
-
-typedef struct { float a[3], b[3], style[3]; } PaintStroke;
-typedef struct {
-    GLuint programs[QL_VIS_COUNT], sky, edge, stroke, vao, stroke_vao, stroke_vbo;
-    GLuint fbo, color, depth, terrain, ms_fbo, ms_color, ms_depth, ms_terrain;
-    GLint output, viewport[4], depth_func;
-    int width, height, samples, requested_samples, stroke_count;
-    PaintStroke *strokes;
-    PaintBindings bindings[QL_VIS_COUNT+2];
-    GLint edge_loc[PE_COUNT];
-    GLuint boundary;
-    unsigned char boundary_data[QLCG_STREAM_CAP];
-    float boundary_origin[2];
-    uint64_t revision,mesh;
-    double anchor_x, anchor_z;
-    int center_x, center_z;
-    bool ready, failed, drawing;
-} PaintVisual;
-
-typedef struct {
-    GLuint fbo, texture;
-    float vp[16], sun[3], right[3];
-    double target[3], center[3];
-    bool valid;
-} ShadowCascade;
-
-typedef struct {
-    GLuint fbo, texture, program, vao, instances;
-    float area[3];
-    uint64_t revision;
-    bool failed;
-} PlantShadowMask;
-
-typedef struct {
-    ShadowCascade distant, nearby, terrain_macro;
-    PlantShadowMask contacts;
-    GLuint terrain, plant, building, sprites;
-    uint64_t revision, props, mesh, macro_revision, macro_mesh;
-    uint32_t settlements;
-    double anchor_x, anchor_z, macro_anchor_x, macro_anchor_z;
-    float center[2];
-    float time, macro_half;
-    int distance, vegetation, detail, form;
-    bool wind, failed;
-} LightVisual;
-
-typedef struct {
-    GLuint texture;
-    const MacroWorld *world,*owner;
-    const TerritoryFaction *faction;
-    uint32_t revision,claims,owner_revision,owner_claims;
-    int cx,cz,side;
-    uint8_t *pixels;
-} BuildZoneTexture;
-
-struct TerrainVisual {
-    BuildZoneTexture build_zones;
-    PaintVisual paint;
-    LightVisual light;
-    TerrainVisualFrame frame;
-    PaintClouds *clouds;
-};
 
 static char *compatible_source(const char *source) {
     size_t n=strlen(source)+1;
@@ -299,15 +224,20 @@ static bool update_shadow_projection(ShadowCascade *c,const double target[3],con
     qlcg_unit3(f);
     float *r=c->right,u[3];
     if(rotate) {
-        /* 延续光源右轴，避免正午翻转 */
-        float along=qlcg_dot3(r,f);
-        for(int i=0;i<3;i++) r[i]-=along*f[i];
-        if(!c->valid||qlcg_dot3(r,r)<.25f) {
-            float up[3]={0,1,0};
-            if(fabsf(f[1])>.97f) { up[1]=0;up[2]=1; }
-            qlcg_cross3(f,up,r);
+        /* 非天顶保持水平右轴 */
+        if(fabsf(f[1])<=.96f) {
+            float up[3]={0,1,0},hr[3];
+            qlcg_cross3(f,up,hr);qlcg_unit3(hr);
+            if(c->valid&&qlcg_dot3(hr,r)<0.0f) for(int i=0;i<3;i++) hr[i]=-hr[i];
+            memcpy(r,hr,sizeof(hr));
+        }else{
+            float along=qlcg_dot3(r,f);
+            for(int i=0;i<3;i++) r[i]-=along*f[i];
+            if(!c->valid||qlcg_dot3(r,r)<.25f) {
+                float up[3]={0,0,1};qlcg_cross3(f,up,r);
+            }
+            qlcg_unit3(r);
         }
-        qlcg_unit3(r);
     }
     qlcg_cross3(r,f,u);
 
@@ -568,6 +498,7 @@ static void render_shadow_cascade(TerrainRenderer *tr,const RegionData *reg,cons
     }
     glUseProgram(l->building);
     glUniformMatrix4fv(qlcg_gl_uniform(l->building,"uMVP"),1,GL_FALSE,vp);
+    glUniform1i(qlcg_gl_uniform(l->building,"uRelative"),0);
     qlcg_terrain_settlement_draw(tr,reg,reg->stream->world,&frustum,l->building,true);
 }
 
@@ -601,7 +532,7 @@ static void light_render(TerrainRenderer *tr,const RegionData *reg,const Terrain
         double near_target[3]={anchor[0]+f->camera[0],f->camera[1],anchor[2]+f->camera[2]};
         double far_target[3]={near_target[0],near_target[1]+8.0,near_target[2]};
         bool far_projection=update_shadow_projection(&l->distant,far_target,anchor,sun,rebased,radius,8,4,.002f,SHADOW_SIZE);
-        bool near_projection=update_shadow_projection(&l->nearby,near_target,anchor,sun,rebased,SHADOW_NEAR_HALF,2,2,.0004f,SHADOW_SIZE);
+        bool near_projection=update_shadow_projection(&l->nearby,near_target,anchor,sun,rebased,SHADOW_NEAR_HALF,2,2,.00012f,SHADOW_SIZE);
         bool scene_dirty=l->revision!=reg->stream->revision||l->props!=tr->props_revision||l->mesh!=tr->mesh_version||
             l->settlements!=settlements||resized||l->vegetation!=tr->props_distance||
             l->detail!=tr->props_detail_distance||l->form!=tr->props_form;
@@ -652,7 +583,7 @@ bool qlcg_visual_paint_target_ready(TerrainRenderer *tr,int width,int height,int
     glBindFramebuffer(GL_FRAMEBUFFER,output);glBindTexture(GL_TEXTURE_2D,texture);glActiveTexture(active);
     return ready;
 }
-static void paint_boundary_prepare(TerrainRenderer *tr,const RegionData *reg) {
+void qlcg_visual_paint_boundary_prepare(TerrainRenderer *tr,const RegionData *reg) {
     PaintVisual *p=&tr->visual->paint;const RegionStream *st=reg->stream;
     if(!st||!tr->chunks)return;
     unsigned char cells[QLCG_STREAM_CAP]={0},flags[QLCG_STREAM_CAP]={0};
@@ -695,8 +626,8 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
     memset(f,0,sizeof(*f));
     f->settings=s;f->sky=*sky;f->weather=*weather;
     f->grass_wind = tr->weather_visual.grass_wind;
-    memcpy(f->camera,camera,sizeof(f->camera));memcpy(f->vp,vp,sizeof(f->vp));
-    f->fog[0]=fog_near;f->fog[1]=fog_far;f->clip_far=clip_far;f->time=time;f->underwater=underwater;
+    memcpy(f->camera,camera,sizeof(f->camera));memcpy(f->vp,vp,sizeof(f->vp));memcpy(f->rel_vp,vp,sizeof(f->rel_vp));
+    f->fog[0]=fog_near;f->fog[1]=fog_far;f->clip_near=0.15f;f->clip_far=clip_far;f->time=time;f->underwater=underwater;
     GLint viewport[4],output;
     if (tr->reflection_pass) {
         const WaterReflection *target=&tr->reflection_targets[tr->reflection_pass-1];
@@ -711,7 +642,7 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
     if(!tr->visual) return;
     PaintVisual *p=&tr->visual->paint;
     if(s->scroll_style) f->paint=paint_init(p);
-    if(f->paint&&(!tr->reflection_pass||!p->boundary))paint_boundary_prepare(tr,reg);
+    if(f->paint&&(!tr->reflection_pass||!p->boundary))qlcg_visual_paint_boundary_prepare(tr,reg);
     if(f->paint)qlcg_paint_uniforms(&f->colors,s->scroll_palette,f->sky.tint,f->sky.daylight,
         fmaxf(f->weather.rain,tr->rain_override),
         s->weather_atmosphere?qlcg_clampf((1-f->weather.fog)*1.15f,0,1):0,
@@ -727,7 +658,7 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
         if(ready) {
             tr->msaa_active=p->ms_fbo!=0;qlcg_metrics.samples=p->samples;
             p->output=output;memcpy(p->viewport,viewport,sizeof(viewport));p->drawing=true;
-            glGetIntegerv(GL_DEPTH_FUNC,&p->depth_func);glDepthFunc(GL_LEQUAL);
+            glGetIntegerv(GL_DEPTH_FUNC,&p->depth_func);glDepthFunc(GL_LESS);
             glBindFramebuffer(GL_FRAMEBUFFER,p->ms_fbo?p->ms_fbo:p->fbo);
             glViewport(0,0,f->width,f->height);glDepthMask(GL_TRUE);
             glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -737,6 +668,12 @@ void qlcg_visual_begin(TerrainRenderer *tr,const RegionData *reg,const GameSetti
         }
     }
     tr->visual->frame=*f;
+}
+
+void qlcg_visual_set_clip_near(TerrainRenderer *tr, TerrainVisualFrame *frame, float clip_near) {
+    if(clip_near<=0.0f) return;
+    if(frame) frame->clip_near=clip_near;
+    if(tr&&tr->visual) tr->visual->frame.clip_near=clip_near;
 }
 
 GLuint qlcg_visual_target(const TerrainRenderer *tr,const TerrainVisualFrame *frame,GLint viewport[4]) {
@@ -1050,7 +987,8 @@ void qlcg_visual_end(TerrainRenderer *tr) {
     glUniform2f(p->edge_loc[PE_PROJECTION],tan_half*p->width/p->height,tan_half);
     glUniform1i(p->edge_loc[PE_PALETTE],f->settings->scroll_palette);
     glUniform2f(p->edge_loc[PE_TEXEL],1.0f/p->width,1.0f/p->height);
-    glUniform2f(p->edge_loc[PE_CLIPRANGE],0.15f,f->clip_far);
+    float clip_near=f->clip_near>0.0f?f->clip_near:0.15f;
+    glUniform2f(p->edge_loc[PE_CLIPRANGE],clip_near,f->clip_far);
     glUniform2f(p->edge_loc[PE_EDGERANGE],6*CHUNK_SIZE,8*CHUNK_SIZE);
     glUniform1f(p->edge_loc[PE_STRENGTH],f->settings->scroll_ink);
     glUniform1f(p->edge_loc[PE_WASH],0.56f);

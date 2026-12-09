@@ -1,5 +1,5 @@
 #include "terrain_caves.h"
-#include "systems/world/world_caves.h"
+#include "systems/world/caves/world_caves.h"
 #include "core/math_util.h"
 #include <math.h>
 

@@ -1,10 +1,10 @@
 #ifndef QLCG_ATLAS_VIEW_H
 #define QLCG_ATLAS_VIEW_H
 
-#include "../core/config.h"
-#include "../systems/world/planet_macro.h"
-#include "../ui/ui_core.h"
-#include "../systems/world/astronomy_eclipses.h"
+#include "core/config.h"
+#include "systems/world/planet_macro.h"
+#include "ui/ui_core.h"
+#include "systems/world/astronomy/astronomy_eclipses.h"
 
 struct AtlasTileCache;
 struct AtlasVegetation;
@@ -46,7 +46,9 @@ typedef struct {
     struct AtlasCaves *cave_marks;
     struct AtlasRiverCache *river_cache;
     struct AtlasWaterCache *water_cache;
-    bool               tiles_off;   /* 调试：关闭细节瓦片做 A/B */
+#if defined(QLCG_DEV_TOOLS) || defined(QLCG_TEST_HOOKS)
+    bool               tiles_off;
+#endif
 
     PlanetView         planet_view;
     bool               sat_mode;

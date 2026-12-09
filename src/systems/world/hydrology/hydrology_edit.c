@@ -3,7 +3,7 @@
 /* 编辑仅校验给定节点 */
 #include "hydrology_edit.h"
 #include "hydrology_archive.h"
-#include "../surface_internal.h"
+#include "systems/world/surface/surface_sample.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>

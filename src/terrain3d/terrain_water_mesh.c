@@ -1,7 +1,7 @@
 #include "terrain_water_mesh.h"
-#include "systems/world/cave_water.h"
+#include "systems/world/caves/cave_water.h"
 #include "terrain_ice_cells.h"
-#include "systems/world/surface_internal.h"
+#include "systems/world/surface/surface_sample.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stddef.h>

@@ -1,0 +1,9 @@
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+465, QLCG_BMAT_PLASTER}, /* item_roofs_precastslab_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+466, QLCG_BMAT_METAL}, /* item_roofs_standingseam_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+994, QLCG_BMAT_BAMBOO}, /* item_roofs_upland0tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+995, QLCG_BMAT_THATCH}, /* item_roofs_upland1tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+996, QLCG_BMAT_WOOD}, /* item_roofs_upland3tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+997, QLCG_BMAT_TILE}, /* item_roofs_upland4tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+998, QLCG_BMAT_TILE}, /* item_roofs_upland6tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+999, QLCG_BMAT_METAL}, /* item_roofs_upland7tile_1 */
+    {QLCG_BUILDING_ITEM_GENERATED_BASE+1072, QLCG_BMAT_CLOTH}, /* item_roofs_fuqin0cover_1 */

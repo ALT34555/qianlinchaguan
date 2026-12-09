@@ -54,6 +54,7 @@ bool qlcg_doll_types_load(const char *path,char *error,size_t cap);
 bool qlcg_doll_types_validate(const char *path,char *error,size_t cap);
 int qlcg_doll_types_load_dir(const char *path);
 int qlcg_doll_type_count(void);
+uint64_t qlcg_doll_types_revision(void);
 const QlcgDollType *qlcg_doll_type(const char *id);
 const QlcgDollType *qlcg_doll_type_for(int role,uint32_t resident_id);
 const QlcgDollType *qlcg_doll_profession(QlcgDollProfessionGroup group,unsigned degree,int role,int grade,uint32_t id);

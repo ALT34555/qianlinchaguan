@@ -1,5 +1,5 @@
 #include "build_internal.h"
-#include "systems/world/world_town.h"
+#include "systems/world/settlement/world_town.h"
 #include "systems/world/world_infinite.h"
 #include <limits.h>
 #include <math.h>

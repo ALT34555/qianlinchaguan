@@ -2,7 +2,7 @@
 #define QLCG_DOLL_AFFORDANCE_H
 
 #include "doll_watch.h"
-#include "../world/planet_macro.h"
+#include "systems/world/planet_macro.h"
 
 struct QlcgDollLifeCamp;
 struct QlcgDollLifeResident;
@@ -48,12 +48,12 @@ typedef struct {
 
 typedef struct {
     int32_t cx, cz;
-    float x, z, half_x, half_z,yaw;
+    float x,z,half_x,half_z,yaw,cos_yaw,sin_yaw;
 } QlcgNavObstacle;
 
 typedef struct {
     int32_t to_chunk;
-    float x, z;
+    float x,z,step_cost;
 } QlcgNavPortal;
 
 typedef struct {
@@ -90,6 +90,7 @@ float qlcg_camp_wrap_dx(const MacroWorld *w, float dx);
 void qlcg_camp_nav_free(QlcgCampNavCache *nav);
 QlcgCampNavCache *qlcg_camp_nav_sync(const MacroWorld *w, const TerritoryFaction *f,
                                      struct QlcgDollLifeCamp *camp);
+int qlcg_camp_nav_find_chunk(const QlcgCampNavCache *nav, int cx, int cz);
 void qlcg_camp_nav_clear_usage(QlcgCampNavCache *nav);
 bool qlcg_camp_nav_mark_used(QlcgCampNavCache *nav, int slot_idx, uint32_t owner_id);
 void qlcg_camp_nav_release_slot(QlcgCampNavCache *nav,int slot_idx,uint32_t owner_id);

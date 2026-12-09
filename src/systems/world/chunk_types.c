@@ -1,7 +1,7 @@
 #include "chunk_types.h"
-#include "precip.h"
-#include "../../core/math_util.h"
-#include "../../core/i18n.h"
+#include "systems/world/climate/precip.h"
+#include "core/math_util.h"
+#include "core/i18n.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -245,25 +245,19 @@ const char *qlcg_chunk_type_description(const ChunkTypeDef *def) {
     return chunk_localized_text(def, "desc", def->desc);
 }
 
-/* 权重平滑 */
-static float smooth_step(float a, float b, float v) {
-    float t = qlcg_clampf((v - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 /* 取最大权重：1岩 2土 3盐碱 4沙 5砾 */
 static int land_material(float temp, float aridity, float relief, float slope, float relative) {
     float exposure = 0.28f + slope * 0.7f
                    + qlcg_clampf((relief - 3.0f) / 20.0f, 0.0f, 1.0f) * 0.18f
                    + qlcg_clampf(relative / 3.0f, 0.0f, 1.0f) * 0.05f;
-    float rock   = smooth_step(0.50f, 0.78f, exposure);
+    float rock   = qlcg_smoothf(0.50f, 0.78f, exposure);
     float rest   = 1.0f - rock;
     /* 越干越沙，中等干旱积盐，湿润成土，坡地出砾 */
-    float sand   = rest * (1.0f - smooth_step(0.22f, 0.50f, aridity));
-    float saline = (rest - sand) * smooth_step(0.45f, 0.72f, aridity)
-                   * (1.0f - smooth_step(0.95f, 1.30f, aridity));
-    float gravel = (rest - sand - saline) * smooth_step(0.30f, 0.60f, exposure)
-                   * (1.0f - smooth_step(0.60f, 1.00f, aridity));
+    float sand   = rest * (1.0f - qlcg_smoothf(0.22f, 0.50f, aridity));
+    float saline = (rest - sand) * qlcg_smoothf(0.45f, 0.72f, aridity)
+                   * (1.0f - qlcg_smoothf(0.95f, 1.30f, aridity));
+    float gravel = (rest - sand - saline) * qlcg_smoothf(0.30f, 0.60f, exposure)
+                   * (1.0f - qlcg_smoothf(0.60f, 1.00f, aridity));
     float soil   = rest - sand - saline - gravel;
     /* 冰封带：沙转岩砾，土与盐碱让位 */
     if (temp < -8.0f) {

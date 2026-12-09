@@ -1,10 +1,10 @@
 /* 触屏虚拟键：左摇杆 + 右三动作键，对齐 base */
 #include "ui_touch.h"
-#include "../app/app_state.h"
+#include "app/app_state.h"
 #include "ui_sprite.h"
 #include "ui_widgets.h"
-#include "../core/math_util.h"
-#include "../core/game_settings.h"
+#include "core/math_util.h"
+#include "core/game_settings.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

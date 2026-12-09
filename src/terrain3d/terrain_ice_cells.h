@@ -3,7 +3,7 @@
 #define QLCG_TERRAIN_ICE_CELLS_H
 
 #include "terrain_types.h"
-#include "../systems/world/ice_runtime.h"
+#include "systems/world/ecology/ice_runtime.h"
 
 /* 任一角水深超过 2cm */
 static inline bool qlcg_cell_is_wet(const RegionData *reg, int x, int z) {

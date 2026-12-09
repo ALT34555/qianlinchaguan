@@ -6,9 +6,9 @@
 #include "ui/ui_sprite.h"
 #include "ui/ui_scroll.h"
 #include "systems/dolls/doll_family.h"
-#include "systems/dolls/doll_caravan.h"
-#include "systems/world/faction_naming.h"
-#include "systems/world/world_culture.h"
+#include "systems/operations/ops_caravan.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/civilization/world_culture.h"
 #include "systems/world/world_infinite.h"
 #include "terrain3d/terrain_dolls.h"
 #include <stdlib.h>
@@ -16,7 +16,7 @@
 static const float inspect_reach=QLCG_DOLL_INTERACT_REACH;
 
 static bool can_inspect(void) {
-    return g_app.screen==SCREEN_IN_GAME&&g_app.view_mode==VIEW_MODE_TERRAIN&&g_app.world&&g_app.region&&
+    return g_app.screen==SCREEN_IN_GAME&&g_app.view_mode==VIEW_MODE_3D&&g_app.world&&g_app.region&&
         !g_app.esc_paused&&!g_app.settings_in_drawer&&!g_app.chat_open&&
         !game_inventory_modal()&&!g_app.touch_layout_edit&&!g_app.terrain.seat.pose&&!settings_confirm_active();
 }
@@ -66,7 +66,7 @@ static void load_name_drafts(const QlcgDollLifeResident *r) {
 }
 
 bool game_doll_panel_open(void) {
-    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_TERRAIN && selected();
+    return g_app.screen==SCREEN_IN_GAME && g_app.view_mode==VIEW_MODE_3D && selected();
 }
 
 bool game_doll_panel_close(void) {
@@ -93,7 +93,7 @@ bool game_doll_panel_self(void) {
     TerrainDollRef ref;
     const QlcgDollLifeResident *r=app_doll_controlled_resident();
     if (!r || !app_doll_controlled(&ref) || !g_app.region) return false;
-    g_app.esc_paused=false;g_app.view_mode=VIEW_MODE_TERRAIN;
+    g_app.esc_paused=false;g_app.view_mode=VIEW_MODE_3D;
     g_app.doll_panel.world=g_app.world;g_app.doll_panel.region=g_app.region;g_app.doll_panel.resident=ref;
     page=DOLL_STATUS;
     load_name_drafts(r);

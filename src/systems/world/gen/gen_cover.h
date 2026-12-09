@@ -2,7 +2,7 @@
 #ifndef QLCG_GEN_COVER_H
 #define QLCG_GEN_COVER_H
 
-#include "../planet_macro.h"
+#include "systems/world/planet_macro.h"
 #include <stdint.h>
 
 /* 七种基础材质的权重 */

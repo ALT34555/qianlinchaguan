@@ -3,6 +3,7 @@
 
 #include "config.h"
 #include "input_bind.h"
+#include "binary.h"
 
 /* 玩家档案配置（对齐 PlayerProf */
 typedef struct {
@@ -22,99 +23,82 @@ typedef enum { DISPLAY_PRESET_DEFAULT, DISPLAY_PRESET_DETAILED, DISPLAY_PRESET_M
 typedef enum { WINDOW_DECORATED, WINDOW_BORDERLESS, WINDOW_FULLSCREEN } WindowMode;
 typedef enum { GPU_DEFAULT, GPU_DISCRETE, GPU_INTEGRATED } RenderDevice;
 
-/* 全局游戏设置（对齐 GameSettin */
-typedef struct {
+/* 全局游戏设置 */
+typedef struct GameSettings {
+    /* 档案 */
     PlayerProfile     profile;
     char              ren_ming[256];
     MeasurementSystem measurement_system;
 
-    /* 界面设置 */
+    /* 界面 */
     ThemeMode         theme;
     bool              show_top_bar;
     CrosshairStyle    crosshair;
     bool              profile_palette_to_ui;
+    uint32_t          interface_main_color;
+    uint32_t          interface_trim_color;
+    char              font_id[96];
+    char              locale[32];
     float             ui_scale;
+    float             text_scale;
+    float             hidpi_scale;
+    float             safe_x;
+    float             safe_y;
+    bool              reduce_motion;
+    bool              status_feedback;
+    bool              scroll_style;
+    int               scroll_palette;
+    float             scroll_pigment;
+    float             scroll_ink;
+    float             scroll_line_width;
+    WindowMode        window_mode;
+    char              resolution[16];
+    ViewMode          view_mode;
+    CameraView        camera_view;
+    CharacterStatusMode character_status;
+    bool              click_indicator;
+    bool              aim_highlight;
+    bool              damage_numbers;
+    bool              gameplay_hints;
 
-    /* 图像与自然物理设置 */
+    /* 图像 */
+    RenderDevice      render_device;
     GraphicsPreset    graphics_preset;
     int               fov;
     int               render_distance;
+    int               shadow_distance;
+    int               plant_detail_distance;
     int               vegetation_distance;
     VegetationForm    vegetation_form;
     int               dense_vegetation;
     int               frame_rate;
     bool              antialias;
     bool              water_reflections;
+    bool              mirror_reflections;
+    bool              water_mist;
     bool              water_waves;
     bool              particles;
     bool              weather_atmosphere;
     bool              decorative_clouds;
     bool              natural_physics;
-    bool              status_feedback;
-
-    /* 视图偏好，世界态见SaveSlotInfo */
-    ViewMode          view_mode;
-
-    /* 须置于末尾，旧settings.bin前缀才对 */
-    float             safe_x;      /* 左右安全区，占宽度百分比 */
-    float             safe_y;      /* 上下安全区，占高度百分比 */
-    float             text_scale;  /* 文字缩放倍数 */
-    bool              reduce_motion; /* 简化界面过渡效果 */
-
-    /* 输入绑定；magic 标识旧存档未初始化区 */
-    uint32_t          binds_magic;
-    QlBind            binds[ACT_COUNT];
-
-    /* 界面独立配色：仅当「将偏好色应用到界面」关闭时生效 */
-    uint32_t          interface_main_color;
-    uint32_t          interface_trim_color;
-
-    /* 字体 id，尾部扩容不挪前序偏移 */
-    char              font_id[96];
-
-    /* 追加项；旧存档读不到则取默认 */
-    bool              mirror_reflections;
-    char              resolution[16];      /* "auto" 或 "1280x720" */
-    char              locale[32];          /* 界面语言代码 */
-
-    /* 触屏与虚拟按键 */
-    bool              touch_controls;      /* 游戏内显示摇杆与动作键 */
-    int               joystick_style;      /* 摇杆形态 0 = jxqy（暂只实现这一种） */
-    float             touch_opacity;       /* 虚拟按键透明度 0.1 ~ 1.0 */
-
-    /* 高分屏适配：窗口整体放大倍率 1/2/4 */
-    float             hidpi_scale;   /* 新基准倍率，实际缩放为两倍 */
-
-    /* 虚拟按键落位：4项×(x%,y%,尺寸) */
-    float             touch_layout[QLCG_MOVE_LAYOUT_COUNT][3];
-
-    /* 视角反转：鼠标与手柄共用，追加在最末以兼容旧档案 */
-    bool              invert_look_x;
-    bool              invert_look_y;
-    bool              water_mist;
-    int               scroll_palette;
-    float             scroll_pigment;
-    float             scroll_ink;
-    float             scroll_line_width;
     bool              enhanced_lighting;
-    bool              scroll_style;
-    WindowMode        window_mode;
-    RenderDevice      render_device;  /* Windows 按程序路径保存 */
-    float             touch_action_layout[QLCG_ACTION_LAYOUT_COUNT][3];
-    CameraView          camera_view;
-    CharacterStatusMode character_status;
-    bool              click_indicator;
-    bool              aim_highlight;
-    bool              damage_numbers;
-    bool              gameplay_hints;
-    int               shadow_distance;
-    int               plant_detail_distance;
     bool              ambient_wind;
     bool              ambient_grass;
+
+    /* 触控 */
+    bool              touch_controls;
+    int               joystick_style;
+    float             touch_opacity;
+    float             touch_layout[QLCG_MOVE_LAYOUT_COUNT][3];
+    float             touch_action_layout[QLCG_ACTION_LAYOUT_COUNT][3];
+    bool              invert_look_x;
+    bool              invert_look_y;
+
+    /* 键位 */
+    QlBind            binds[ACT_COUNT];
 } GameSettings;
 
-#define QLCG_BINDS_MAGIC 0xB1AD0001u
-#define QLCG_SETTINGS_MAGIC    "QLCGST16"
+#define QLCG_SETTINGS_MAGIC    "QLCGST17"
 #define QLCG_MAX_VEGETATION_DENSITY 9
 #define QLCG_DEFAULT_SHADOW_DISTANCE 4
 
@@ -136,6 +120,9 @@ bool         qlcg_settings_write(const char *path, const GameSettings *s);
 bool         qlcg_save_settings_disk(const GameSettings *s);
 /* 对齐 base 默认触屏布局 */
 void         qlcg_touch_layout_default(GameSettings *s);
+void         qlcg_fields_profile(QlCodec *io, PlayerProfile *s);
+void         qlcg_fields_bind(QlCodec *io, QlBind *s);
+void         qlcg_fields_settings(QlCodec *io, GameSettings *s);
 const char  *qlcg_graphics_preset_name(GraphicsPreset p);
 const char  *qlcg_veg_form_name(VegetationForm f);
 const char  *qlcg_crosshair_name(CrosshairStyle c);

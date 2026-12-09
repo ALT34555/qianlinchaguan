@@ -1,7 +1,7 @@
 /* 高度包络：三档列数×七档尺度对数插值，按活动度收敛 */
 #include "gen_height.h"
-#include "../../../core/config.h"
-#include "../../../core/math_util.h"
+#include "core/config.h"
+#include "core/math_util.h"
 #include <math.h>
 
 #define GEN_HEIGHT_BASE 3800.0f

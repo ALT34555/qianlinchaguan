@@ -71,8 +71,7 @@ static void clear_uniforms(void) {
     memset(s_uni,0,sizeof(s_uni));
 }
 GLint qlcg_gl_uniform(GLuint prog,const char *name) {
-    uint32_t hash=2166136261u;
-    for(const unsigned char *c=(const unsigned char*)name;*c;c++)hash=(hash^*c)*16777619u;
+    uint32_t hash=qlcg_fnv1a_str(QLCG_FNV1A_OFFSET,name);
     hash^=prog*0x9e3779b9u;int empty=-1;
     for(int probe=0;probe<4096;probe++) {
         int i=(hash+probe)&4095;UniEntry *entry=s_uni+i;

@@ -1,6 +1,6 @@
 #include "app_state.h"
-#include "systems/world/astronomy_events.h"
-#include "systems/world/astronomy_eclipses.h"
+#include "systems/world/astronomy/astronomy_events.h"
+#include "systems/world/astronomy/astronomy_eclipses.h"
 #include "terrain3d/sky_climate.h"
 static int notice_policy(int category) {
     return (g_app.world->astronomy_broadcast>>(category*2))&3;

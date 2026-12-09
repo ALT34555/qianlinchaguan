@@ -1,7 +1,7 @@
 /* 场景分辨率与多重采样抗锯齿 */
 #include "app/app_state.h"
-#include "../terrain3d/gl_loader.h"
-#include "../terrain3d/terrain_visual.h"
+#include "terrain3d/gl_loader.h"
+#include "terrain3d/terrain_visual.h"
 
 static GLuint s_fbo   = 0;
 static GLuint s_tex   = 0;

@@ -2,7 +2,7 @@
 #define QLCG_AMBIENT_GRASS_H
 
 #include "terrain_visual.h"
-#include "../systems/world/climate_season.h"
+#include "systems/world/climate/climate_season.h"
 
 #define QLCG_GRASS_RANK_SPAN 0.86f
 

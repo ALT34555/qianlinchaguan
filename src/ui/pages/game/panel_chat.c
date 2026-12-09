@@ -165,7 +165,7 @@ UiRect game_chat_bounds(UiContext *ui, float *opacity) {
             fade = ui->reduce_motion ? (idle_ms < 30000.0f ? 1.0f : 0.0f)
                  : 1.0f - qlcg_smoothf(30000.0f, 30250.0f, idle_ms);
         }
-        if (g_app.view_mode == VIEW_MODE_ATLAS) bottom -= game_atlas_detail_height(ui);
+        if (g_app.view_mode == VIEW_MODE_2D) bottom -= game_atlas_detail_height(ui);
         r.h = fade > 0 ? fmaxf(0, bottom - r.y) * 0.5f : 0;
     }
     if (opacity) *opacity = fade;

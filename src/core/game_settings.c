@@ -1,4 +1,4 @@
-#include "systems/world/save_fields.h"
+#include "binary.h"
 #include "platform/platform.h"
 #include "game_settings.h"
 #include "math_util.h"
@@ -70,7 +70,6 @@ GameSettings qlcg_default_settings(void) {
     s.reduce_motion = false;
     s.click_indicator = false;
     s.gameplay_hints = true;
-    s.binds_magic = QLCG_BINDS_MAGIC;
     qlcg_binds_default(s.binds);
     s.interface_main_color = 0xCB3A56u;
     s.interface_trim_color = 0x5D3F51u;
@@ -199,6 +198,106 @@ void qlcg_touch_layout_default(GameSettings *s) {
     memcpy(s->touch_action_layout, actions, sizeof(actions));
 }
 
+static void settings_locale_fields(QlCodec *io, char *code, size_t capacity) {
+    if (!io->reading && memchr(code, '\0', capacity)) qlcg_i18n_migrate_code(code);
+    qlcg_io_string(io, code, capacity);
+    if (io->reading && io->ok) qlcg_i18n_migrate_code(code);
+}
+
+void qlcg_fields_profile(QlCodec *io, PlayerProfile *s) {
+    qlcg_io_string(io, s->name, 256);
+    s->height_cm = (int)qlcg_io_i32(io, (int32_t)s->height_cm);
+    s->main_color = (uint32_t)qlcg_io_uint(io, (uint64_t)s->main_color, 4);
+    s->trim_color = (uint32_t)qlcg_io_uint(io, (uint64_t)s->trim_color, 4);
+}
+
+void qlcg_fields_bind(QlCodec *io, QlBind *s) {
+    s->key = (uint16_t)qlcg_io_uint(io, (uint64_t)s->key, 2);
+    s->mods = (uint8_t)qlcg_io_uint(io, (uint64_t)s->mods, 1);
+    s->mouse = (int8_t)qlcg_io_uint(io, (uint64_t)s->mouse, 1);
+    s->pad = (int8_t)qlcg_io_uint(io, (uint64_t)s->pad, 1);
+    s->touch = (int8_t)qlcg_io_uint(io, (uint64_t)s->touch, 1);
+}
+
+void qlcg_fields_settings(QlCodec *io, GameSettings *s) {
+    /* 档案 */
+    qlcg_fields_profile(io, &s->profile);
+    qlcg_io_string(io, s->ren_ming, 256);
+    s->measurement_system = (MeasurementSystem)qlcg_io_i32(io, (int32_t)s->measurement_system);
+
+    /* 界面 */
+    s->theme = (ThemeMode)qlcg_io_i32(io, (int32_t)s->theme);
+    s->show_top_bar = qlcg_io_bool(io, s->show_top_bar);
+    s->crosshair = (CrosshairStyle)qlcg_io_i32(io, (int32_t)s->crosshair);
+    s->profile_palette_to_ui = qlcg_io_bool(io, s->profile_palette_to_ui);
+    s->interface_main_color = (uint32_t)qlcg_io_uint(io, (uint64_t)s->interface_main_color, 4);
+    s->interface_trim_color = (uint32_t)qlcg_io_uint(io, (uint64_t)s->interface_trim_color, 4);
+    qlcg_io_string(io, s->font_id, 96);
+    settings_locale_fields(io, s->locale, sizeof(s->locale));
+    s->ui_scale = qlcg_io_f32(io, s->ui_scale);
+    s->text_scale = qlcg_io_f32(io, s->text_scale);
+    s->hidpi_scale = qlcg_io_f32(io, s->hidpi_scale);
+    s->safe_x = qlcg_io_f32(io, s->safe_x);
+    s->safe_y = qlcg_io_f32(io, s->safe_y);
+    s->reduce_motion = qlcg_io_bool(io, s->reduce_motion);
+    s->status_feedback = qlcg_io_bool(io, s->status_feedback);
+    s->scroll_style = qlcg_io_bool(io, s->scroll_style);
+    s->scroll_palette = (int)qlcg_io_i32(io, s->scroll_palette);
+    s->scroll_pigment = qlcg_io_f32(io, s->scroll_pigment);
+    s->scroll_ink = qlcg_io_f32(io, s->scroll_ink);
+    s->scroll_line_width = qlcg_io_f32(io, s->scroll_line_width);
+    int mode = qlcg_io_i32(io, s->window_mode);
+    s->window_mode = mode >= WINDOW_DECORATED && mode <= WINDOW_FULLSCREEN ? (WindowMode)mode : WINDOW_DECORATED;
+    qlcg_io_string(io, s->resolution, 16);
+    s->view_mode = (ViewMode)qlcg_io_i32(io, (int32_t)s->view_mode);
+    int camera = qlcg_io_i32(io, s->camera_view), status = qlcg_io_i32(io, s->character_status);
+    s->camera_view = camera >= CAMERA_FIRST_PERSON && camera <= CAMERA_THIRD_PERSON ? (CameraView)camera : CAMERA_FIRST_PERSON;
+    s->character_status = status >= CHAR_STATUS_DETAILED && status <= CHAR_STATUS_HIDDEN ? (CharacterStatusMode)status : CHAR_STATUS_DETAILED;
+    s->click_indicator = qlcg_io_bool(io, s->click_indicator);
+    s->aim_highlight = qlcg_io_bool(io, s->aim_highlight);
+    s->damage_numbers = qlcg_io_bool(io, s->damage_numbers);
+    s->gameplay_hints = qlcg_io_bool(io, s->gameplay_hints);
+
+    /* 图像 */
+    s->graphics_preset = (GraphicsPreset)qlcg_io_i32(io, (int32_t)s->graphics_preset);
+    s->fov = (int)qlcg_io_i32(io, (int32_t)s->fov);
+    s->render_distance = (int)qlcg_io_i32(io, (int32_t)s->render_distance);
+    s->shadow_distance = qlcg_io_i32(io, s->shadow_distance);
+    s->plant_detail_distance = qlcg_io_i32(io, s->plant_detail_distance);
+    s->vegetation_distance = (int)qlcg_io_i32(io, (int32_t)s->vegetation_distance);
+    s->vegetation_form = (VegetationForm)qlcg_io_i32(io, (int32_t)s->vegetation_form);
+    s->dense_vegetation = (int)qlcg_io_i32(io, (int32_t)s->dense_vegetation);
+    s->frame_rate = (int)qlcg_io_i32(io, (int32_t)s->frame_rate);
+    s->antialias = qlcg_io_bool(io, s->antialias);
+    s->water_reflections = qlcg_io_bool(io, s->water_reflections);
+    s->mirror_reflections = qlcg_io_bool(io, s->mirror_reflections);
+    s->water_mist = qlcg_io_bool(io, s->water_mist);
+    s->water_waves = qlcg_io_bool(io, s->water_waves);
+    s->particles = qlcg_io_bool(io, s->particles);
+    s->weather_atmosphere = qlcg_io_bool(io, s->weather_atmosphere);
+    s->decorative_clouds = qlcg_io_bool(io, s->decorative_clouds);
+    s->natural_physics = qlcg_io_bool(io, s->natural_physics);
+    s->enhanced_lighting = qlcg_io_bool(io, s->enhanced_lighting);
+    s->ambient_wind = qlcg_io_bool(io, s->ambient_wind);
+    s->ambient_grass = qlcg_io_bool(io, s->ambient_grass);
+
+    /* 触控 */
+    s->touch_controls = qlcg_io_bool(io, s->touch_controls);
+    s->joystick_style = (int)qlcg_io_i32(io, (int32_t)s->joystick_style);
+    s->touch_opacity = qlcg_io_f32(io, s->touch_opacity);
+    for (int i = 0; i < QLCG_MOVE_LAYOUT_COUNT; i++) {
+        for (int j = 0; j < 3; j++) s->touch_layout[i][j] = qlcg_io_f32(io, s->touch_layout[i][j]);
+    }
+    for (int i = 0; i < QLCG_ACTION_LAYOUT_COUNT; i++) {
+        for (int j = 0; j < 3; j++) s->touch_action_layout[i][j] = qlcg_io_f32(io, s->touch_action_layout[i][j]);
+    }
+    s->invert_look_x = qlcg_io_bool(io, s->invert_look_x);
+    s->invert_look_y = qlcg_io_bool(io, s->invert_look_y);
+
+    /* 键位 */
+    for (int i = 0; i < ACT_COUNT; i++) qlcg_fields_bind(io, &s->binds[i]);
+}
+
 static bool read_settings(const char *path,GameSettings *out) {
     FILE *fp=qlcg_platform_fopen(path,"rb");
     if (!fp) return false;
@@ -267,11 +366,6 @@ void qlcg_load_settings_disk(GameSettings *s) {
         }
         if (sane) qlcg_i18n_migrate_code(tmp.locale);
         else snprintf(tmp.locale, sizeof(tmp.locale), "%s", s->locale[0] ? s->locale : "hans");
-    }
-    /* binds_magic 不符则整表重置为默认 */
-    if (tmp.binds_magic != QLCG_BINDS_MAGIC) {
-        tmp.binds_magic = QLCG_BINDS_MAGIC;
-        qlcg_binds_default(tmp.binds);
     }
     for (int i=0;i<ACT_COUNT;i++) {
         if (tmp.binds[i].key==0xE5 || tmp.binds[i].key==0xE7) {

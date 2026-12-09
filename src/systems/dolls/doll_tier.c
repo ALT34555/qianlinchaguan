@@ -1,7 +1,7 @@
 #include "doll_tier.h"
 #include "doll_family.h"
 #include "doll_affordance.h"
-#include "systems/world/surface_stream.h"
+#include "systems/world/surface/surface_stream.h"
 #include "systems/world/world_infinite.h"
 #include "core/math_util.h"
 #include <math.h>
@@ -46,11 +46,12 @@ bool qlcg_doll_tier_camp_standby(const QlcgDollTierView *view,const MacroWorld *
     if (s->atlas) return qlcg_doll_tier_atlas_inside(view,home,x,z);
     if (home!=view->view_world || !s->active) return false;
     float dx=qlcg_camp_wrap_dx(home,x-s->cam_x),dz=z-s->cam_z;
-    return hypotf(dx,dz)<=s->standby_radius_m+radius ||
-        hypotf(dx-10.f*s->velocity_x,dz-10.f*s->velocity_z)<=s->view_radius_m+radius;
+    return qlcg_dist_within(dx,dz,s->standby_radius_m+radius,true) ||
+        qlcg_dist_within(dx-10.f*s->velocity_x,dz-10.f*s->velocity_z,s->view_radius_m+radius,true);
 }
 
-int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home,float x,float z,float radius,bool standby) {
+int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home,float x,float z,
+                            float radius,bool standby,const float frustum_xz[6]) {
     const QlcgDollViewScope *s=view->scope;
     if (s->atlas) return -1;
     if (home!=view->view_world || !s->active) return DOLL_S5;
@@ -61,7 +62,7 @@ int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home
     for (int i=0;s->has_frustum && i<6;i++) {
         const float *p=s->frustum[i];
         float center=p[0]*(s->cam_x+dx-s->frustum_ox)+p[2]*(z-s->frustum_oz)+p[3];
-        float extent=radius*hypotf(p[0],p[2]);
+        float extent=radius*frustum_xz[i];
         if (center-extent< -4.f) inside=false;
         if (center+extent< -4.f) outside=true;
     }
@@ -76,14 +77,13 @@ int qlcg_doll_tier_camp_ring(const QlcgDollTierView *view,const MacroWorld *home
 }
 
 static QlcgDollRing spatial_ring(const QlcgDollTierView *view,const MacroWorld *place,
-        const QlcgDollLifeResident *r,float dx,float dz,float x,float z,bool in_view,
+        const QlcgDollLifeResident *r,float dx,float dz,float distance,float x,float z,bool in_view,
         bool focused,int shared_ring,float margin) {
     const QlcgDollViewScope *s=view->scope;
     bool indoors=r->indoor && !r->cave_feet;
     if (s->atlas && qlcg_doll_tier_atlas_inside(view,place,x,z)) return DOLL_S3;
     if (indoors) return DOLL_S5;
     if (place!=view->view_world) return DOLL_S5;
-    float distance=hypotf(dx,dz);
     if (s->atlas) return distance<=s->mid_radius_m*margin?DOLL_S4:DOLL_S5;
     if (!s->active) return DOLL_S5;
     if (focused || distance<=32.f*margin) return DOLL_S0;
@@ -94,7 +94,7 @@ static QlcgDollRing spatial_ring(const QlcgDollTierView *view,const MacroWorld *
     if (in_view && distance<=fminf(96.f,s->view_radius_m)*margin) return DOLL_S1;
     if (in_view && distance<=s->view_radius_m*margin) return DOLL_S2;
     if (shared_ring==DOLL_S3 || distance<=s->standby_radius_m*margin ||
-        hypotf(dx-10.f*s->velocity_x,dz-10.f*s->velocity_z)<=s->view_radius_m*margin ||
+        qlcg_dist_within(dx-10.f*s->velocity_x,dz-10.f*s->velocity_z,s->view_radius_m*margin,true) ||
         (r->moving && dx*sinf(r->yaw)+dz*cosf(r->yaw)<-.9f*distance)) return DOLL_S3;
     return distance<=s->mid_radius_m*margin?DOLL_S4:DOLL_S5;
 }
@@ -124,18 +124,18 @@ QlcgDollTierCandidate qlcg_doll_tier_candidate(const QlcgDollTierView *view,cons
     QlcgDollRef ref=qlcg_doll_ref(home,f?f->id:-1,r->id);
     bool interaction=qlcg_doll_ref_equal(&ref,&s->interaction);
     bool focused=interaction || qlcg_doll_ref_equal(&ref,&s->aim);
-    bool in_view=place==view->view_world && s->active && qlcg_doll_in_frustum(s,s->cam_x+dx,z);
     float distance=place==view->view_world?hypotf(dx,dz):INFINITY;
+    bool in_view=place==view->view_world && s->active && (!r->indoor || r->cave_feet) && distance<=s->view_radius_m*1.1f && qlcg_doll_in_frustum(s,s->cam_x+dx,z);
     bool loaded=place==view->view_world && s->active && distance<=s->standby_radius_m && s->region &&
         qlcg_region_chunk_at(s->region,s->cam_x+dx-s->region->center_x,z-s->region->center_z,NULL,NULL);
-    QlcgDollRing ring=spatial_ring(view,place,r,dx,dz,x,z,in_view,focused,shared_ring,1.f);
+    QlcgDollRing ring=spatial_ring(view,place,r,dx,dz,distance,x,z,in_view,focused,shared_ring,1.f);
     bool named=qlcg_doll_named(r),leader=f && r->id==f->leader_id;
     bool caravan=camp && (qlcg_doll_away(camp)&(1u<<r->slot));
     bool famous=qlcg_doll_levels(r).influence>=DOLL_REPUTATION_PUBLIC;
     bool important=leader || r->id==heir || (caravan && r->id==camp->caravan.leader_id) || diplomatically_important || famous;
     uint8_t base=base_tier(ring,own,named,important);
     if (r->tier_ready && ring>r->space_ring && !s->atlas &&
-        spatial_ring(view,place,r,dx,dz,x,z,in_view,focused,shared_ring,1.1f)==r->space_ring) {
+        spatial_ring(view,place,r,dx,dz,distance,x,z,in_view,focused,shared_ring,1.1f)==r->space_ring) {
         ring=(QlcgDollRing)r->space_ring;
         base=base_tier(ring,own,named,important);
     }
@@ -176,7 +176,15 @@ void qlcg_doll_tier_rank(QlcgDollTierCandidate *list,size_t count,double seconds
     if (!count) return;
     unsigned slots[DOLL_TIER_T9]={16,32,0,0,0,256};
     unsigned contacts[DOLL_TIER_T5]={0,0,8,16,32};
-    qsort(list,count,sizeof(*list),contact_order);
+    size_t recent=0;
+    for (size_t i=0;i<count;i++) if (list[i].contact_floor<DOLL_TIER_T5) {
+        if (i!=recent) {
+            QlcgDollTierCandidate candidate=list[i];
+            list[i]=list[recent];list[recent]=candidate;
+        }
+        recent++;
+    }
+    if (recent>1) qsort(list,recent,sizeof(*list),contact_order);
     for (size_t i=0;i<count;i++) {
         QlcgDollTierCandidate *e=list+i;
         unsigned tier=e->contact_floor;
@@ -196,13 +204,21 @@ void qlcg_doll_tier_rank(QlcgDollTierCandidate *list,size_t count,double seconds
             target++;
         }
         target=finer(target,e->floor);
-        if (!r->tier_ready || target<=r->sim_tier || (atlas && r->space_ring<DOLL_S3)) {
+        if (!r->tier_ready || target<=r->sim_tier || (atlas && r->space_ring<DOLL_S3) ||
+            (r->indoor && !r->cave_feet)) {
             if (!r->tier_ready || target<r->sim_tier) {
                 if (!r->placed && r->tier_ready && r->sim_tier>=DOLL_TIER_T7 && target<=DOLL_TIER_T5 && r->door_blend<=0) {
                     r->pending_visibility=e->visible;r->needs_placement=true;
                 }
                 r->decision_at=target>=DOLL_TIER_T6?(double)INT64_MIN:seconds;
                 r->motion_at=seconds;
+            } else if (target>r->sim_tier) {
+                r->decision_at=target>=DOLL_TIER_T6?(double)INT64_MIN:seconds;
+                if (target>=DOLL_TIER_T7) {
+                    r->seat_slot=r->home_slot=-1;
+                    r->nav_count=r->nav_index=0;
+                    r->door_blend=0;
+                }
             }
             r->sim_tier=target;r->demote_at=0;
         } else {
@@ -213,6 +229,7 @@ void qlcg_doll_tier_rank(QlcgDollTierCandidate *list,size_t count,double seconds
                 if (target>=DOLL_TIER_T7) {
                     r->seat_slot=r->home_slot=-1;
                     r->nav_count=r->nav_index=0;
+                    r->door_blend=0;
                 }
             }
         }

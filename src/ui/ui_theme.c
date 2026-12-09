@@ -1,6 +1,6 @@
 /* OKLab 混合配色，对齐 theme.ts */
 #include "ui_theme.h"
-#include "../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 
 static const QlColor QL_TRANSPARENT = {0.0f, 0.0f, 0.0f, 0.0f};

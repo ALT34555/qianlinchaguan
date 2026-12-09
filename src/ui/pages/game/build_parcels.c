@@ -1,6 +1,6 @@
 #include "build_internal.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/model/plant_material.h"
+#include "systems/model/plants/plant_material.h"
 #include "systems/dolls/doll_life.h"
 #include <math.h>
 #include <stdlib.h>

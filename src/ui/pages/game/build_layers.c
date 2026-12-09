@@ -1,6 +1,6 @@
 #include "build_workspace.h"
 #include "core/mesh_ray.h"
-#include "systems/world/surface_stream.h"
+#include "systems/world/surface/surface_stream.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,6 +1,6 @@
 /* 地形配方：沿地形窗口叠加高斯抬升/下沉 */
 #include "gen_recipes.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,34 +13,6 @@ typedef struct {
 } RecipeOp;
 
 typedef struct { int idx; float val; } RecipeCand;
-
-static float rand01(uint32_t *s) {
-    uint32_t t = (*s += 0x6D2B79F5u);
-    t = (t ^ (t >> 15)) * (t | 1u);
-    uint32_t a = t ^ (t >> 7);
-    uint32_t b = a * (t | 61u);
-    t = t ^ (t + b);
-    return (float)((double)(t ^ (t >> 14)) / 4294967296.0);
-}
-
-static void sph_point(float lon, float y, float out[3]) {
-    float r = sqrtf(fmaxf(0.0f, 1.0f - y * y));
-    out[0] = r * cosf(lon);
-    out[1] = y;
-    out[2] = r * sinf(lon);
-}
-
-static void cross3(const float a[3], const float b[3], float out[3]) {
-    out[0] = a[1] * b[2] - a[2] * b[1];
-    out[1] = a[2] * b[0] - a[0] * b[2];
-    out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-static void unit3(float v[3]) {
-    float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (n < 1e-9f) n = 1.0f;
-    v[0] /= n; v[1] /= n; v[2] /= n;
-}
 
 static int cmp_cand(const void *x, const void *y) {
     const RecipeCand *a = (const RecipeCand *)x, *b = (const RecipeCand *)y;
@@ -133,7 +105,7 @@ void qlcg_apply_recipes(MacroWorld *w) {
     for (int k = 0; k < count; k++) {
         float center[3];
         if (focus && focus_n > 0 && focus_area > 0.0f) {
-            float at = rand01(&rng) * (float)focus_area;
+            float at = qlcg_mulberry32_f(&rng) * (float)focus_area;
             int lo = 0, hi = focus_n - 1;
             while (lo < hi) {
                 int mid = (lo + hi) >> 1;
@@ -145,34 +117,34 @@ void qlcg_apply_recipes(MacroWorld *w) {
             center[1] = w->points[idx * 3 + 1];
             center[2] = w->points[idx * 3 + 2];
         } else {
-            float lon = rand01(&rng) * 6.2831853f;
-            float lat = asinf(qlcg_clampf(rand01(&rng) * 2.0f - 1.0f, -1.0f, 1.0f));
-            sph_point(lon, lat, center);
+            float lon = qlcg_mulberry32_f(&rng) * 6.2831853f;
+            float lat = asinf(qlcg_clampf(qlcg_mulberry32_f(&rng) * 2.0f - 1.0f, -1.0f, 1.0f));
+            qlcg_sphere_point(lon, lat, center);
         }
-        float a_lon = rand01(&rng) * 6.2831853f;
-        float a_lat = asinf(qlcg_clampf(rand01(&rng) * 2.0f - 1.0f, -1.0f, 1.0f));
+        float a_lon = qlcg_mulberry32_f(&rng) * 6.2831853f;
+        float a_lat = asinf(qlcg_clampf(qlcg_mulberry32_f(&rng) * 2.0f - 1.0f, -1.0f, 1.0f));
         float a_pt[3];
-        sph_point(a_lon, a_lat, a_pt);
+        qlcg_sphere_point(a_lon, a_lat, a_pt);
         float axis[3];
-        cross3(center, a_pt, axis);
-        unit3(axis);
+        qlcg_cross3(center, a_pt, axis);
+        qlcg_unit3_divide(axis);
         float side[3];
-        cross3(center, axis, side);
+        qlcg_cross3(center, axis, side);
         int arch = (w->opt.terrain_recipe == TERRAIN_ARCHIPELAGO);
-        float len_long = arch ? (0.05f + rand01(&rng) * 0.09f) : (0.12f + rand01(&rng) * 0.22f);
+        float len_long = arch ? (0.05f + qlcg_mulberry32_f(&rng) * 0.09f) : (0.12f + qlcg_mulberry32_f(&rng) * 0.22f);
         float amplitude;
         if (w->opt.terrain_recipe == TERRAIN_RIFT) {
-            amplitude = -150.0f - rand01(&rng) * 200.0f;
+            amplitude = -150.0f - qlcg_mulberry32_f(&rng) * 200.0f;
         } else {
             float sign = (k % 4 == 0) ? -1.0f : 1.0f;
-            amplitude = sign * (70.0f + rand01(&rng) * 240.0f);
+            amplitude = sign * (70.0f + qlcg_mulberry32_f(&rng) * 240.0f);
         }
         RecipeOp *op = &ops[op_count++];
         memcpy(op->center, center, sizeof(center));
         memcpy(op->axis, axis, sizeof(axis));
         memcpy(op->side, side, sizeof(side));
         op->len_long = len_long;
-        op->len_wide = len_long * (0.25f + rand01(&rng) * 0.35f);
+        op->len_wide = len_long * (0.25f + qlcg_mulberry32_f(&rng) * 0.35f);
         op->amplitude = amplitude;
     }
 

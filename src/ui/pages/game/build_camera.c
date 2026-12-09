@@ -2,8 +2,8 @@
 #include "terrain3d/terrain_settlement.h"
 #include "terrain3d/terrain_shader_common.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_town.h"
-#include "systems/world/model/plant_material.h"
+#include "systems/world/settlement/world_town.h"
+#include "systems/model/plants/plant_material.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

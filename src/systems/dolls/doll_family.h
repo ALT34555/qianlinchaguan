@@ -2,6 +2,7 @@
 #define QLCG_DOLL_FAMILY_H
 
 #include "doll_life.h"
+#include "systems/civilization/world_chronicle.h"
 #include "core/binary.h"
 
 typedef struct {
@@ -25,9 +26,9 @@ typedef struct {
 } QlcgDollFamilyTree;
 
 QlcgDollFamilyRef qlcg_doll_family_ref(const MacroWorld *home,const QlcgDollLifeResident *resident);
-bool qlcg_doll_family_same(QlcgDollFamilyRef a,QlcgDollFamilyRef b);
 const QlcgDollFamilyNode *qlcg_doll_family_node(const MacroWorld *root,QlcgDollFamilyRef ref);
 QlcgDollFamilyRef qlcg_doll_family_register(MacroWorld *home,int faction,QlcgDollLifeResident *resident);
+void qlcg_doll_chronicle_death(MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeResident *r,int64_t minute);
 bool qlcg_doll_family_birth(MacroWorld *home,int child_faction,QlcgDollLifeResident *child,
                             int mother_faction,QlcgDollLifeResident *mother);
 void qlcg_doll_family_sync(MacroWorld *home,const QlcgDollLifeResident *r);
@@ -36,7 +37,6 @@ bool qlcg_doll_family_visible(const MacroWorld *home,const QlcgDollLifeResident 
 bool qlcg_doll_family_tree(const MacroWorld *root,QlcgDollFamilyRef focus,QlcgDollFamilyTree *tree);
 void qlcg_doll_family_name(const QlcgDollFamilyNode *node,char *out,size_t size);
 uint64_t qlcg_doll_family_revision(void);
-void qlcg_doll_family_ref_fields(QlCodec *io,QlcgDollFamilyRef *ref);
 void qlcg_doll_family_write(QlCodec *io,const MacroWorld *home);
 void qlcg_doll_family_read(QlCodec *io,MacroWorld *home);
 bool qlcg_doll_family_reindex(MacroWorld *root,bool all_planes);

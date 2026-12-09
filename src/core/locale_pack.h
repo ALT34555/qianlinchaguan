@@ -2,7 +2,7 @@
 #define QLCG_LOCALE_PACK_H
 
 #include "i18n.h"
-#include "../systems/world/model/model_json.h"
+#include "json_dom.h"
 
 typedef struct {
     QlLocaleMeta meta;

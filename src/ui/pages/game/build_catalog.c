@@ -1,7 +1,7 @@
 #include "build_workspace.h"
 #include "systems/dolls/doll_life.h"
-#include "systems/world/model/plant_material.h"
-#include "systems/world/model/rocks/rock_def.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/rocks/rock_def.h"
 #include <math.h>
 #include <ctype.h>
 #include <string.h>
@@ -124,7 +124,8 @@ typedef struct {
 
 static bool catalog_available(const QlcgBuildingItem *item,int level) {
     if(!qlcg_building_item_available(item,level)) return false;
-    return item->category!=QLCG_ITEM_ROOF || qlcg_roof_tile_style(qlcg_roof_tile_material(item->handle))==item->handle;
+    return item->category!=QLCG_ITEM_ROOF || qlcg_roof_uses_source_mesh(item->handle) ||
+        qlcg_roof_tile_style(qlcg_roof_tile_material(item->handle))==item->handle;
 }
 
 static const ItemCatalog *item_catalog(int level) {
@@ -164,8 +165,10 @@ static const ItemCatalog *item_catalog(int level) {
 
 static BuildCard item_card(const QlcgBuildingItem *item) {
     if(item->category==QLCG_ITEM_ROOF) {
-        int material=qlcg_roof_tile_material(item->handle),base=qlcg_roof_tile_style(material);
-        return (BuildCard){.kind=CAT_MODEL,.value=base,.name=build_material_label(material),.model=qlcg_building_roof_sample(base)};
+        bool modeled=qlcg_roof_uses_source_mesh(item->handle);
+        int material=qlcg_roof_tile_material(item->handle);
+        return (BuildCard){.kind=CAT_MODEL,.value=item->handle,
+            .name=modeled?item->model.name:build_material_label(material),.model=qlcg_building_roof_sample(item->handle)};
     }
     return (BuildCard){.kind=CAT_MODEL,.value=item->handle,.name=item->model.name,.model=item->handle};
 }
@@ -205,7 +208,7 @@ static int compare_model_id(const void *key,const void *row) {
 static bool standalone_preset_door(const QlcgBuildingModel *model) {
     static const char *const covered[]={
         "",
-#include "systems/world/model/buildings/items/catalog_source_doors.inc"
+#include "systems/model/buildings/items/catalog_source_doors.inc"
     };
     return model->kind==QLCG_BUILDING_DOOR &&
         !bsearch(model->id,covered,sizeof(covered)/sizeof(*covered),sizeof(*covered),compare_model_id);

@@ -1,23 +1,12 @@
 /* planet_sphere */
 #include "planet_macro.h"
 #include "world_internal.h"
-#include "../../core/math_util.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
-
-void rotate_vec3(const float v[3], const float k[3], float a, float out[3]) {
-    float ca = cosf(a), sa = sinf(a);
-    float d = qlcg_dot3(k, v);
-    float cx[3];
-    qlcg_cross3(k, v, cx);
-    for (int i = 0; i < 3; ++i) {
-        out[i] = v[i] * ca + cx[i] * sa + k[i] * d * (1.0f - ca);
-    }
-    qlcg_unit3(out);
-}
 
 /* 构建球面网格与八邻域弧长 */
 void build_sphere_grid(MacroWorld *w) {

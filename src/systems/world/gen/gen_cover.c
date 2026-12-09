@@ -1,7 +1,7 @@
 /* 地表材质：七色+气候带+四季+斑驳 */
 #include "gen_cover.h"
 #include "gen_noise.h"
-#include "../../../core/math_util.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <string.h>
 
@@ -35,13 +35,8 @@ static const float TONE_GRAVEL[5][3] = {
     { 156, 158, 152 }, { 150, 149, 141 }, { 139, 134, 130 }, { 148, 138, 120 }, { 152, 134, 112 }
 };
 
-static float smooth01(float v) {
-    float t = qlcg_clampf(v, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 static float smooth_step(float a, float b, float v) {
-    return smooth01((v - a) / ((b - a) != 0.0f ? (b - a) : 1.0f));
+    return qlcg_smooth01f((v - a) / ((b - a) != 0.0f ? (b - a) : 1.0f));
 }
 
 void qlcg_cover_weights(float temperature, float aridity, float uplift, float slope,

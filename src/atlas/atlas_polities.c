@@ -1,8 +1,8 @@
 /* 舆图政体层级与地名避让 */
 #include "atlas_view.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_polity.h"
-#include "systems/world/faction_naming.h"
+#include "systems/civilization/world_polity.h"
+#include "systems/civilization/faction_naming.h"
 #include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>

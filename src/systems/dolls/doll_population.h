@@ -2,9 +2,12 @@
 #define QLCG_DOLL_POPULATION_H
 #include "doll_life.h"
 
-void qlcg_doll_buckets_jobs(QlcgDollLifeCamp *camp,uint8_t remaining[DOLL_SETTLEMENT_JOBS]);
-bool qlcg_doll_bucket_add(MacroWorld *w,const TerritoryFaction *f,QlcgDollLifeCamp *camp,
-                         QlcgDollLifeResident *r,int32_t day,uint32_t heir);
-void qlcg_doll_buckets_expand(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,int64_t minute);
-void qlcg_doll_buckets_day(MacroWorld *w,TerritoryFaction *f,QlcgDollLifeCamp *camp,int32_t day);
+typedef struct { uint8_t count[DOLL_AGE_BANDS][2]; } QlcgDollCampDemographics;
+
+unsigned qlcg_doll_age_band(double age_days);
+double qlcg_doll_age_band_days(unsigned band);
+uint32_t qlcg_doll_refill_identity(QlcgDollLifeCamp *camp,QlcgDollLifeResident *r,uint32_t seed);
+bool qlcg_doll_sample_demographics(QlcgDollCampDemographics *people,unsigned total,uint32_t *rng,QlcgDollLifeResident *r);
+bool qlcg_doll_refill_bucket(QlcgDollLifeCamp *camp,QlcgDollLifeResident *r,
+                             const QlcgDollPopulationBucket *bucket,uint32_t seed);
 #endif

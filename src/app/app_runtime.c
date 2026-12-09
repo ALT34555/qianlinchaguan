@@ -1,14 +1,15 @@
-#include "systems/world/cave_water.h"
-#include "systems/world/world_governance.h"
+#include "systems/world/caves/cave_water.h"
+#include "systems/civilization/world_governance.h"
 #include "app/app_state.h"
 #include "app/app_doll_control.h"
 #include "core/dev_tools.h"
-#include "systems/world/ice_runtime.h"
-#include "systems/world/climate_season.h"
+#include "systems/world/ecology/ice_runtime.h"
+#include "systems/world/climate/climate_season.h"
 #include "systems/civilization/civ_content.h"
 #include "systems/dolls/doll_ai.h"
 #include "systems/dolls/doll_life.h"
-#include "systems/world/model/buildings/items/items.h"
+#include "systems/operations/ops_hooks.h"
+#include "systems/model/buildings/items/items.h"
 
 static bool doll_atlas_contains(const void *context,const MacroWorld *place,double wx,double wz) {
     const AtlasRenderer *a=context;
@@ -45,6 +46,7 @@ static uint64_t atlas_doll_view_revision(const AtlasRenderer *a) {
 #include "platform/android/bridge.h"
 
 void app_shutdown(void) {
+    app_creator_job_cancel_and_join();
     game_build_close();
     app_doll_control_reset();
     app_set_mouse_lock(false);   /* 退出前还回光标与捕获 */
@@ -70,6 +72,8 @@ bool app_initialize(void) {
     inventory_items_reset();
     inventory_items_load_dir("userdata/mods/items");
     qlcg_doll_types_init();
+    qlcg_doll_register_world_hooks();
+    qlcg_ops_register_hooks();
     memset(&g_app, 0, sizeof(g_app));
     g_app.win_w = 1440;
     g_app.win_h = 840;
@@ -108,6 +112,7 @@ bool app_initialize(void) {
 }
 
 void app_update(float dt) {
+    app_creator_job_poll();
 #ifdef __ANDROID__
     char kind[32],path[2048],error[256];
     while(qlcg_android_document_poll(kind,sizeof(kind),path,sizeof(path),error,sizeof(error))) {
@@ -133,20 +138,19 @@ void app_update(float dt) {
             app_astra_advance(before);
             QlcgDollRef host={0};
             app_doll_controlled(&host);
-            bool atlas_open=g_app.view_mode==VIEW_MODE_ATLAS;
+            bool atlas_open=g_app.view_mode==VIEW_MODE_2D;
             qlcg_governance_atlas(atlas_open?&g_app.atlas:NULL,atlas_open?doll_atlas_contains:NULL);
-            qlcg_doll_life_prepare_frame(g_app.world);
             qlcg_world_update_artificial_for(g_app.world,g_app.clock.unix_ms,g_app.player_cx,g_app.player_cz,host);
             QlcgDollViewScope scope={.tiered=true,
                 .cam_x=(g_app.player_cx+.5f)*CHUNK_SIZE,.cam_z=(g_app.player_cz+.5f)*CHUNK_SIZE};
-            if (g_app.view_mode==VIEW_MODE_ATLAS) {
+            if (g_app.view_mode==VIEW_MODE_2D) {
                 const AtlasRenderer *atlas=&g_app.atlas;
                 scope.atlas=true;
                 scope.atlas_context=atlas;scope.atlas_contains=doll_atlas_contains;
                 scope.atlas_detail=atlas->last_vp_w>0 && calc_zoom_scale(atlas,g_app.world,atlas->last_vp_w)*CHUNK_SIZE>=12.f;
                 scope.view_revision=atlas_doll_view_revision(atlas);
             }
-            if (g_app.view_mode==VIEW_MODE_TERRAIN && g_app.region) {
+            if (g_app.view_mode==VIEW_MODE_3D && g_app.region) {
                 float sr=g_app.region->stream && g_app.region->stream->radius>0
                     ? (float)g_app.region->stream->radius*CHUNK_SIZE
                     : (float)g_app.settings.render_distance*CHUNK_SIZE;
@@ -195,7 +199,7 @@ void app_update(float dt) {
             g_app.terrain.wind_strength=.2f;
         }
 
-        if (!game_inventory_modal() && g_app.view_mode == VIEW_MODE_ATLAS &&
+        if (!game_inventory_modal() && g_app.view_mode == VIEW_MODE_2D &&
             g_app.world->opt.play_mode == PLAY_MODE_LEISURE) {
             int step_x = 0, step_z = 0;
             if (app_key_down(QL_KEY_LEFT)  || app_key_down('A')) step_x -= 1;
@@ -206,7 +210,7 @@ void app_update(float dt) {
                 g_app.player_cx += step_x;
                 g_app.player_cz += step_z;
             }
-        } else if (g_app.view_mode == VIEW_MODE_TERRAIN && g_app.region && !g_app.chat_open && !game_build_open()) {
+        } else if (g_app.view_mode == VIEW_MODE_3D && g_app.region && !g_app.chat_open && !game_build_open()) {
             int old_cx = g_app.player_cx, old_cz = g_app.player_cz;
             PlayerInput pin = {0};
             if (!game_inventory_modal() && !game_doll_panel_open()) app_build_player_input(&pin);

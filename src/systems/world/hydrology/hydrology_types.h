@@ -1,7 +1,7 @@
 #ifndef QLCG_HYDROLOGY_TYPES_H
 #define QLCG_HYDROLOGY_TYPES_H
-#include "../planet_macro.h"
-#include "../surface_frame.h"
+#include "systems/world/planet_macro.h"
+#include "systems/world/surface/surface_frame.h"
 
 enum { HYDROLOGY_PATH_POINTS=1025 };
 enum { QLCG_OXBOW_BODY=1<<20, QLCG_SOURCE_LAKE_BODY=1<<21, QLCG_SOURCE_BODIES=32 };

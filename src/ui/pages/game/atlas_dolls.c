@@ -3,16 +3,16 @@
 #include "history_view.h"
 #include "view_atlas_layers.h"
 #include "app/app_doll_control.h"
-#include "systems/dolls/doll_caravan.h"
+#include "systems/operations/ops_caravan.h"
 #include "systems/world/world_infinite.h"
-#include "systems/world/world_claims.h"
+#include "systems/world/settlement/world_claims.h"
 #include "ui/ui_scroll.h"
 #include <stdlib.h>
 
 enum { ROSTER_SCROLL=0xD01105 };
 static MacroWorld *selection(void) {
     AtlasRenderer *ar=&g_app.atlas;
-    if (g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_ATLAS ||
+    if (g_app.screen!=SCREEN_IN_GAME || g_app.view_mode!=VIEW_MODE_2D ||
         !g_app.world || g_app.world->opt.play_mode!=PLAY_MODE_LEISURE || !ar->has_selection ||
         g_app.esc_paused || g_app.settings_in_drawer || game_inventory_modal() || g_app.chat_open) return NULL;
     return qlcg_infinite_find(g_app.world,ar->sel_plane_x,ar->sel_plane_z);

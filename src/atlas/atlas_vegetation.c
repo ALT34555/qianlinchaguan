@@ -1,66 +1,16 @@
 /* 舆图植被：气候代表、实丛与散生乔木 */
-#include "atlas_vegetation.h"
-#include "../terrain3d/prop_sprites.h"
-#include "../systems/world/surface_guild.h"
-#include "../systems/world/surface_stream.h"
-#include "../systems/world/surface_internal.h"
-#include "../systems/world/world_infinite.h"
-#include "../systems/world/climate_zone.h"
-#include "../systems/world/model/plant_material.h"
-#include "../systems/world/model/plant_def.h"
-#include "../core/dev_tools.h"
-#include "../core/math_util.h"
+#include "atlas_vegetation_internal.h"
+#include "systems/world/surface/surface_guild.h"
+#include "systems/world/surface/surface_sample.h"
+#include "systems/world/world_infinite.h"
+#include "systems/world/climate/climate_zone.h"
+#include "systems/model/plants/plant_material.h"
+#include "systems/model/plants/plant_def.h"
+#include "core/dev_tools.h"
+#include "core/math_util.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define GUILD_CACHE 4096
-#define OVERVIEW_CACHE 4096
-#define TREE_CACHE 256
-#define VISIT_CAP 8192
-
-typedef struct {
-    float x,z;
-    int species;
-} SingleTree;
-typedef struct {
-    const MacroWorld *world;
-    int x,z,species;
-    uint32_t delta,surface;
-    float wx,wz;
-} GuildMarker;
-typedef struct {
-    const MacroWorld *world;
-    int x,z,species;
-    double step;
-    uint32_t delta,surface;
-} OverviewMarker;
-typedef struct {
-    const MacroWorld *world;
-    int x,z,count;
-    uint32_t delta,surface;
-    uint64_t touched;
-    SingleTree *trees;
-} TreeMarkers;
-typedef struct {
-    const MacroWorld *world;
-    int x,z;
-    uint32_t generation;
-} Visit;
-struct AtlasVegetation {
-    PropSprites sprites;
-    GuildMarker guilds[GUILD_CACHE];
-    OverviewMarker overview[OVERVIEW_CACHE];
-    TreeMarkers chunks[TREE_CACHE];
-    Visit visited[VISIT_CAP];
-    uint32_t visit_generation;
-    RegionBuildJob *job;
-    const MacroWorld *job_world;
-    int job_x,job_z;
-    uint32_t job_delta,job_surface;
-    uint64_t frame,job_frame;
-    bool singles_visible;
-};
 
 int qlcg_atlas_guild_species(const QlcgGuildDef *guild) {
     if(!guild) return -1;
@@ -85,7 +35,7 @@ static uint32_t point_hash(const MacroWorld *w,int x,int z) {
     return qlcg_hash_u32((uint32_t)x*73856093u^(uint32_t)z*19349663u^w->opt.seed);
 }
 
-static bool visit(struct AtlasVegetation *v,const MacroWorld *w,int x,int z) {
+bool qlcg_atlas_vegetation_visit(struct AtlasVegetation *v,const MacroWorld *w,int x,int z) {
     unsigned slot=point_hash(w,x,z)%VISIT_CAP;
     for(unsigned i=0;i<VISIT_CAP;i++,slot=(slot+1)%VISIT_CAP) {
         Visit *p=&v->visited[slot];
@@ -104,7 +54,7 @@ static bool explored(const MacroWorld *w,double x,double z) {
     return qlcg_world_chunk_explored(w,(int)floor(x/CHUNK_SIZE),(int)floor(z/CHUNK_SIZE));
 }
 
-static void icon(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *view,
+void qlcg_atlas_vegetation_icon(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *view,
                  const MacroWorld *source,const CalendarSnapshot *date,UiContext *ui,
                  double wx,double wz,double ox,double oz,int species,bool guild,float alpha,
                  float x,float y,float width,float height) {
@@ -200,16 +150,9 @@ static int overview_species(struct AtlasVegetation *v,const MacroWorld *source,
     return p->species;
 }
 
-typedef struct {
-    float x,y,width,height;
-    float alpha;
-    double deadline,step;
-    int stride,mode;
-} VegetationView;
-
-static void draw_grid_point(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
-                            const MacroWorld *source,const CalendarSnapshot *date,UiContext *ui,
-                            VegetationView view,int gx,int gz,double ox,double oz) {
+void qlcg_atlas_vegetation_draw_grid_point(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
+                                           const MacroWorld *source,const CalendarSnapshot *date,UiContext *ui,
+                                           VegetationView view,int gx,int gz,double ox,double oz) {
     uint32_t hash=point_hash(source,gx,gz);
     double px=(gx+(.15+.7*(hash&65535)/65536.0))*view.step;
     double pz=(gz+(.15+.7*(hash>>16)/65536.0))*view.step;
@@ -233,13 +176,13 @@ static void draw_grid_point(struct AtlasVegetation *v,const AtlasRenderer *ar,co
             int count=view.stride==1?p->count:(p->count?1:0);
             for (int i=0;i<count;i++) {
                 const SingleTree *tree=&p->trees[i];
-                icon(v,ar,w,source,date,ui,(cx+.5)*CHUNK_SIZE+tree->x,(cz+.5)*CHUNK_SIZE+tree->z,
+                qlcg_atlas_vegetation_icon(v,ar,w,source,date,ui,(cx+.5)*CHUNK_SIZE+tree->x,(cz+.5)*CHUNK_SIZE+tree->z,
                     ox,oz,tree->species,false,view.alpha,view.x,view.y,view.width,view.height);
             }
             return;
         }
     }
-    icon(v,ar,w,source,date,ui,px,pz,ox,oz,species,true,view.alpha,view.x,view.y,view.width,view.height);
+    qlcg_atlas_vegetation_icon(v,ar,w,source,date,ui,px,pz,ox,oz,species,true,view.alpha,view.x,view.y,view.width,view.height);
 }
 
 static void draw_planar_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
@@ -265,11 +208,11 @@ static void draw_planar_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,c
         int gx0=(int)floor(x0/step),gx1=(int)floor(x1/step);
         int gz0=(int)floor(z0/step),gz1=(int)floor(z1/step);
         for (int z=gz0;z<=gz1;z++) for (int x=gx0;x<=gx1;x++)
-            draw_grid_point(v,ar,w,source,date,ui,view,x,z,ox,oz);
+            qlcg_atlas_vegetation_draw_grid_point(v,ar,w,source,date,ui,view,x,z,ox,oz);
     }
 }
 
-static void draw_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
+void qlcg_atlas_vegetation_draw_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const MacroWorld *w,
                       const CalendarSnapshot *date,UiContext *ui,int mode,float alpha,double deadline,
                       float x,float y,float width,float height) {
     if(alpha<=.001f) return;
@@ -301,7 +244,7 @@ static void draw_grid(struct AtlasVegetation *v,const AtlasRenderer *ar,const Ma
         double wx,wz;
         if (!qlcg_atlas_screen_to_world_d(ar,w,x+ix*width/nx,y+iz*height/nz,x,y,width,height,&wx,&wz)) continue;
         int gx=(int)floor(wx/step),gz=(int)floor(wz/step);
-        if (visit(v,w,gx,gz)) draw_grid_point(v,ar,w,w,date,ui,view,gx,gz,0,0);
+        if (qlcg_atlas_vegetation_visit(v,w,gx,gz)) qlcg_atlas_vegetation_draw_grid_point(v,ar,w,w,date,ui,view,gx,gz,0,0);
     }
 }
 
@@ -311,7 +254,7 @@ void qlcg_atlas_draw_vegetation(AtlasRenderer *ar,const MacroWorld *w,
     if(!ar->vegetation) {
         ar->vegetation=calloc(1,sizeof(*ar->vegetation));
         if(!ar->vegetation) return;
-        if(!qlcg_prop_sprites_init(&ar->vegetation->sprites,qlcg_dev_sprite_dir("src/systems/world/model"))) {
+        if(!qlcg_prop_sprites_init(&ar->vegetation->sprites,qlcg_dev_sprite_dir("content/assets/sprites"))) {
             qlcg_atlas_vegetation_release(ar);return;
         }
     }
@@ -333,9 +276,9 @@ void qlcg_atlas_draw_vegetation(AtlasRenderer *ar,const MacroWorld *w,
     v->singles_visible=singles>0;
     GLuint previous=ui->cur_sprite_tex;
     ui_use_sprite_tex(ui,v->sprites.tex);
-    draw_grid(v,ar,w,local,ui,0,opacity*(1-detail),deadline,x,y,width,height);
-    draw_grid(v,ar,w,local,ui,1,opacity*detail,deadline,x,y,width,height);
-    draw_grid(v,ar,w,local,ui,2,opacity*singles,deadline,x,y,width,height);
+    qlcg_atlas_vegetation_draw_grid(v,ar,w,local,ui,0,opacity*(1-detail),deadline,x,y,width,height);
+    qlcg_atlas_vegetation_draw_grid(v,ar,w,local,ui,1,opacity*detail,deadline,x,y,width,height);
+    qlcg_atlas_vegetation_draw_grid(v,ar,w,local,ui,2,opacity*singles,deadline,x,y,width,height);
     if(v->job && v->job_frame!=v->frame) { qlcg_chunk_build_cancel(v->job);v->job=NULL; }
     ui_flush(ui);ui->cur_sprite_tex=previous;
 }

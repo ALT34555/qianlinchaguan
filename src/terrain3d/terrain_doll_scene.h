@@ -98,6 +98,7 @@ void qlcg_terrain_dolls_prepare(TerrainRenderer *tr,const RegionData *reg,const 
                                 const TerrainVisualFrame *visual);
 void qlcg_terrain_doll_color(uint32_t packed,float rgb[3]);
 void qlcg_terrain_doll_gaze(float bones[],float yaw);
+void qlcg_terrain_doll_bone_point(const float bones[],int bone,float p[3]);
 void qlcg_terrain_doll_health(DollActor *actor,const QlcgDollLifeResident *resident);
 
 #endif

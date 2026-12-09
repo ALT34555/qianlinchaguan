@@ -3,8 +3,8 @@
 #include "hydrology_river_internal.h"
 #include "hydrology_lakes.h"
 #include "hydrology_fields.h"
-#include "../surface_macro.h"
-#include "../surface_internal.h"
+#include "systems/world/surface/surface_macro.h"
+#include "systems/world/surface/surface_sample.h"
 #include <stdlib.h>
 
 struct OxbowCatalog {

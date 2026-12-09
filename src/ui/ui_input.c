@@ -3,6 +3,7 @@
 #include "ui/ui_core.h"
 #include "ui/ui_widgets.h"
 #include "core/math_util.h"
+#include "core/text_util.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,7 +21,7 @@ int ui_u8_step(const char *p) {
     return 1;
 }
 
-size_t ui_u8_len(const char *s) { return (s && s[0]) ? strlen(s) : 0; }
+size_t ui_u8_len(const char *s) { return qlcg_u8_len(s); }
 
 uint32_t ui_u8_next(const char *s, uint32_t i) {
     size_t n = ui_u8_len(s);
@@ -44,19 +45,11 @@ uint32_t ui_u8_count(const char *s) {
 }
 
 uint32_t ui_u8_floor(const char *s, uint32_t i) {
-    size_t n = ui_u8_len(s);
-    if ((size_t)i > n) i = (uint32_t)n;
-    while (i > 0 && ((unsigned char)s[i] & 0xC0u) == 0x80u) i--;
-    return i;
+    return qlcg_u8_floor(s, i);
 }
 
 void ui_u8_copy(char *dst, size_t cap, const char *src) {
-    if (!dst || cap == 0) return;
-    if (!src) { dst[0] = '\0'; return; }
-    size_t n = strlen(src);
-    if (n >= cap) n = ui_u8_floor(src, (uint32_t)(cap - 1));
-    memmove(dst, src, n);
-    dst[n] = '\0';
+    qlcg_u8_copy(dst, cap, src);
 }
 
 /* 末尾若是被截断的多字节序列则削掉 */

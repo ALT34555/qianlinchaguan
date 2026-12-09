@@ -24,8 +24,6 @@ typedef enum {
     ACT_COUNT
 } GameAction;
 
-enum { QLCG_SETTINGS_PREFIX_BINDS = ACT_MAIN_HAND };
-
 /* 修饰键位 */
 #define QL_MOD_CTRL   0x01
 #define QL_MOD_SHIFT  0x02

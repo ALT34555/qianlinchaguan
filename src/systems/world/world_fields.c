@@ -1,14 +1,14 @@
-#include "hydrology/hydrology_oxbow.h"
+#include "systems/world/hydrology/hydrology_oxbow.h"
 /* planet_fields */
 #include "planet_macro.h"
 #include "world_internal.h"
-#include "world_surface_dirty.h"
-#include "hydrology/hydrology_lakes.h"
-#include "hydrology/hydrology_river.h"
-#include "faction_naming.h"
-#include "gen/gen_palette.h"
-#include "hydrology/hydrology_dimensions.h"
-#include "../../core/math_util.h"
+#include "systems/world/surface/world_surface_dirty.h"
+#include "systems/world/hydrology/hydrology_lakes.h"
+#include "systems/world/hydrology/hydrology_river.h"
+#include "systems/civilization/faction_naming.h"
+#include "systems/world/gen/gen_palette.h"
+#include "systems/world/hydrology/hydrology_dimensions.h"
+#include "core/math_util.h"
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
@@ -172,16 +172,23 @@ static void build_river_segments(MacroWorld *w, bool rebuild) {
     }
 }
 
-static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
+typedef struct {
+    MacroWorld *world;
+    MacroCellRect rect;
+} AtlasCellBatch;
+
+static void rebuild_atlas_rows(void *context, int first, int end) {
+    const AtlasCellBatch *batch=context;
+    MacroWorld *w=batch->world;
+    MacroCellRect rect=batch->rect;
     int cols = w->columns, rows = w->rows;
     float cell_w = w->circumference / (float)cols;
 
-    for (int y = rect.z0; y < rect.z1; ++y) {
+    for (int y = rect.z0 + first; y < rect.z0 + end; ++y) {
         int yu=qlcg_clampi(y-1,0,rows-1),yd=qlcg_clampi(y+1,0,rows-1);
         const float *heights[3]={w->height+yu*cols,w->height+y*cols,w->height+yd*cols};
         for (int x = rect.x0; x < rect.x1; ++x) {
             int i = y * cols + x;
-            if(w->islands_ready&&!w->decor_ready) qlcg_oxbow_generate(w,i);
             float h  = w->height[i];
             float wl = w->level[i];
             float t  = w->temperature[i];
@@ -215,16 +222,11 @@ static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
 
             /* 分类阈值按干燥度，与降水的 mm 量纲解耦 */
             float aridity = w->rainfall[i] / fmaxf(150.0f, w->evaporation[i]);
-            int claim = w->claim_type[i];
-            int owner = w->claim_faction[i];
-            bool needs_name = !w->chunk_claims && claim == 2 && owner >= 0 && owner < w->faction_count &&
-                              !w->factions[owner].auto_name[0];
             int type = qlcg_classify_chunk(
                 is_wat, is_riv, false, w->wetland_flag[i] != 0,
                 w->saline[i] != 0, h, t, aridity, relief, slope, relative
             );
             w->chunk_type[i] = (int16_t)type;
-            if (needs_name) qlcg_faction_generate_name(&w->factions[owner], type, &w->opt);
 
             float sh = qlcg_clampf(0.76f + (-dx * 16.0f - dz * 12.0f), 0.46f, 1.24f);
             w->shade[i] = is_wat ? 1.0f : 0.88f + 0.12f * sh;
@@ -249,6 +251,25 @@ static void rebuild_cells(MacroWorld *w, MacroCellRect rect) {
     }
 }
 
+static void rebuild_cells(MacroWorld *w, MacroCellRect rect, const QlcgGenWorkers *workers) {
+    int cols=w->columns;
+    if (w->islands_ready && !w->decor_ready) {
+        for (int y=rect.z0;y<rect.z1;y++) for (int x=rect.x0;x<rect.x1;x++) {
+            int i=y*cols+x;
+            if (w->water[i]==3) qlcg_oxbow_generate(w,i);
+        }
+    }
+    AtlasCellBatch batch={w,rect};
+    qlcg_gen_rows(workers,rect.z1-rect.z0,rebuild_atlas_rows,&batch);
+    if (!w->chunk_claims && w->faction_count>0) {
+        for (int y=rect.z0;y<rect.z1;y++) for (int x=rect.x0;x<rect.x1;x++) {
+            int i=y*cols+x,owner=w->claim_faction[i];
+            if (w->claim_type[i]==2 && owner>=0 && owner<w->faction_count && !w->factions[owner].auto_name[0])
+                qlcg_faction_generate_name(&w->factions[owner],w->chunk_type[i],&w->opt);
+        }
+    }
+}
+
 static MacroAtlasChange *begin_rebuild(MacroWorld *w) {
     w->surface_revision++;
     uint32_t rev=++w->atlas_revision;
@@ -257,14 +278,18 @@ static MacroAtlasChange *begin_rebuild(MacroWorld *w) {
     return change;
 }
 
-void qlcg_world_rebuild_atlas_fields(MacroWorld *w) {
+void qlcg_world_rebuild_atlas_generated(MacroWorld *w, const QlcgGenWorkers *workers) {
     double t0=qlcg_now_ms();
     begin_rebuild(w);
-    rebuild_cells(w,(MacroCellRect){0,0,w->columns,w->rows});
+    rebuild_cells(w,(MacroCellRect){0,0,w->columns,w->rows},workers);
     qlcg_faction_fill_missing_names(w);
     build_river_segments(w,true);
     qlcg_eng_atlas_rivers(w);
     w->prep_ms = qlcg_now_ms() - t0;
+}
+
+void qlcg_world_rebuild_atlas_fields(MacroWorld *w) {
+    qlcg_world_rebuild_atlas_generated(w,NULL);
 }
 
 void qlcg_world_rebuild_atlas_region(MacroWorld *w, const MacroCellRect *rects, int count,
@@ -278,7 +303,7 @@ void qlcg_world_rebuild_atlas_region(MacroWorld *w, const MacroCellRect *rects, 
         int n=rect_columns(w,r->x0-1,r->x1+1,qlcg_clampi(r->z0-1,0,w->rows),
                            qlcg_clampi(r->z1+1,0,w->rows),halo);
         for (int k=0;k<n;k++) {
-            rebuild_cells(w,halo[k]);
+            rebuild_cells(w,halo[k],NULL);
             change->rects[change->count++]=halo[k];
         }
     }
