@@ -8,6 +8,7 @@ import re
 import shutil
 import struct
 import sys
+import tarfile
 import zlib
 
 
@@ -31,15 +32,22 @@ MODEL = re.compile(r'^\{\{[^\n]*\},(\d+),(\d+),(\d+)\},?$', re.MULTILINE)
 ITEM = re.compile(r'^#define ITEM_ROW_(item_[a-z0-9_]+) [^\n]*\},(\d+),(\d+),(\d+),', re.MULTILINE)
 
 
+def header_text(file):
+    if file.is_file():
+        return file.read_text(encoding='utf-8')
+    with tarfile.open(str(file) + '.tgz', 'r:gz') as archive:
+        return archive.extractfile(file.name).read().decode('utf-8')
+
+
 def item_definition_files(root):
     source = (root / 'generated.inc').read_text(encoding='utf-8')
     return [root / name for name in INCLUDE.findall(source)]
 
 def source_item_rows(source):
-    items = source / 'src/systems/world/model/buildings/items'
+    items = source / 'src/systems/model/buildings/items'
     return {name: (int(offset), int(vertices), int(indices))
             for file in item_definition_files(items)
-            for name, offset, vertices, indices in ITEM.findall(file.read_text(encoding='utf-8'))}
+            for name, offset, vertices, indices in ITEM.findall(header_text(file))}
 
 
 def model_rows(path, buildings):
@@ -56,15 +64,21 @@ def model_rows(path, buildings):
         if not rows:
             raise ValueError('Missing roof ornament mesh directory')
         return sorted({tuple(map(int, row)) for row in rows})
+    if path.stem == 'building_item_variants':
+        source = (buildings / 'items/laboratory_layouts.inc').read_text(encoding='utf-8')
+        rows = re.findall(r'^static const QlcgBuildingItem layout_variant_\d+=\{[^\n]*\},(\d+),(\d+),(\d+),', source, re.M)
+        if not rows:
+            raise ValueError('Missing building variant mesh directory')
+        return sorted({tuple(map(int, row)) for row in rows})
     if path.parent.name == 'manors':
         family = path.stem.split('_')[0]
         files = [buildings / family / path.stem / 'manor' / 'models.inc']
         pattern = MODEL
     elif path.stem == 'building_items':
         rows = [tuple(map(int, match[1:])) for file in item_definition_files(buildings / 'items')
-                for match in ITEM.findall(file.read_text(encoding='utf-8'))]
+                for match in ITEM.findall(header_text(file))]
         for file in item_definition_files(buildings / 'items'):
-            rows.extend(tuple(map(int,m)) for m in re.findall(r'/\* reserved_mesh\((\d+),(\d+),(\d+)\) \*/',file.read_text(encoding='utf-8')))
+            rows.extend(tuple(map(int,m)) for m in re.findall(r'/\* reserved_mesh\((\d+),(\d+),(\d+)\) \*/',header_text(file)))
         return sorted(set(rows))
     else:
         source = (buildings / path.with_suffix('.inc').name).read_text(encoding='utf-8')
@@ -72,7 +86,7 @@ def model_rows(path, buildings):
                  if name.endswith('/models.inc')]
         pattern = MODEL
     rows = [tuple(map(int, match)) for file in files
-            for match in pattern.findall(file.read_text(encoding='utf-8'))]
+            for match in pattern.findall(header_text(file))]
     if path.parent.name != 'manors':
         rows.extend(tuple(map(int,m)) for m in MODEL.findall(source))
     return sorted(set(rows))
@@ -97,7 +111,7 @@ def transform(raw, vertices, width):
 
 
 def mesh_rows(path: Path, source: Path):
-    buildings = source / 'src/systems/world/model/buildings'
+    buildings = source / 'src/systems/model/buildings'
     return model_rows(path, buildings)
 
 
@@ -248,7 +262,7 @@ def validate_packed(path, stream, magic, length, rows, items=None):
 
     for page in range(pages):
         offset, stored, _ = unpack(PAGE_ROW)
-        payload_valid(offset, stored, min(PAGE_VERTICES, unique - page * PAGE_VERTICES) * 12)
+        payload_valid(offset, stored & 0x7fffffff, min(PAGE_VERTICES, unique - page * PAGE_VERTICES) * 12)
     virtual = 4
     for expected in rows:
         offset, nv, ni, payload, stored, _ = unpack(ROW)

@@ -30,7 +30,7 @@ manifest_file=output/'resources.json'
 previous=json.loads(manifest_file.read_bytes()) if manifest_file.exists() else {}
 managed={entry['path']:entry for entry in previous.get('files',[])}
 allowed={'.json','.blm','.png','.ico','.ttf','.otf'}
-buildings=source/'src/systems/world/model/buildings'
+buildings=source/'src/systems/model/buildings'
 def released_mesh(path):
     if path.parent.name=='manors':
         return (buildings/path.stem.split('_')[0]/path.stem/'manor/models.inc').is_file()
@@ -40,7 +40,6 @@ def released_mesh(path):
     return True
 
 paths=list((source/'content').rglob('*'))
-paths+=list((source/'src/systems/world/model').rglob('*.png'))
 example=source/'userdata/mods/l10n/ja'
 example_paths={example/name: f'content/locales/ja/{name}' for name in
                ('manifest.json','ui.json','names/flags.json','names/people.json')}
